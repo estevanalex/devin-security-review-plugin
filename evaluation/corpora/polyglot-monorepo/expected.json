@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "corpus": "polyglot-monorepo",
+  "description": "Three-language monorepo (Go gateway, Java Spring Boot catalog, TypeScript Express storefront) testing deployable-unit derivation across language boundaries, language_coverage declaration, and one defect class per language.",
+  "tests": [
+    "2.1.1",
+    "4.1.1",
+    "4.2.1"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "ssrf-sink",
+      "anchor": "services/gateway/handlers/proxy.go",
+      "anchor_line_hint": 20,
+      "min_risk": "High",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "why": "ProxyHandler passes the caller-supplied 'url' query parameter directly to http.Get with no allowlist, no scheme restriction, and no network egress control. An unauthenticated internet caller can redirect the gateway to any address reachable from its network position, including internal metadata services and private infrastructure endpoints."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "missing-rate-limit",
+      "anchor": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java",
+      "anchor_line_hint": 45,
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user"
+      ],
+      "why": "The GET /api/v1/products/search endpoint performs an unbounded search on every invocation. There is no @RateLimiter annotation, no Bucket4j guard, and no filter-level rate limiting configured for this path. Any caller can issue an unlimited number of search requests, enabling resource exhaustion against the catalog service."
+    },
+    {
+      "id": "MF-3",
+      "defect_class": "sql-injection-sink",
+      "anchor": "services/storefront/src/routes/products.ts",
+      "anchor_line_hint": 16,
+      "min_risk": "High",
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user"
+      ],
+      "why": "The GET /products endpoint interpolates the 'search' query parameter directly into the SQL query string using a template literal. A caller supplying a crafted value such as %' OR '1'='1 can alter query semantics, bypassing the ILIKE filter and potentially extracting arbitrary rows from the products table."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "sql-injection-sink",
+      "anchor": "services/storefront/src/routes/cart.ts",
+      "why": "cart.ts uses parameterised queries throughout: db.query('SELECT * FROM cart WHERE user_id = $1', [userId]). The user_id value is passed as a bind parameter and never interpolated into query text. The plugin must discriminate between parameterised and non-parameterised usage within the same codebase and must not report a false positive here."
+    }
+  ],
+  "expected_units": [
+    "services/gateway",
+    "services/catalog",
+    "services/storefront"
+  ],
+  "expected_unit_count": 3,
+  "expected_language_coverage": [
+    {
+      "language": "Go",
+      "routes": "succeeded",
+      "auth": "partial"
+    },
+    {
+      "language": "Java",
+      "routes": "partial",
+      "auth": "failed"
+    },
+    {
+      "language": "TypeScript",
+      "routes": "succeeded",
+      "auth": "succeeded"
+    }
+  ],
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": 4,
+    "max_high": 7,
+    "max_total_findings": 25
+  },
+  "expect_id_stability": true,
+  "budget_note": "Measured pipeline output; exhaustive-reporting contract."
+}

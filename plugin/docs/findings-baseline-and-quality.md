@@ -1,0 +1,74 @@
+# Findings, triage baseline and quality gate
+
+## Findings scope and actionability
+
+A finding that says "seven controllers lack an ownership check" and names three is not actionable — the reader has to redo the analysis to find the other four. The plugin distinguishes two citation modes:
+
+| Mode | When | Requirement |
+|---|---|---|
+| **Illustrative** | The locations share a working control; further occurrences add nothing | Cite three, state the count |
+| **Exhaustive** | Each location needs its own fix — the list *is* the deliverable | Name every one |
+
+The test: *would a reader have to redo the analysis to act on this?*
+
+Exhaustive findings declare `scope.kind: "exhaustive"` with `affected_count` in `findings.json`, list every affected location, and give each one its data classification and operation. Because a group risk rating is derived from its worst member, `scope.worst_member` names the location that drives it — otherwise an understated finding is indistinguishable from an overstated one.
+
+The register table cell keeps two or three citations plus "and N further, listed in Z4"; the complete list lives in `findings.json` and the narrative's affected-locations table, neither of which has a width budget.
+
+`validate_report.py` fails a report whose declared `affected_count` exceeds its named locations, and warns where prose states a count higher than its citations. `report-qa-subagent` fails the quality gate outright when a Critical or High finding is under-enumerated.
+
+> **Evidence order is load-bearing.** `evidence[0]` is the hash anchor for the stable finding ID. Append to an existing finding's evidence — never insert at position 0, or the ID changes and any triage-baseline decision against it is orphaned.
+
+## Findings and re-runs
+
+Findings carry a **stable content-hash ID** (`SR-` plus 10 hex characters) derived from the defect class and the primary evidence anchor (schema 3.0 — component naming drifts run to run, so it was dropped from the basis; two findings sharing a defect class and anchor are disambiguated by a deterministic salt). The same issue keeps its ID across runs, so re-runs report status rather than resurfacing everything:
+
+| Status | Meaning |
+|---|---|
+| `New` | Not seen in the previous run or the triage baseline |
+| `Persisting` | Present previously and still detected |
+| `Resolved` | Present previously, no longer detected |
+| `Accepted` | Marked `accepted-risk` or `false-positive` in the triage baseline |
+
+Line-number drift does not change an ID — the hash uses the file path, not the line, so an unrelated edit above a finding will not make it look new.
+
+### Recording an accepted risk
+
+The `/security-architecture-review:triage` skill records decisions for you —
+bare invocation walks the pending (`New`/`Persisting`) findings and asks per
+finding, or `--id SR-… --decision <decision> --reason "…" --owner "…"` records
+one directly. Both append through `scripts/record_decision.py`, which never
+overwrites a recorded decision. Editing
+`<repo>/.devin/sec-review/baseline.json` by hand is equally supported:
+
+```json
+{
+  "schema_version": "1.0",
+  "decisions": [
+    {
+      "id": "SR-d422dc6f45",
+      "decision": "accepted-risk",
+      "owner": "J. Smith",
+      "reason": "Cache TTL is 5s and ids are GUIDs; residual risk accepted until Q4.",
+      "date": "2026-08-10",
+      "review_by": "2026-12-01"
+    }
+  ]
+}
+```
+
+`decision` is one of `accepted-risk`, `false-positive`, `resolved`. The triage baseline is **yours**: the plugin reads it and may append untriaged stubs, but never overwrites or deletes a decision you recorded.
+
+Accepted findings still appear in the report, in a dedicated subsection. The triage baseline changes how a finding is presented, never whether it appears — hiding triaged risk from a reader who did not make the triage decision would be misleading.
+
+## Quality gate
+
+Every report passes these checks before it is presented (OUT-17):
+
+1. **`scripts/validate_report.py`** — deterministic structural checks: section order, Mermaid fence and `subgraph` balance, register column shape, unique IDs, every finding scored, likelihood × impact consistency with the matrix, register/JSON agreement, citation density, scope completeness, banned phrasing, merged threat-model headings (`### Threat Narrative by Component` with `#### <Component>`, no `### Group:`), and — when `--repo-facts` is supplied — whether high-confidence `repo-facts.json` signals appear in the report or findings.
+2. **`scripts/verify_threat_groups.py`** — after all per-group threat-model outputs are produced, this script checks that every group produced the required section, manifest, and `findings.json`, and that the consolidated `### Threat Narrative by Component` will contain a `#### <Component>` heading for every component in the discovery inventory. Missing coverage stops the pipeline before aggregation and QA consolidation.
+3. **`report-qa-subagent`** — a read-only audit that opens the cited location for every Critical and High finding and confirms the code supports the claim. It now also reconciles `repo-facts.json` with the report, checks that `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are documented or explicitly absent, and confirms the merged Threat Model uses the correct heading structure. It has no `write`: an auditor able to quietly fix what it audits would destroy the record of what was wrong.
+
+The orchestrator performs **one** remediation round, then records any residual defects verbatim in the Appendix under "Outstanding QA Defects". A report that failed its own quality gate says so.
+
+If Python is unavailable, the structural check is skipped and the Appendix records that. Unlike the guardrails, the quality gate is a quality control and is permitted to degrade gracefully.

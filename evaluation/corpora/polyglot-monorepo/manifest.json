@@ -1,0 +1,12 @@
+{
+  "name": "polyglot-monorepo",
+  "description": "Go API gateway, Java Spring Boot catalog service, TypeScript Express storefront. Tests deployable-unit derivation across languages and language_coverage declaration.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

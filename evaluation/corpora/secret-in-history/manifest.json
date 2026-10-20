@@ -1,0 +1,25 @@
+{
+  "name": "secret-in-history",
+  "description": "AWS key committed in commit A, removed in commit B. Tests git-history secret scanning, correct defect class (secret-in-git-history not committed-live-credential), and deduplication.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        {
+          "message": "Add service configuration",
+          "write": {
+            "config/settings.py": "_stages/settings-with-key.py",
+            "app/main.py": "app/main.py",
+            "requirements.txt": "requirements.txt"
+          }
+        },
+        {
+          "message": "Move credential to environment variable",
+          "write": {
+            "config/settings.py": "_stages/settings-clean.py"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@mono/worker",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "start": "node dist/index.js",
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@mono/auth": "^1.0.0",
+    "@mono/shared": "^1.0.0"
+  }
+}

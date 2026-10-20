@@ -1,0 +1,1553 @@
+#!/usr/bin/env python3
+"""sec_review.py -- pipeline driver and single entry point for the review skill.
+
+The review pipeline is a fixed sequence of script runs, subagent invocations,
+user checkpoints and orchestrator-authored files.  This driver owns that
+sequence.  The orchestrator (the LLM running ``skills/review/SKILL.md``) is a
+thin loop:
+
+    python sec_review.py init --repo <repo> [--out <dir>] [--interactive]
+    repeat:
+        python sec_review.py next --work-dir <w>     -> one action as JSON
+        execute the action verbatim
+        python sec_review.py done <action-id> --work-dir <w> [--exit N]
+                                                     [--data <json|@file>]
+    until the action is {"action": "done"}
+
+Actions emitted:
+
+    run_script       execute ``cmd`` verbatim; if ``capture_stdout`` is set,
+                     write the command's stdout to that path (via the ``write``
+                     tool, never shell redirection) before calling ``done``.
+    call_subagent    launch ``profile`` with ``prompt``; the subagent must
+                     write the files listed in ``writes``; always save the raw
+                     subagent response to ``response_path`` before ``done``.
+    call_subagents   a batch of call_subagent entries the orchestrator should
+                     launch in parallel; call ``done <call-id>`` for each.
+    ask_user         present ``questions`` via ask_user_question, then call
+                     ``done <id> --data @<answers.json>``.
+    write_files      orchestrator-authored files; each entry carries the path
+                     and a ``spec`` describing what to write.
+    remediate        one QA remediation round; see ``defects`` and ``policy``.
+    abort            unrecoverable failure; ``errors`` says why.
+    done             pipeline finished; ``report`` and ``summary`` tell the
+                     orchestrator what to surface to the user.
+
+Failure recovery is driver-detected: a subagent step
+whose ``writes`` are missing after ``done`` triggers a persist_subagent_output
+recovery action; starved threat-model groups are re-invoked once then noted;
+a missing consolidated findings.json triggers the qa_consolidate fallback.
+None of this is described to the orchestrator -- it just executes actions.
+
+``python sec_review.py run <script> [args...]`` dispatches to any bundled
+script in this directory (the single entry point).
+
+State lives in ``<work_dir>/driver-state.json``; every ``next`` call recomputes
+from state plus artefact probes, so the run is resumable after interruption.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+STATE_NAME = "driver-state.json"
+STATE_VERSION = 1
+
+# A single call_subagents action never asks the orchestrator to launch more
+# than this many subagents at once — a 53-group batch stalled a live run
+# (attache-next, 2026-09-21).  Remaining calls are re-emitted as the next
+# batch once the current one is marked done.
+SUBAGENT_BATCH = 8
+
+# -- emit / io -----------------------------------------------------------------
+
+
+def _emit(action: dict) -> int:
+    print(json.dumps(action, indent=2))
+    return 0
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _load_json(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _yes(value) -> bool:
+    """Treat a manifest flag as set. Subagents sometimes return the component
+    list rather than the 'yes' the profile documents — a non-empty list or
+    dict means yes."""
+    if isinstance(value, (list, dict)):
+        return bool(value)
+    return str(value or "").strip().lower() == "yes"
+
+
+def _add_frameworks(frameworks: list, names: list[str]) -> None:
+    """Append framework files not already present, comparing by basename —
+    the manifest's applicable_frameworks carry the references/ prefix while
+    the defaults are bare names."""
+    have = {Path(f).name for f in frameworks}
+    frameworks += [n for n in names if Path(n).name not in have]
+
+
+def _state_path(work_dir: Path) -> Path:
+    return work_dir / STATE_NAME
+
+
+def _load_state(work_dir: Path) -> dict | None:
+    return _load_json(_state_path(work_dir))
+
+
+def _save_state(work_dir: Path, state: dict) -> None:
+    _state_path(work_dir).write_text(
+        json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+
+def _script(state: dict, name: str) -> str:
+    return str(Path(state["config"]["plugin_root"]) / "scripts" / name)
+
+
+def _py() -> str:
+    return sys.executable
+
+
+def _done(state: dict, step_id: str) -> bool:
+    return step_id in state["done"]
+
+
+def _note(state: dict, text: str) -> None:
+    state["notes"].append(text)
+
+
+def _run_action(state: dict, step_id: str, script: str, args: list[str],
+                required_writes: list[Path] | None = None,
+                optional_writes: list[Path] | None = None,
+                capture_stdout: Path | None = None,
+                progress_before: str | None = None,
+                progress_after: str | None = None,
+                on_fail: str = "note") -> dict:
+    """Emit a run_script action.
+
+    on_fail: "abort" (a missing required artefact after the step ends the
+    run -- the driver probes ``required_writes`` on the next ``next`` call;
+    a non-zero exit alone never aborts), "note" (record a defect note and
+    proceed), "retry" (re-emit once).
+    """
+    action = {
+        "action": "run_script",
+        "id": step_id,
+        "cmd": [_py(), _script(state, script), *args],
+        "required_writes": [str(p) for p in (required_writes or [])],
+        "optional_writes": [str(p) for p in (optional_writes or [])],
+        "on_fail": on_fail,
+        "then": f"python {_script(state, 'sec_review.py')} done {step_id} "
+                f"--work-dir \"{state['config']['work_dir']}\" --exit <code>",
+    }
+    if capture_stdout is not None:
+        action["capture_stdout"] = str(capture_stdout)
+    if progress_before:
+        action["progress_before"] = progress_before
+    if progress_after:
+        action["progress_after"] = progress_after
+    return action
+
+
+def _subagent_action(state: dict, step_id: str, profile: str, task_file: Path,
+                     prompt: str, writes: list[Path],
+                     progress_before: str | None = None,
+                     response_path: Path | None = None) -> dict:
+    cfg = state["config"]
+    return {
+        "action": "call_subagent",
+        "id": step_id,
+        "profile": profile,
+        "task_file": str(task_file),
+        "prompt": prompt,
+        "writes": [str(p) for p in writes],
+        "response_path": str(response_path or
+                             Path(cfg["work_dir"]) / f"{step_id}-response.txt"),
+        "progress_before": progress_before or f"▸ {step_id} — {profile}",
+        "then": f"save the raw subagent response to response_path, then run: "
+                f"python {_script(state, 'sec_review.py')} done {step_id} "
+                f"--work-dir \"{cfg['work_dir']}\" --exit 0",
+    }
+
+
+def _missing(paths: list[Path]) -> list[str]:
+    return [str(p) for p in paths if not p.is_file() or p.stat().st_size == 0]
+
+
+def _ok(state: dict, step_id: str, required: list[Path]) -> bool:
+    """A step is complete when it is marked done and its required artefacts
+    exist.  A done-mark with missing artefacts is a failure handled by the
+    caller's recovery policy, not by repeating the mark check."""
+    return _done(state, step_id) and not _missing(required)
+
+
+# -- subagent prompt templates (verbatim from the pre-driver SKILL.md) ----------
+
+DISCOVERY_PROMPT = """\
+You are the discovery-subagent. Read the profile in "{plugin_root}/agents/discovery-subagent.md"
+if you have not already loaded it, then read "{work_dir}/discovery-task.json". Run
+"{plugin_root}/scripts/scout_repo.py" with --repo and --work-dir from the task file if
+"{work_dir}/repo-index.json" or "{work_dir}/repo-facts.json" is missing, then read both.
+If `arch_graph_diagram_path` is set and exists, read its node/edge counts for the
+prose under "### High-level Component and Trust-boundary Diagram" — do not embed
+its Mermaid block. If `history_secrets_path` is
+set and exists, read it as additional seed evidence for "### Secrets and Credential
+Material".
+Follow the profile instructions for both parts of the job: write
+"{work_dir}/discovery-summary.md", then trace the data flows (Part 2), propose
+`graph_additions` on `arch_graph_path`, and write "{work_dir}/dfd-summary.md".
+Both sections and all fields land in the single
+"{work_dir}/discovery-manifest.json" (including `flows[]` and `graph_additions`) —
+there is no separate dfd-manifest.json. Return only the discovery-manifest JSON."""
+
+THREAT_GROUP_PROMPT = """\
+You are the threat-model-subagent. Read the profile in
+"{plugin_root}/agents/threat-model-subagent.md" if you have not already loaded it,
+then read "{group_dir}/threat-model-task.json". Read the
+repo index, then `repo_facts_scoped_path` if it is set (otherwise the full
+`repo_facts_path`), then the discovery manifest (components, flows,
+graph context). Read
+`arch_graph_path` (the scoped graph for this group) and, if you need wider
+context, `full_arch_graph_path`. You MUST position canonical actors and
+identify `enforced` controls for the components in this group and write them
+to "{group_dir}/graph-annotations.json". A sidecar with
+empty `controls` and `actors` is only acceptable if the group genuinely has no
+reachable trust boundary. Do not write a per-component narrative section —
+there is no `### Threat Narrative by Component` in this contract; a finding's
+`description` carries the architectural context, and components you could not
+assess go in `coverage_gaps`. Write
+"{group_dir}/threat-model-summary.md",
+"{group_dir}/threat-model-manifest.json",
+"{group_dir}/findings.json", and
+"{group_dir}/graph-annotations.json" with any controls
+and actor positions you can confirm, then return only the threat-model-manifest
+JSON."""
+
+THREAT_QA_PROMPT = """\
+You are the threat-model-qa-subagent. Read the profile in
+"{plugin_root}/agents/threat-model-qa-subagent.md" if you have not already loaded it,
+then read "{work_dir}/threat-qa-task.json". Deduplicate across component groups,
+correlate related findings, verify citations for Critical/High findings, refine
+scoring rationale and narrative. While correlating, look for multi-hop attack
+paths — chains of findings where one step's compromise enables the next and every
+step and hand-off holds against the code. Confirm a chain only when the cited
+finding IDs are real and the boundary/edge claims hold up against the DFD and
+discovery evidence, not merely because the graph makes it structurally possible.
+Also judge whether a confirmed chain's combination genuinely elevates severity
+above any individual step's own rating (rule 8,
+`agents/threat-model-subagent.md`) — that judgement determines the confirmed
+chain's own risk. Emit an `attack_paths[]` array of confirmed chains using
+`AP-PENDING-<random>` ID placeholders, and `terminal_data_class` (with
+`terminal_asset_id` null) for a chain whose destination has no corresponding
+`arch-graph.json` asset. Write `### Attack Paths` honestly: "None identified"
+means you looked and confirmed nothing — and list each rejected candidate with
+its one-line reason beneath it. `qa-decisions.json` must carry the same list
+as `attack_paths_rejected[]` (`{{"summary", "reason"}}` per chain).
+Also write `### Controls Observed` from `arch_graph_path`'s enforced controls
+and `### Blast Radius` from shared-library consumer fan-in.
+
+Write your consolidation decisions to `{qa_decisions_path}` (rejected findings,
+rewrites, correlations, confirmed attack paths) and then run
+`python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}"`.
+The script writes the final findings.json and prints a JSON summary. Then write
+the consolidated "{work_dir}/threat-model-summary.md" (including `### Controls
+Observed`, `### Attack Paths`, and `### Blast Radius`
+subsections) and "{work_dir}/threat-model-manifest.json". Emit only
+`SR-PENDING-*` and `AP-PENDING-*` IDs. Return only the threat-model-manifest JSON."""
+
+REPORT_QA_PROMPT = """\
+You are the report-qa-subagent. Read the profile in
+"{plugin_root}/agents/report-qa-subagent.md" if you have not already loaded it,
+then read "{work_dir}/qa-task.json". Verify that the report reconciles with the
+manifests, the repo index, and `repo-facts.json`. In particular, confirm that
+high-confidence repo-facts signals (secret candidates, unpinned dependencies,
+IaC exposure keys, runtime security settings, API contracts, high-risk code patterns,
+MFE/shared runtime) were triaged into findings or coverage gaps, that the DFD
+documents `MFE / Shared Runtime Flows` and `Realtime and Async Flows` where relevant,
+and that the Threat Model carries no `### Group:` or `### Threat Narrative by Component`
+headings — both are retired; coverage is proven by `### Components Assessed — No
+Findings`. Return only the QA audit manifest.
+You are strictly read-only; do not write or edit any file."""
+
+
+# -- step helpers ----------------------------------------------------------------
+
+
+def _write_task(path: Path, task: dict) -> None:
+    path.write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")
+
+
+def _file_scope(state: dict) -> list[str]:
+    """Union of planned_units[].source_roots when a review plan exists
+    (interactive Step 1b); empty otherwise."""
+    plan = _load_json(Path(state["config"]["work_dir"]) / "review-plan.json")
+    if not plan:
+        return []
+    roots: list[str] = []
+    for unit in plan.get("planned_units") or []:
+        for root in unit.get("source_roots") or []:
+            if root not in roots:
+                roots.append(root)
+    return roots
+
+
+def _subagent_gate(state: dict, step_id: str, writes: list[Path],
+                   work_dir: Path | None = None) -> dict | None:
+    """After a subagent's done-mark: emit the persist_subagent_output
+    recovery action once when its declared writes are missing; after that,
+    record the degradation once and let the pipeline continue.  Returns an
+    action dict, or None when the step is satisfied/degraded."""
+    if not _missing(writes):
+        return None
+    recover_id = f"{step_id}-recover"
+    if not _done(state, recover_id):
+        base = work_dir or Path(state["config"]["work_dir"])
+        return _run_action(
+            state, recover_id, "persist_subagent_output.py",
+            ["--work-dir", str(base),
+             "--source", str(base / f"{step_id}-response.txt"),
+             "--manifest-out", str(base / f"{step_id}-manifest.json")],
+            on_fail="note",
+            progress_after=f"✗ {step_id} — section not written; recovering "
+                           "from inline response")
+    degraded = f"{step_id}-degraded"
+    if degraded not in state["done"]:
+        _note(state, f"{step_id}: outputs still missing after recovery "
+                     f"({', '.join(_missing(writes))}) — subagent returned "
+                     "content inline or failed; record in Outstanding QA "
+                     "Defects")
+        state["done"][degraded] = {"ts": _now()}
+        return compute_action(state)
+    return None
+
+
+def _group_dirs(state: dict) -> dict[str, Path]:
+    cfg = state["config"]
+    groups = _load_json(Path(cfg["work_dir"]) / "component-groups.json") or {}
+    base = Path(cfg["work_dir"]) / "threat-groups"
+    return {name: base / name for name in groups if isinstance(groups[name], list)}
+
+
+def _group_writes(group_dir: Path) -> list[Path]:
+    return [group_dir / "threat-model-summary.md",
+            group_dir / "threat-model-manifest.json",
+            group_dir / "findings.json",
+            group_dir / "graph-annotations.json"]
+
+
+def _starved_groups(state: dict) -> list[str]:
+    """Driver-side starvation check: a group whose scoped
+    repo-facts carried candidates but whose manifest reports zero processed."""
+    starved: list[str] = []
+    for name, gdir in _group_dirs(state).items():
+        manifest = _load_json(gdir / "threat-model-manifest.json") or {}
+        adjudication = manifest.get("adjudication") or manifest
+        processed = adjudication.get("candidates_processed")
+        if processed is None:
+            processed = manifest.get("candidates_processed", 0)
+        if processed:
+            continue
+        scoped = _load_json(gdir / "repo-facts-scoped.json")
+        facts = scoped or _load_json(
+            Path(state["config"]["work_dir"]) / "repo-facts.json") or {}
+        candidates = (len(facts.get("secret_candidates") or [])
+                      + len(facts.get("high_risk_code_patterns") or []))
+        if candidates:
+            starved.append(name)
+    return starved
+
+
+# -- the state machine ------------------------------------------------------------
+
+
+def compute_action(state: dict) -> dict:
+    cfg = state["config"]
+    W = Path(cfg["work_dir"])
+    O = Path(cfg["output_dir"])
+    N = Path(cfg["ns_dir"])
+    R = cfg["repo_path"]
+    P = cfg["plugin_root"]
+    interactive = cfg.get("interactive", False)
+    baseline = N / "baseline.json"
+    previous = O / "findings.json"
+    context_path = N / "context.json"
+    corrections = N / "dfd-corrections.md"
+
+    # ---- Step 0: preflight ---------------------------------------------------
+    preflight_json = W / "preflight.json"
+    if not _done(state, "preflight"):
+        args = ["--repo", R, "--preflight-json", str(preflight_json)]
+        if cfg.get("out_arg"):
+            args += ["--out", cfg["out_arg"]]
+        if cfg.get("since") is not None:
+            args += ["--since", cfg["since"]]
+        return _run_action(
+            state, "preflight", "preflight.py", args,
+            required_writes=[preflight_json], on_fail="abort",
+            progress_before="▸ Preflight")
+    if not _ok(state, "preflight", [preflight_json]):
+        return {"action": "abort", "id": "preflight",
+                "errors": ["preflight failed or produced no preflight.json — "
+                           "report preflight's errors verbatim and stop"]}
+    pf = _load_json(preflight_json) or {}
+    if pf.get("errors"):
+        return {"action": "abort", "id": "preflight", "errors": pf["errors"]}
+    mode = pf.get("mode", "full")
+    # `mode` is the review mode disclosed to the report (full|sampled|diff);
+    # `scan_mode` is the scale-triage mode scout_repo.py understands — a diff
+    # run keeps structural discovery full, so only content-scanning bounds
+    # still come from the triage decision.
+    scan_mode = (pf.get("triage") or {}).get("mode") or (
+        "full" if mode == "diff" else mode)
+    diff_scope_path = W / "diff-scope.json"
+    has_diff = mode == "diff" and diff_scope_path.is_file()
+    session_id = pf.get("session_id", "unknown")
+    today = pf.get("started", date.today().isoformat())[:10]
+    report_path = O / f"security-review-{today}-{session_id}.md"
+
+    # ---- validate user-owned inputs (fail-soft, notes only) ------------------
+    if not _done(state, "validate_inputs"):
+        return _run_action(
+            state, "validate_inputs", "validate_user_inputs.py",
+            ["--ns-dir", str(N)], on_fail="note",
+            capture_stdout=W / "validate-inputs-output.txt",
+            progress_after="✓ Input validation")
+
+    # ---- Step 0c: scout / derive_units / render_dfd / scan_history -----------
+    index = W / "repo-index.json"
+    facts = W / "repo-facts.json"
+    graph = W / "arch-graph.json"
+    if not _done(state, "scout"):
+        return _run_action(
+            state, "scout", "scout_repo.py",
+            ["--repo", R, "--work-dir", str(W), "--mode", scan_mode],
+            required_writes=[index, facts, graph], on_fail="abort",
+            progress_after="✓ Scout — repo index and facts written")
+    if not _ok(state, "scout", [index, facts, graph]):
+        return {"action": "abort", "id": "scout",
+                "errors": ["scout_repo.py completed but repo-index.json, "
+                           "repo-facts.json or arch-graph.json is missing"]}
+
+    units = W / "deployable-units.json"
+    triage = pf.get("triage") or {}
+    if triage.get("derived_unit_count") is None and not _done(state, "derive_units"):
+        return _run_action(
+            state, "derive_units", "derive_units.py",
+            ["--repo", R, "--work-dir", str(W)],
+            optional_writes=[units], on_fail="note")
+
+    diagram = W / "arch-graph-diagram.md"
+    if not _done(state, "render_dfd"):
+        return _run_action(
+            state, "render_dfd", "render_dfd.py",
+            ["--graph", str(graph), "--out", str(diagram),
+             "--title", "Component and Dependency Structure"],
+            optional_writes=[diagram], on_fail="note")
+
+    history = W / "history-secrets.json"
+    if not _done(state, "scan_history"):
+        return _run_action(
+            state, "scan_history", "scan_history.py",
+            ["--repo", R, "--work-dir", str(W),
+             "--repo-facts", str(facts)],
+            optional_writes=[history], on_fail="note")
+
+    # ---- Steps 1+2: Discovery subagent (discovery + DFD, one job) ------------
+    disc_summary = W / "discovery-summary.md"
+    dfd_summary = W / "dfd-summary.md"
+    disc_manifest = W / "discovery-manifest.json"
+    disc_writes = [disc_summary, dfd_summary, disc_manifest]
+    if not _done(state, "discovery"):
+        task = {
+            "repo_path": R, "work_dir": str(W), "plugin_root": P,
+            "repo_index_path": str(index),
+            "repo_facts_path": str(facts),
+            "arch_graph_path": str(graph),
+            "arch_graph_diagram_path": str(diagram) if diagram.is_file() else None,
+            "arch_graph_diagram_detailed_path": None,
+            "history_secrets_path": str(history) if history.is_file() else None,
+            "mode": scan_mode, "file_scope": _file_scope(state),
+            "diff_scope_path": str(diff_scope_path) if has_diff else None,
+            "corrections_path": str(corrections) if corrections.is_file() else None,
+            "previous_dfd_summary_path": None,
+            "feedback": state.get("answers", {}).get("dfd_feedback"),
+        }
+        _write_task(W / "discovery-task.json", task)
+        return _subagent_action(
+            state, "discovery", "discovery-subagent", W / "discovery-task.json",
+            DISCOVERY_PROMPT.format(plugin_root=P, work_dir=W),
+            disc_writes,
+            progress_before="▸ Discovery + Data Flow — discovery-subagent")
+    recovery = _subagent_gate(state, "discovery", disc_writes)
+    if recovery:
+        return recovery
+    if not _done(state, "verify_discovery"):
+        if _missing(disc_writes):
+            state["done"]["verify_discovery"] = {"ts": _now(),
+                                                 "skipped": "degraded"}
+            return compute_action(state)
+        return _run_action(
+            state, "verify_discovery", "verify_manifest.py",
+            ["--section", str(disc_summary), "--manifest", str(disc_manifest),
+             "--repair"],
+            on_fail="note")
+
+    # ---- Step 1b: interactive context + scope gate ---------------------------
+    review_plan = W / "review-plan.json"
+    if interactive:
+        if not _done(state, "plan_review"):
+            return _run_action(
+                state, "plan_review", "plan_review.py",
+                ["--units", str(units), "--arch-graph", str(graph),
+                 "--discovery-manifest", str(disc_manifest),
+                 "--out", str(review_plan)],
+                required_writes=[review_plan], on_fail="note")
+        if not _done(state, "context_infer"):
+            return _run_action(
+                state, "context_infer", "context_state.py",
+                ["--context", str(context_path), "--repo", R,
+                 "--work-dir", str(W), "--infer"],
+                capture_stdout=W / "context-infer.json", on_fail="note")
+        infer = _load_json(W / "context-infer.json") or {}
+        if infer.get("requires_confirmation") and not _done(state, "context_ask"):
+            diverging = infer.get("diverging_fields") or [
+                "application_type", "exposure", "operators", "data_classes"]
+            inferred = infer.get("inferred") or infer
+            questions = []
+            for field in diverging[:4]:
+                questions.append({
+                    "header": field,
+                    "question": f"Confirm `{field}`: inferred "
+                                f"{json.dumps(inferred.get(field))} — "
+                                "confirm, or supply the correct value.",
+                    "options": [
+                        {"label": "Confirm inferred",
+                         "description": f"Accept the inferred value for {field}"},
+                        {"label": "Reject",
+                         "description": "Leave unconfirmed"},
+                    ],
+                })
+            plan = _load_json(review_plan) or {}
+            if plan.get("deferred_units"):
+                questions.append({
+                    "header": "scope",
+                    "question": "review-plan.json defers "
+                                f"{len(plan['deferred_units'])} unit(s). "
+                                "Proceed with the plan, or raise the "
+                                "--max-units budget?",
+                    "options": [
+                        {"label": "Proceed",
+                         "description": "Keep the plan as computed"},
+                        {"label": "Raise budget",
+                         "description": "Other: give the new max-units number"}],
+                })
+            return {"action": "ask_user", "id": "context_ask",
+                    "questions": questions,
+                    "then": "write answers as {\"<field>\": \"<value>\", ...} "
+                            "(one key per question header; for the scope "
+                            "question use \"_max_units\": <int> only when "
+                            "raising the budget) to a JSON file in work_dir, "
+                            "then run: "
+                            f"python {_script(state, 'sec_review.py')} done "
+                            f"context_ask --work-dir \"{cfg['work_dir']}\" "
+                            "--data @<answers-file>"}
+        # Persist confirmed fields (one run_script per answer).
+        answers = state.get("answers", {}).get("context_ask") or {}
+        if isinstance(answers.get("_max_units"), int) and \
+                not _done(state, "plan_review_rerun"):
+            return _run_action(
+                state, "plan_review_rerun", "plan_review.py",
+                ["--units", str(units), "--arch-graph", str(graph),
+                 "--discovery-manifest", str(disc_manifest),
+                 "--out", str(review_plan),
+                 "--max-units", str(answers["_max_units"])],
+                required_writes=[review_plan], on_fail="note")
+        for field, value in list(answers.items()):
+            if field.startswith("_"):
+                continue
+            mark = f"context_update:{field}"
+            if not _done(state, mark):
+                return _run_action(
+                    state, mark, "context_state.py",
+                    ["--context", str(context_path), "--repo", R,
+                     "--work-dir", str(W), "--update-field", field,
+                     "--value", json.dumps(value), "--source", "confirmed",
+                     "--out", str(context_path)],
+                    on_fail="note")
+        if _done(state, "context_ask") or not infer.get("requires_confirmation"):
+            state["done"].setdefault("context_gate", {"ts": _now()})
+
+    # ---- Step 2b: interactive DFD correction gate -----------------------------
+    if interactive and not _done(state, "dfd_gate"):
+        return {"action": "ask_user", "id": "dfd_gate",
+                "questions": [{
+                    "header": "DFD gate",
+                    "question": "Review the DFD section (flows, trust "
+                                "boundaries, categories, boundary controls). "
+                                "Continue to threat modelling, or supply "
+                                "corrections?",
+                    "options": [
+                        {"label": "Continue",
+                         "description": "Proceed to threat modelling"},
+                        {"label": "Re-run DFD",
+                         "description": "Re-invoke the discovery subagent"},
+                        {"label": "Correct",
+                         "description": "Free-text corrections or file:<path>"}],
+                }],
+                "then": "write {\"choice\": \"continue|rerun|correct\", "
+                        "\"feedback\": \"<text>\"} to a JSON file in work_dir, "
+                        f"then run: python {_script(state, 'sec_review.py')} "
+                        f"done dfd_gate --work-dir \"{cfg['work_dir']}\" "
+                        "--data @<answers-file>"}
+    if _done(state, "dfd_gate"):
+        gate = state.get("answers", {}).get("dfd_gate") or {}
+        if _done(state, "dfd_rerun"):
+            recovery = _subagent_gate(state, "dfd_rerun", disc_writes)
+            if recovery:
+                return recovery
+            if not _done(state, "verify_dfd_rerun"):
+                if _missing(disc_writes):
+                    state["done"]["verify_dfd_rerun"] = {
+                        "ts": _now(), "skipped": "degraded"}
+                    return compute_action(state)
+                return _run_action(
+                    state, "verify_dfd_rerun", "verify_manifest.py",
+                    ["--section", str(disc_summary),
+                     "--manifest", str(disc_manifest), "--repair"],
+                    on_fail="note")
+        elif gate.get("choice") in ("rerun", "correct") and not _done(state, "dfd_rerun"):
+            state["answers"]["dfd_feedback"] = gate.get("feedback")
+            # record the correction, then re-invoke the discovery subagent
+            # (which owns the DFD job) with feedback
+            if gate.get("feedback") and not _done(state, "dfd_correction_record"):
+                entry = (f"\n## {today} — interactive correction\n\n"
+                         f"{gate['feedback']}\n")
+                try:
+                    if corrections.is_file():
+                        corrections.write_text(
+                            corrections.read_text(encoding="utf-8") + entry,
+                            encoding="utf-8")
+                    else:
+                        corrections.write_text(
+                            "# DFD corrections\n" + entry, encoding="utf-8")
+                except OSError as exc:
+                    _note(state, f"could not append dfd-corrections.md: {exc}")
+                state["done"]["dfd_correction_record"] = {"ts": _now()}
+                return compute_action(state)
+            prev = dfd_summary if dfd_summary.is_file() else None
+            task = _load_json(W / "discovery-task.json") or {}
+            task["previous_dfd_summary_path"] = str(prev) if prev else None
+            task["corrections_path"] = str(corrections) if corrections.is_file() else None
+            task["feedback"] = gate.get("feedback")
+            _write_task(W / "discovery-task.json", task)
+            return _subagent_action(
+                state, "dfd_rerun", "discovery-subagent",
+                W / "discovery-task.json",
+                DISCOVERY_PROMPT.format(plugin_root=P, work_dir=W),
+                disc_writes,
+                progress_before="▸ Data Flow (corrections) — discovery-subagent")
+
+    # ---- Step 2c-e: merge, assets, seed, drift --------------------------------
+    if not _done(state, "merge_dfd"):
+        return _run_action(
+            state, "merge_dfd", "merge_dfd_graph_edges.py",
+            ["--arch-graph", str(graph), "--discovery-manifest", str(disc_manifest),
+             "--out", str(graph)],
+            on_fail="note")
+    if not _done(state, "identify_assets"):
+        args = ["--arch-graph", str(graph),
+                "--discovery-manifest", str(disc_manifest),
+                "--out", str(graph)]
+        if context_path.is_file():
+            args += ["--context", str(context_path)]
+        return _run_action(state, "identify_assets", "identify_assets.py",
+                           args, on_fail="note")
+    if not _done(state, "seed_controls"):
+        return _run_action(
+            state, "seed_controls", "seed_controls_actors.py",
+            ["--arch-graph", str(graph), "--discovery-manifest", str(disc_manifest),
+             "--out", str(graph)],
+            on_fail="note")
+    prev_graph = W / "arch-graph-previous.json"
+    if prev_graph.is_file() and not _done(state, "diff_graph"):
+        return _run_action(
+            state, "diff_graph", "diff_graph.py",
+            ["--before", str(prev_graph), "--after", str(graph),
+             "--out", str(W / "arch-graph-diff.json"),
+             "--markdown", str(W / "arch-graph-diff.md")],
+            optional_writes=[W / "arch-graph-diff.json"], on_fail="note")
+
+    # ---- Step 3a: grouping + per-group prep ------------------------------------
+    groups_json = W / "component-groups.json"
+    if not _done(state, "group_components"):
+        gargs = ["--manifest", str(disc_manifest), "--out", str(groups_json),
+                 "--max-per-group", "10"]
+        if has_diff:
+            gargs += ["--diff-scope", str(diff_scope_path)]
+        return _run_action(
+            state, "group_components", "group_components.py", gargs,
+            required_writes=[groups_json], on_fail="abort")
+    if not _ok(state, "group_components", [groups_json]):
+        return {"action": "abort", "id": "group_components",
+                "errors": ["component-groups.json missing after grouping"]}
+    # group_components.py rewrites diff-scope.json with the per-group
+    # disposition; excluded groups are disclosed, never silently dropped.
+    if has_diff and not _done(state, "diff_excluded_noted"):
+        diff_doc = _load_json(diff_scope_path) or {}
+        excluded = (diff_doc.get("groups") or {}).get("excluded") or {}
+        if excluded:
+            _note(state, "diff scope: " + str(len(excluded)) + " threat "
+                  "group(s) excluded — no component intersects the "
+                  "changed-file set (" + ", ".join(sorted(excluded)) + "); "
+                  "disclosed via diff-scope.json and the report's Scope "
+                  "section")
+        state["done"]["diff_excluded_noted"] = {"ts": _now()}
+        return compute_action(state)
+
+    if not _done(state, "scope_facts"):
+        return _run_action(
+            state, "scope_facts", "scope_group_facts.py",
+            ["--repo-facts", str(facts),
+             "--discovery-manifest", str(disc_manifest),
+             "--component-groups", str(groups_json),
+             "--work-dir", str(W)],
+            on_fail="note")
+
+    if not _done(state, "prepare_tasks"):
+        disc = _load_json(disc_manifest) or {}
+        frameworks = disc.get("applicable_frameworks") or [
+            "stride-per-element.md", "owasp-web-top10.md",
+            "owasp-api-top10.md", "mitre-attack-subset.md"]
+        if _yes(disc.get("ai_ml_components")):
+            _add_frameworks(frameworks,
+                            ["owasp-llm-top10.md", "mitre-atlas-techniques.md"])
+        if _yes(disc.get("agentic_components")):
+            _add_frameworks(frameworks,
+                            ["owasp-agentic-top10.md", "csa-maestro-layers.md"])
+        args = ["--work-dir", str(W), "--repo", R, "--plugin-root", P,
+                "--arch-graph", str(graph),
+                "--component-groups", str(groups_json),
+                "--discovery-manifest", str(disc_manifest),
+                "--repo-index", str(index), "--repo-facts", str(facts),
+                "--output-dir", str(O), "--mode", scan_mode,
+                "--auto-scope",
+                "--applicable-frameworks", json.dumps(frameworks)]
+        if has_diff:
+            args += ["--diff-scope", str(diff_scope_path)]
+        scope = _file_scope(state)
+        if scope:
+            args += ["--file-scope", json.dumps(scope)]
+        return _run_action(state, "prepare_tasks", "prepare_threat_tasks.py",
+                           args, on_fail="abort")
+
+    # ---- Step 3b: per-group threat-model subagents ------------------------------
+    groups = _group_dirs(state)
+    pending_calls = []
+    for name, gdir in groups.items():
+        mark = f"threat-group:{name}"
+        if _done(state, mark) and not _missing(_group_writes(gdir)):
+            continue
+        if _done(state, mark):
+            # returned but artefacts missing — recovery first
+            rec_id = f"{mark}-recover"
+            if not _done(state, rec_id):
+                return _run_action(
+                    state, rec_id, "persist_subagent_output.py",
+                    ["--work-dir", str(gdir),
+                     "--source", str(gdir / "response.txt"),
+                     "--manifest-out", str(gdir / "threat-model-manifest.json")],
+                    on_fail="note")
+            continue  # recovered or failed; do not re-emit the subagent
+        pending_calls.append({
+            "id": mark,
+            "profile": "threat-model-subagent",
+            "task_file": str(gdir / "threat-model-task.json"),
+            "prompt": THREAT_GROUP_PROMPT.format(plugin_root=P, group_dir=gdir),
+            "writes": [str(p) for p in _group_writes(gdir)],
+            "response_path": str(gdir / "response.txt"),
+            "progress_before": f"▸ Threat Model ({name}) — threat-model-subagent",
+        })
+    if pending_calls:
+        batch = pending_calls[:SUBAGENT_BATCH]
+        remaining = len(pending_calls) - len(batch)
+        note = ("launch every call in parallel — one subagent per "
+                "group, never a single meta-task")
+        if remaining:
+            note = (f"launch this batch's {len(batch)} calls in parallel "
+                    f"— one subagent per group, never a single meta-task. "
+                    f"{remaining} further group(s) are queued; `next` emits "
+                    "the following batch once these are done")
+        return {"action": "call_subagents", "id": "threat_groups",
+                "calls": batch,
+                "note": note,
+                "then": f"for each call, save its raw response to "
+                        f"response_path, then run: python "
+                        f"{_script(state, 'sec_review.py')} done <call-id> "
+                        f"--work-dir \"{cfg['work_dir']}\" --exit 0"}
+
+    if not _done(state, "verify_groups"):
+        return _run_action(
+            state, "verify_groups", "verify_threat_groups.py",
+            ["--work-dir", str(W)], on_fail="note")
+
+    # Groups whose artefacts are still missing after recovery get one
+    # re-invocation each (driver-detected; SKILL's "re-invoke the offending
+    # group" made deterministic).
+    for name, gdir in groups.items():
+        if not _missing(_group_writes(gdir)):
+            continue
+        rkey = f"group-missing:{name}"
+        if not _done(state, rkey):
+            return {"action": "call_subagents", "id": f"missing_{name}",
+                    "calls": [{
+                        "id": rkey,
+                        "profile": "threat-model-subagent",
+                        "task_file": str(gdir / "threat-model-task.json"),
+                        "prompt": THREAT_GROUP_PROMPT.format(
+                            plugin_root=P, group_dir=gdir),
+                        "writes": [str(p) for p in _group_writes(gdir)],
+                        "response_path": str(gdir / "response-missing.txt"),
+                        "progress_before":
+                            f"▸ Threat Model ({name}, re-invoke) — "
+                            "threat-model-subagent",
+                    }],
+                    "then": f"run: python {_script(state, 'sec_review.py')} "
+                            f"done {rkey} --work-dir \"{cfg['work_dir']}\" "
+                            "--exit 0"}
+        if f"{rkey}-noted" not in state["done"]:
+            _note(state, f"threat group '{name}' produced no usable outputs "
+                         "after re-invocation — its components are uncovered; "
+                         "record in Outstanding QA Defects")
+            state["done"][f"{rkey}-noted"] = {"ts": _now()}
+            return compute_action(state)
+
+    # Driver-side starvation check (replaces prompt-described recovery).
+    if not _done(state, "adjudication_check"):
+        return _run_action(
+            state, "adjudication_check", "check_adjudication_coverage.py",
+            ["--work-dir", str(W)],
+            capture_stdout=W / "adjudication-check.json", on_fail="note")
+    starved = _starved_groups(state)
+    retry_pending = []
+    for name in starved:
+        rkey = f"starved-retry:{name}"
+        mark = f"threat-group:{name}"
+        if state["retries"].get(rkey, 0) >= 1:
+            if not _done(state, f"{rkey}-noted"):
+                # append coverage_gaps mechanically, once
+                mpath = groups[name] / "threat-model-manifest.json"
+                manifest = _load_json(mpath) or {}
+                scoped = _load_json(groups[name] / "repo-facts-scoped.json") or {}
+                n_cand = (len(scoped.get("secret_candidates") or [])
+                          + len(scoped.get("high_risk_code_patterns") or []))
+                gaps = manifest.setdefault("coverage_gaps", [])
+                gaps.append(f"{n_cand} scoped candidates remain "
+                            "unadjudicated after one retry (starved group).")
+                try:
+                    mpath.write_text(json.dumps(manifest, indent=2) + "\n",
+                                     encoding="utf-8")
+                except OSError as exc:
+                    _note(state, f"could not record coverage_gaps for "
+                                 f"{name}: {exc}")
+                _note(state, f"threat group '{name}' still starved after one "
+                             "retry — recorded in coverage_gaps")
+                state["done"][f"{rkey}-noted"] = {"ts": _now()}
+                return compute_action(state)
+            continue
+        if _done(state, rkey):
+            continue
+        retry_pending.append({
+            "id": rkey,
+            "profile": "threat-model-subagent",
+            "task_file": str(groups[name] / "threat-model-task.json"),
+            "prompt": THREAT_GROUP_PROMPT.format(plugin_root=P,
+                                                 group_dir=groups[name]),
+            "writes": [str(p) for p in _group_writes(groups[name])],
+            "response_path": str(groups[name] / "response-retry.txt"),
+            "progress_before": f"▸ Threat Model ({name}, retry) — threat-model-subagent",
+        })
+    if retry_pending:
+        batch = retry_pending[:SUBAGENT_BATCH]
+        return {"action": "call_subagents", "id": "starved_retries",
+                "calls": batch,
+                "note": "starved-group retries — same task files, one "
+                        "subagent each, once only"
+                        + (f" ({len(retry_pending) - len(batch)} more queued"
+                           " for the next batch)"
+                           if len(retry_pending) > len(batch) else ""),
+                "then": f"for each call run: python "
+                        f"{_script(state, 'sec_review.py')} done <call-id> "
+                        f"--work-dir \"{cfg['work_dir']}\" --exit 0"}
+
+    # ---- Step 3c-iii - 3d: merge annotations, aggregate, anchor ------------------
+    if not _done(state, "merge_annotations"):
+        return _run_action(
+            state, "merge_annotations", "merge_threat_graph_annotations.py",
+            ["--arch-graph", str(graph),
+             "--annotations-dir", str(W / "threat-groups"),
+             "--out", str(graph)],
+            on_fail="note")
+
+    # ---- Single-group fast path -------------------------------------
+    # One component group cannot produce cross-group duplicates, so the
+    # aggregate -> anchor -> threat-model-QA tail is spend without value:
+    # consolidate the group's own findings deterministically and copy its
+    # summary verbatim as the threat-model section. Pending IDs are remapped
+    # in Step 3f as usual.
+    groups_data = _load_json(groups_json) or {}
+    if isinstance(groups_data, dict) and len(groups_data) == 1:
+        gname = next(iter(groups_data))
+        gdir = W / "threat-groups" / gname
+        findings = W / "findings.json"
+        tm_summary = W / "threat-model-summary.md"
+        tm_manifest = W / "threat-model-manifest.json"
+        if not _done(state, "consolidate_single"):
+            args = ["--findings-aggregated", str(gdir / "findings.json"),
+                    "--arch-graph", str(graph), "--work-dir", str(W),
+                    "--group-manifest", str(gdir / "threat-model-manifest.json"),
+                    "--out-findings", str(findings),
+                    "--out-manifest", str(tm_manifest),
+                    "--review-date", today]
+            return _run_action(
+                state, "consolidate_single", "qa_consolidate_findings.py",
+                args, required_writes=[findings, tm_manifest],
+                on_fail="abort")
+        if not _done(state, "copy_group_summary"):
+            return {
+                "action": "write_files", "id": "copy_group_summary",
+                "files": [{
+                    "path": str(tm_summary),
+                    "spec": f"Copy {gdir / 'threat-model-summary.md'} to this "
+                            "path verbatim — it is already the threat-model "
+                            "section for the run's only group. No edits, no "
+                            "reformatting."}],
+                "then": f"python \"{P}/scripts/sec_review.py\" done "
+                        f"copy_group_summary --work-dir \"{cfg['work_dir']}\" "
+                        "--exit 0"}
+        # Skip aggregate/anchor/threat_qa/qa_fallback entirely.
+        for sid in ("aggregate", "anchor", "threat_qa"):
+            if not _done(state, sid):
+                state["done"][sid] = {"ts": _now(), "skipped": "single-group"}
+
+    agg = W / "findings-aggregated.json"
+    qa_task = W / "threat-qa-task.json"
+    if not _done(state, "aggregate"):
+        args = ["--work-dir", str(W), "--plugin-root", P, "--repo", R,
+                "--arch-graph", str(graph),
+                "--component-groups", str(groups_json),
+                "--discovery-manifest", str(disc_manifest),
+                "--repo-index", str(index), "--repo-facts", str(facts),
+                "--review-date", today,
+                "--out-task", str(qa_task),
+                "--out-findings", str(agg)]
+        if baseline.is_file():
+            args += ["--baseline", str(baseline)]
+        if previous.is_file():
+            args += ["--previous", str(previous)]
+        return _run_action(state, "aggregate", "aggregate_threat_groups.py",
+                           args, required_writes=[agg, qa_task],
+                           on_fail="abort")
+    agg_done = state["done"].get("aggregate") or {}
+    if "skipped" not in agg_done and not _ok(state, "aggregate", [agg]):
+        return {"action": "abort", "id": "aggregate",
+                "errors": ["findings-aggregated.json missing after aggregation"]}
+
+    anchored = W / "findings-anchored.json"
+    if not _done(state, "anchor"):
+        return _run_action(
+            state, "anchor", "anchor_findings.py",
+            ["--findings", str(agg), "--arch-graph", str(graph),
+             "--out", str(anchored)],
+            required_writes=[anchored], on_fail="note")
+
+    # ---- Step 3e: threat-model QA subagent --------------------------------------
+    tm_summary = W / "threat-model-summary.md"
+    tm_manifest = W / "threat-model-manifest.json"
+    findings = W / "findings.json"
+    qa_decisions = W / "qa-decisions.json"
+    if not _done(state, "threat_qa"):
+        qt = _load_json(qa_task) or {}
+        out = qt.get("output") or {}
+        prompt = THREAT_QA_PROMPT.format(
+            plugin_root=P, work_dir=W,
+            qa_decisions_path=qt.get("qa_decisions_path", str(qa_decisions)),
+            findings_aggregated_path=qt.get("findings_aggregated_path",
+                                            str(anchored if anchored.is_file() else agg)),
+            arch_graph_path=qt.get("arch_graph_path", str(graph)),
+            findings_file=out.get("findings_file", str(findings)))
+        return _subagent_action(
+            state, "threat_qa", "threat-model-qa-subagent", qa_task, prompt,
+            [tm_summary, tm_manifest],
+            progress_before="▸ Threat Model QA — threat-model-qa-subagent")
+    recovery = _subagent_gate(state, "threat_qa", [tm_summary, tm_manifest])
+    if recovery:
+        return recovery
+    if not findings.is_file() and not _done(state, "qa_fallback"):
+        return _run_action(
+            state, "qa_fallback", "qa_consolidate_findings.py",
+            ["--findings-aggregated",
+             str(anchored if anchored.is_file() else agg),
+             "--arch-graph", str(graph), "--work-dir", str(W),
+             "--out-findings", str(findings)],
+            required_writes=[findings], on_fail="note")
+    if not findings.is_file() and _done(state, "qa_fallback"):
+        _note(state, "threat-qa: findings.json missing even after the "
+                     "qa_consolidate_findings fallback — findings register "
+                     "will be empty")
+        state["done"]["findings-missing"] = {"ts": _now()}
+
+    # ---- Step 3f: stable IDs, remap, sort, tenancy links -------------------------
+    findings_delta = W / "findings-delta.json"
+    if not _done(state, "repair_citations"):
+        return _run_action(
+            state, "repair_citations", "repair_citations.py",
+            ["--findings", str(findings), "--repo", R,
+             "--repo-index", str(index), "--out", str(findings)],
+            on_fail="note")
+    if not _done(state, "findings_state"):
+        args = ["--findings", str(findings),
+                "--out", str(findings_delta),
+                "--review-date", today,
+                "--preflight", str(preflight_json)]
+        if has_diff:
+            args += ["--diff-scope", str(diff_scope_path)]
+        if baseline.is_file():
+            args += ["--baseline", str(baseline)]
+        if previous.is_file():
+            args += ["--previous", str(previous)]
+        return _run_action(state, "findings_state", "findings_state.py",
+                           args, required_writes=[findings_delta],
+                           on_fail="abort")
+    if not _ok(state, "findings_state", [findings_delta]):
+        return {"action": "abort", "id": "findings_state",
+                "errors": ["findings-delta.json missing after findings_state"]}
+    delta = _load_json(findings_delta) or {}
+    ds = delta.get("delta_summary") or {}
+    if ds.get("previous_missing") and not _done(state, "prev_missing_noted"):
+        _note(state, "findings_state: --previous named a findings.json that "
+                     "does not exist — delta must be presented as untrusted "
+                     "first-run shape, not a clean '0 resolved'")
+        state["done"]["prev_missing_noted"] = {"ts": _now()}
+        return compute_action(state)
+    if ds.get("ids_overridden") and not _done(state, "ids_overridden_noted"):
+        _note(state, f"findings_state: {ds['ids_overridden']} finding IDs "
+                     "were overridden — a subagent supplied computed-looking "
+                     "IDs; record in Outstanding QA Defects")
+        state["done"]["ids_overridden_noted"] = {"ts": _now()}
+        return compute_action(state)
+
+    if not _done(state, "remap_ids"):
+        a = _run_action(
+            state, "remap_ids", "remap_pending_ids.py",
+            ["--map", str(W / "pending-to-stable-id.json"),
+             str(tm_summary), str(findings_delta)],
+            on_fail="note")
+        return a
+    if not _done(state, "sort_findings"):
+        return _run_action(
+            state, "sort_findings", "sort_findings.py",
+            ["--findings", str(findings_delta), "--section", str(tm_summary)],
+            on_fail="note")
+    if not _done(state, "link_tenancy"):
+        return _run_action(
+            state, "link_tenancy", "link_tenancy_findings.py",
+            ["--summary", str(disc_summary),
+             "--manifest", str(disc_manifest),
+             "--findings", str(findings_delta)],
+            on_fail="note")
+    if not _done(state, "verify_consolidated"):
+        return _run_action(
+            state, "verify_consolidated", "verify_threat_groups.py",
+            ["--work-dir", str(W), "--merged-section", str(tm_summary)],
+            on_fail="note",
+            progress_after="✓ Threat Model — consolidated")
+
+    # ---- Step 4b: interactive triage gate ----------------------------------------
+    if interactive and not _done(state, "triage_gate"):
+        return {"action": "ask_user", "id": "triage_gate",
+                "questions": [{
+                    "header": "Triage",
+                    "question": "Findings register is final (Critical/High "
+                                "first, plus any Attack Paths). Accept all as "
+                                "reported, or triage individual findings?",
+                    "options": [
+                        {"label": "Accept all",
+                         "description": "Proceed to report assembly"},
+                        {"label": "Reject a finding",
+                         "description": "Record a baseline decision"},
+                        {"label": "Re-scope a finding",
+                         "description": "Free-text correction"}],
+                }],
+                "then": "write {\"choice\": \"accept|reject|rescope\", "
+                        "\"decisions\": [{\"id\": \"SR-...\", \"decision\": "
+                        "\"false-positive|accepted-risk\", \"reason\": \"...\"}]}"
+                        " to a JSON file in work_dir, then run: python "
+                        f"{_script(state, 'sec_review.py')} done triage_gate "
+                        f"--work-dir \"{cfg['work_dir']}\" --data @<answers-file>"}
+    if _done(state, "triage_gate"):
+        answers = state.get("answers", {}).get("triage_gate") or {}
+        if answers.get("choice") == "rescope" and \
+                not _done(state, "rescope_noted"):
+            _note(state, "interactive triage re-scoped one or more findings "
+                         "— reconcile the recorded note in Step 5; risk "
+                         "ratings must keep matching their rationale")
+            state["done"]["rescope_noted"] = {"ts": _now()}
+            return compute_action(state)
+        decisions = answers.get("decisions") or []
+        if decisions and not _done(state, "baseline_append"):
+            # append to the user-owned baseline; never overwrite
+            doc = _load_json(baseline) or {"decisions": []}
+            doc.setdefault("decisions", [])
+            for d in decisions:
+                entry = dict(d)
+                entry.setdefault("date", today)
+                entry.setdefault("owner", "interactive triage")
+                doc["decisions"].append(entry)
+            try:
+                baseline.write_text(json.dumps(doc, indent=2) + "\n",
+                                    encoding="utf-8")
+            except OSError as exc:
+                _note(state, f"could not append baseline.json: {exc}")
+            state["done"]["baseline_append"] = {"ts": _now()}
+            return compute_action(state)
+        if decisions and not _done(state, "findings_state_rerun"):
+            args = ["--findings", str(findings),
+                    "--out", str(findings_delta),
+                    "--review-date", today,
+                    "--preflight", str(preflight_json)]
+            if has_diff:
+                args += ["--diff-scope", str(diff_scope_path)]
+            if baseline.is_file():
+                args += ["--baseline", str(baseline)]
+            if previous.is_file():
+                args += ["--previous", str(previous)]
+            return _run_action(state, "findings_state_rerun",
+                               "findings_state.py", args, on_fail="note")
+
+    # ---- Step 5: coverage list + orchestrator-authored sections + assembly --------
+    coverage_md = W / "components-without-findings.md"
+    if not _done(state, "coverage_list"):
+        return _run_action(
+            state, "coverage_list", "list_assessed_without_findings.py",
+            ["--component-groups", str(groups_json),
+             "--findings", str(findings_delta),
+             "--out", str(coverage_md)],
+            optional_writes=[coverage_md], on_fail="note")
+
+    if not _done(state, "write_sections"):
+        return {"action": "write_files", "id": "write_sections",
+                "files": [
+                    {"path": str(W / "00-title-and-summary.md"),
+                     "spec": "Title block + ## Executive Summary. Shape per "
+                             "references/report-template.md; 4-6 bullets, "
+                             "**Scope** first, then **Attack paths**, then "
+                             "risk-posture counts reconciling exactly with "
+                             "the register. If arch-graph-diff.json exists, "
+                             "state its nodes/edges/controls summary near the "
+                             "metadata header (lead with has_regressions). If "
+                             "delta_summary.previous_missing is true, the "
+                             "Findings delta bullet must say so explicitly. "
+                             "When preflight.json's mode is `diff`, the "
+                             "Discovery mode line reads `diff`, Scope reads "
+                             "`changed files since <basis_ref>` (basis "
+                             "`<basis_short_sha>`) from .work/diff-scope.json, "
+                             "and the Scope bullet states how many components "
+                             "were excluded from new-finding derivation. "
+                             "The residual-risk roll-up is inserted by "
+                             "finalize_report.py; do not write it."},
+                    {"path": str(W / "scope-and-context.md"),
+                     "spec": "## Scope and Context. Subsections: Business "
+                             "Context (context.json fields, or 'No confirmed "
+                             "business context'), Confirmation Age, Deferred "
+                             "Units (review-plan.json, or 'No units "
+                             "deferred'), Platform Assumptions (the "
+                             "discovery-summary.md table 4 verbatim), "
+                             "Language Coverage (discovery manifest), "
+                             "Adjudication Tail (manifest coverage_gaps). "
+                             "When preflight.json's mode is `diff`, add a "
+                             "### Diff Scope subsection (after Adjudication "
+                             "Tail) from .work/diff-scope.json: basis ref and "
+                             "resolved SHA, changed-file count, and the "
+                             "count + names of components excluded from "
+                             "new-finding derivation (groups.excluded)."},
+                    {"path": str(W / "register-extra.md"),
+                     "optional": True,
+                     "spec": "Only if the QA summary does not already carry "
+                             "them: ### Accepted and Suppressed Findings and "
+                             "### Resolved Since Last Review, generated from "
+                             "findings-delta.json. Components Assessed — No "
+                             "Findings is inserted by finalize_report.py; do "
+                             "not duplicate it."},
+                    {"path": str(W / "appendix.md"),
+                     "spec": "## Appendix. Methodology (frameworks + versions "
+                             "from threat-model manifest), Coverage and "
+                             "Limitations (not-present / declared-only / "
+                             "sampled, each with method or n-of-N basis), "
+                             "Outstanding QA Defects (placeholder; Step 6 "
+                             "fills it), Artefacts."},
+                ],
+                "notes_for_appendix": list(state["notes"]),
+                "then": f"write the files, then run: python "
+                        f"{_script(state, 'sec_review.py')} done "
+                        f"write_sections --work-dir \"{cfg['work_dir']}\" "
+                        "--exit 0"}
+
+    if not _done(state, "assemble"):
+        return _run_action(
+            state, "assemble", "finalize_report.py",
+            ["--plugin-root", P, "--repo", R, "--work-dir", str(W),
+             "--out-dir", str(O), "--report", str(report_path),
+             "--findings", str(findings_delta)],
+            required_writes=[report_path, O / "findings.json"],
+            on_fail="abort",
+            progress_after="✓ Report assembled")
+    if not _ok(state, "assemble", [report_path]):
+        return {"action": "abort", "id": "assemble",
+                "errors": ["report file missing after finalize_report.py"]}
+
+    # ---- Step 6: QA gate ----------------------------------------------------------
+    if not _done(state, "validate_report"):
+        args = ["--report", str(report_path),
+                "--findings", str(O / "findings.json"), "--repo", R,
+                "--repo-facts", str(facts),
+                "--discovery-manifest", str(disc_manifest),
+                "--threat-model-manifest", str(tm_manifest),
+                "--findings-delta", str(findings_delta),
+                "--arch-graph", str(graph),
+                "--review-plan", str(review_plan)]
+        return _run_action(
+            state, "validate_report", "validate_report.py", args,
+            capture_stdout=W / "validate-report-output.txt", on_fail="note",
+            progress_after="✓ Structural validation")
+    if not _done(state, "validate_citations"):
+        return _run_action(
+            state, "validate_citations", "validate_citations.py",
+            ["--findings", str(O / "findings.json"), "--repo", R],
+            capture_stdout=W / "validate-citations-output.txt", on_fail="note",
+            progress_after="✓ Citation validation")
+
+    if not _done(state, "report_qa"):
+        validator_out = (W / "validate-report-output.txt")
+        citations_out = (W / "validate-citations-output.txt")
+        task = {
+            "repo_path": R, "report_path": str(report_path),
+            "findings_path": str(O / "findings.json"),
+            "findings_delta_path": str(findings_delta),
+            "validator_output": (validator_out.read_text(encoding="utf-8")
+                                 if validator_out.is_file() else None),
+            "citation_validator_output": (citations_out.read_text(
+                encoding="utf-8") if citations_out.is_file() else None),
+            "mode": mode, "plugin_root": P,
+            "diff_scope_path": str(diff_scope_path) if has_diff else None,
+            "repo_index_path": str(index),
+            "repo_facts_path": str(facts),
+            "discovery_manifest_path": str(disc_manifest),
+            "dfd_summary_path": str(dfd_summary),
+            "threat_model_manifest_path": str(tm_manifest),
+        }
+        _write_task(W / "qa-task.json", task)
+        return _subagent_action(
+            state, "report_qa", "report-qa-subagent", W / "qa-task.json",
+            REPORT_QA_PROMPT.format(plugin_root=P, work_dir=W),
+            [W / "report-qa-response.txt"],
+            progress_before="▸ Report QA — report-qa-subagent",
+            response_path=W / "report-qa-response.txt")
+    # report_qa is read-only: its manifest is the response file itself.
+    resp = W / "report-qa-response.txt"
+    if not resp.is_file() and not _done(state, "report_qa_missing_noted"):
+        _note(state, "report-qa: no response manifest captured — the LLM "
+                     "audit did not run or its output was not saved; record "
+                     "in Outstanding QA Defects")
+        state["done"]["report_qa_missing_noted"] = {"ts": _now()}
+        return compute_action(state)
+    if not _done(state, "remediate"):
+        qa = {}
+        if resp.is_file():
+            text = resp.read_text(encoding="utf-8", errors="replace")
+            start = text.find("{")
+            if start >= 0:
+                try:
+                    qa = json.loads(text[start:])
+                except json.JSONDecodeError:
+                    qa = {}
+        return {"action": "remediate", "id": "remediate",
+                "defects": {
+                    "validator_output": str(W / "validate-report-output.txt"),
+                    "citation_output": str(W / "validate-citations-output.txt"),
+                    "qa_manifest": qa,
+                },
+                "policy": [
+                    "structural/banned-phrasing: fix directly with edit",
+                    "re-analysis required: do not invent corrections — "
+                    "record verbatim",
+                    "cannot fix without inventing evidence: record verbatim "
+                    "in Appendix Outstanding QA Defects",
+                    "if the report file was edited, set report_edited: true",
+                ],
+                "then": "write {\"report_edited\": bool, \"residual\": [...]} "
+                        "to a JSON file in work_dir, then run: python "
+                        f"{_script(state, 'sec_review.py')} done remediate "
+                        f"--work-dir \"{cfg['work_dir']}\" --data @<file>"}
+    if _done(state, "remediate"):
+        result = state.get("answers", {}).get("remediate") or {}
+        if result.get("report_edited") and state["retries"].get("reassembly", 0) < 1:
+            state["retries"]["reassembly"] = 1
+            for sid in ("assemble", "validate_report", "validate_citations"):
+                state["done"].pop(sid, None)
+            _note(state, "remediation round edited the report — one "
+                         "re-assembly + re-validation pass emitted")
+            return compute_action(state)
+
+    # ---- Step 7: cleanup -----------------------------------------------------------
+    if not _done(state, "cleanup"):
+        return _run_action(state, "cleanup", "cleanup_review.py", [],
+                           on_fail="note",
+                           progress_after="✓ Cleanup — sentinel removed")
+
+    return {
+        "action": "done",
+        "report": str(report_path),
+        "findings": str(O / "findings.json"),
+        "session_id": session_id,
+        "summary": {
+            "risk_counts": (delta.get("delta_summary") or {}).get(
+                "risk_counts") or "see findings.json",
+            "delta": {k: ds.get(k) for k in
+                      ("new", "persisting", "resolved", "accepted")
+                      if k in ds},
+            "mode": mode,
+        },
+        "notes": list(state["notes"]),
+        "tell_user": [
+            "report path, findings.json path, session_id (quote it)",
+            "risk counts by rating + delta counts on a re-run",
+            "QA verdict and outstanding defects",
+            "mode and main coverage limitations",
+            "baseline path and how to record an accepted risk / false positive",
+            "models used (manifest model_used fields) + /session-stats pointer",
+        ],
+    }
+
+
+# -- commands ----------------------------------------------------------------------
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    repo = Path(args.repo).expanduser().resolve()
+    if not repo.is_dir():
+        print(f"[sec_review] not a directory: {repo}", file=sys.stderr)
+        return 2
+    out_arg = args.out
+    output_dir = (Path(out_arg).expanduser().resolve() if out_arg
+                  else repo / ".devin" / "sec-review")
+    work_dir = output_dir / ".work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    if _state_path(work_dir).is_file() and not args.force:
+        print(f"[sec_review] a driver state already exists at "
+              f"{_state_path(work_dir)} — this looks like a resumable run; "
+              "use `next`/`status`, or pass --force to start over",
+              file=sys.stderr)
+        return 2
+    plugin_root = Path(__file__).resolve().parent.parent
+    orchestrator_model = os.environ.get("DEVIN_MODEL")
+    state = {
+        "version": STATE_VERSION,
+        "config": {
+            "repo_path": str(repo),
+            "plugin_root": str(plugin_root),
+            "output_dir": str(output_dir),
+            "work_dir": str(work_dir),
+            "ns_dir": str(repo / ".devin" / "sec-review"),
+            "interactive": bool(args.interactive),
+            "since": args.since,
+            "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
+            "orchestrator_model": orchestrator_model,
+        },
+        "done": {},
+        "notes": [],
+        "answers": {},
+        "retries": {},
+    }
+    weak = orchestrator_model and (
+        orchestrator_model == "adaptive"
+        or orchestrator_model.endswith(("-low", "-none")))
+    if weak:
+        _note(state,
+              f"orchestrator model is '{orchestrator_model}' — this pipeline "
+              "expects a SWE-class orchestrator (the skill declares "
+              "`model: swe`); low-tier models have stalled on large "
+              "call_subagents batches. Recommend restarting with "
+              "`devin --model swe`.")
+    print(f"[sec_review] work dir: {work_dir}", file=sys.stderr)
+    action = compute_action(state)
+    _save_state(work_dir, state)
+    return _emit(action)
+
+
+def cmd_next(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir).expanduser().resolve()
+    state = _load_state(work_dir)
+    if state is None:
+        print(f"[sec_review] no driver state at {_state_path(work_dir)} — "
+              "run init first", file=sys.stderr)
+        return 2
+    action = compute_action(state)
+    _save_state(work_dir, state)   # compute_action performs bookkeeping
+    return _emit(action)
+
+
+def cmd_done(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir).expanduser().resolve()
+    state = _load_state(work_dir)
+    if state is None:
+        print(f"[sec_review] no driver state at {_state_path(work_dir)}",
+              file=sys.stderr)
+        return 2
+    entry: dict = {"ts": _now()}
+    if args.exit is not None:
+        entry["exit"] = args.exit
+        if args.exit != 0:
+            _note(state, f"{args.step_id}: exited {args.exit}")
+    state["done"][args.step_id] = entry
+    if args.data is not None:
+        raw = args.data
+        if raw.startswith("@"):
+            try:
+                raw = Path(raw[1:]).read_text(encoding="utf-8")
+            except OSError as exc:
+                print(f"[sec_review] cannot read --data file: {exc}",
+                      file=sys.stderr)
+                return 2
+        try:
+            state["answers"][args.step_id] = json.loads(raw)
+        except json.JSONDecodeError:
+            state["answers"][args.step_id] = raw
+    # starvation retry bookkeeping: done starved-retry:<name> counts the retry
+    if args.step_id.startswith("starved-retry:"):
+        state["retries"][args.step_id] = state["retries"].get(args.step_id, 0) + 1
+    action = compute_action(state)
+    _save_state(work_dir, state)   # persist marks, notes and retries the
+                                   # compute pass just made
+    return _emit(action)
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir).expanduser().resolve()
+    state = _load_state(work_dir)
+    if state is None:
+        print(f"[sec_review] no driver state at {_state_path(work_dir)}",
+              file=sys.stderr)
+        return 2
+    print(f"work_dir:    {work_dir}")
+    print(f"interactive: {state['config'].get('interactive')}")
+    print(f"completed:   {len(state['done'])} step(s)")
+    for sid, entry in state["done"].items():
+        suffix = f" (exit {entry['exit']})" if "exit" in entry else ""
+        print(f"  {sid}{suffix}")
+    if state["notes"]:
+        print("notes:")
+        for n in state["notes"]:
+            print(f"  - {n}")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace, rest: list[str]) -> int:
+    plugin_root = Path(__file__).resolve().parent.parent
+    scripts = plugin_root / "scripts"
+    name = args.script
+    if name.endswith(".py"):
+        name = name[:-3]
+    if name in ("sec_review",):
+        print("[sec_review] cannot dispatch to itself", file=sys.stderr)
+        return 2
+    target = scripts / f"{name}.py"
+    if not target.is_file():
+        print(f"[sec_review] no bundled script '{name}'", file=sys.stderr)
+        return 2
+    proc = subprocess.run([sys.executable, str(target), *rest])
+    return proc.returncode
+
+
+def cmd_scripts(_args: argparse.Namespace) -> int:
+    scripts = Path(__file__).resolve().parent
+    for p in sorted(scripts.glob("*.py")):
+        print(p.stem)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    # `run` must dispatch before argparse sees the target's flags — otherwise
+    # `run foo --help` prints this parser's help instead of foo's.
+    if argv and argv[0] == "run":
+        if len(argv) < 2:
+            print("[sec_review] run requires a script name", file=sys.stderr)
+            return 2
+        ns = argparse.Namespace(script=argv[1])
+        return cmd_run(ns, argv[2:])
+    ap = argparse.ArgumentParser(
+        prog="sec_review.py",
+        description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("init", help="start a review run")
+    p.add_argument("--repo", required=True)
+    p.add_argument("--out", default=None)
+    p.add_argument("--interactive", action="store_true")
+    p.add_argument("--since", nargs="?", const="", default=None,
+                   metavar="<ref>",
+                   help="diff-scoped review: with <ref>, new-finding "
+                        "derivation is scoped to files changed since the "
+                        "merge-base of <ref> and HEAD; bare --since resolves "
+                        "the basis from the upstream branch")
+    p.add_argument("--force", action="store_true",
+                   help="overwrite an existing driver state (restart the run)")
+
+    p = sub.add_parser("next", help="emit the next action")
+    p.add_argument("--work-dir", required=True)
+
+    p = sub.add_parser("done", help="record an action's completion")
+    p.add_argument("step_id")
+    p.add_argument("--work-dir", required=True)
+    p.add_argument("--exit", type=int, default=None)
+    p.add_argument("--data", default=None,
+                   help="inline JSON or @<file> for ask_user/remediate answers")
+
+    p = sub.add_parser("status", help="print run progress")
+    p.add_argument("--work-dir", required=True)
+
+    p = sub.add_parser("run", help="dispatch to a bundled script")
+    p.add_argument("script")
+
+    sub.add_parser("scripts", help="list dispatchable scripts")
+
+    args, rest = ap.parse_known_args(argv)
+    if args.command == "init":
+        return cmd_init(args)
+    if args.command == "next":
+        return cmd_next(args)
+    if args.command == "done":
+        return cmd_done(args)
+    if args.command == "status":
+        return cmd_status(args)
+    if args.command == "run":
+        return cmd_run(args, rest)
+    if args.command == "scripts":
+        return cmd_scripts(args)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

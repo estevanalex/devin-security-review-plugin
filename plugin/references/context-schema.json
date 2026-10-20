@@ -1,0 +1,96 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/context-schema.json",
+  "title": "Business Context",
+  "description": "User-owned, per-repository business context: application type, exposure, operators, and data classes. Lives at <repo>/.devin/sec-review/context.json, committed by the repository owner. Populated by an infer -> confirm -> persist -> re-infer-on-staleness-or-drift lifecycle. Every field carries its own provenance so a reader can tell a human-confirmed fact from a model guess without reading commit history.",
+  "type": "object",
+  "required": ["schema_version", "fields", "inferred_on"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+
+    "fields": {
+      "type": "object",
+      "description": "Business context fields. Each carries {value, source, evidence}. Additional application-specific fields may be added by a reviewer; the four listed here are the required minimum for asset/actor modelling to function.",
+      "required": ["application_type", "exposure", "operators", "data_classes"],
+      "additionalProperties": {
+        "type": "object",
+        "required": ["value", "source"],
+        "additionalProperties": false,
+        "properties": {
+          "value": { "description": "The field's value. Type varies by field (string, array, etc.)." },
+          "source": {
+            "type": "string",
+            "enum": ["inferred", "confirmed"],
+            "description": "'inferred' = derived by Discovery from repository evidence, not yet seen by a human. 'confirmed' = a human answered an ask_user_question checkpoint (or explicitly approved the inference) for this exact field."
+          },
+          "evidence": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Repo-relative citations supporting an inferred value. Required when source is 'inferred'; optional (but encouraged) when 'confirmed', since a human confirmation is not itself evidence of the underlying fact."
+          },
+          "confirmed_by": {
+            "type": ["string", "null"],
+            "description": "Free-text identity of who confirmed this field, if known (e.g. a name given in the ask_user_question response). Null if source is 'inferred' or the confirmer did not identify themselves."
+          }
+        }
+      },
+      "properties": {
+        "application_type": {
+          "type": "object",
+          "description": "e.g. 'multi-tenant SaaS API', 'internal admin tool', 'agentic customer-support assistant', 'public marketing site'. Free text -- there is no closed vocabulary here because application shapes are too varied; the canonical vocabularies that DO close are actors (references/threat-actors.md) and defect classes (references/defect-classes.md)."
+        },
+        "exposure": {
+          "type": "object",
+          "description": "e.g. 'internet-facing', 'internal-only, VPN-gated', 'partner API, mutual TLS'. Drives which actors in references/threat-actors.md are even in scope -- an internal-only tool still has anon_internet in the vocabulary but the finding must explain how that actor would ever reach it."
+        },
+        "operators": {
+          "type": "object",
+          "description": "Who runs this: the reviewed organisation itself, a customer's own infrastructure (on-prem/BYO-cloud), or a third party (managed/reseller). Affects whose responsibility a finding's remediation is, and whether 'declared only, platform enforces it' (the plugin's coverage-honesty rules) is even answerable within this review's scope."
+        },
+        "data_classes": {
+          "type": "object",
+          "description": "Value should be an array of data classification strings (e.g. ['pii', 'payment', 'credentials']), consistent with the vocabulary used in arch-graph-schema.json's assets[].data_classes and findings-schema.json's evidence[].data_class. This is the seed set; Discovery may find additional classes not yet in context.json -- see 'diverging fields' behaviour below."
+        },
+        "assets": {
+          "type": "object",
+          "description": "Optional human-confirmed list of business assets. Value is an array of asset objects following the same shape as arch-graph-schema.json's assets[] items. identify_assets.py resolves stored_in entries that are human-readable store names to graph node IDs and promotes matching assets to source 'confirmed_context'.",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "name", "data_classes", "worst_case", "stored_in"],
+                "properties": {
+                  "id": { "type": "string" },
+                  "name": { "type": "string" },
+                  "data_classes": { "type": "array", "items": { "type": "string" } },
+                  "worst_case": { "type": "string" },
+                  "stored_in": {
+                    "type": "array",
+                    "items": { "type": "string" },
+                    "description": "Graph node IDs or human-readable store names; identify_assets.py resolves names to node IDs."
+                  },
+                  "owner": { "type": ["string", "null"] },
+                  "regulated_by": { "type": "array", "items": { "type": "string" } },
+                  "evidence": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            },
+            "source": { "type": "string", "enum": ["inferred", "confirmed"] },
+            "evidence": { "type": "array", "items": { "type": "string" } },
+            "confirmed_by": { "type": ["string", "null"] }
+          }
+        }
+      }
+    },
+
+    "inferred_on": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Date of the most recent inference pass (whether or not any field changed)." },
+    "confirmed_on": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Date a human last confirmed at least one field. Null if no field has ever been confirmed." },
+    "confirmed_by": { "type": ["string", "null"], "description": "Identity of the most recent confirming human, if known." },
+    "inference_fingerprint": {
+      "type": "string",
+      "description": "A hash (see scripts/context_state.py) over the inputs that drove inference -- typically manifest files, deployable-units.json, and arch-graph.json content. A changed fingerprint between runs signals the repository changed materially enough to warrant re-inference, independent of calendar staleness."
+    }
+  }
+}

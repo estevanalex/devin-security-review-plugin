@@ -1,0 +1,48 @@
+{
+  "_comment": "Deterministic advisory fixture for the mono-node-ts corpus. Live advisory data changes upstream; scoring against this fixture keeps CI deterministic. The live path is smoke-tested with --live but is never the gate.",
+  "snapshot_date": "2025-01-15",
+  "advisories": [
+    {
+      "id": "GHSA-p6mc-m468-83gw",
+      "aliases": ["CVE-2019-10744"],
+      "summary": "Prototype pollution in lodash _.merge",
+      "detail": "Versions of lodash prior to 4.17.21 are vulnerable to prototype pollution via the _.merge function. Calling _.merge with a source object that contains __proto__ allows an attacker to set arbitrary properties on Object.prototype. This can lead to remote code execution in Node.js applications that mutate the result of _.merge and later call functions on the polluted object.",
+      "package": {
+        "ecosystem": "npm",
+        "name": "lodash"
+      },
+      "affected_versions": ">=4.0.0 <4.17.21",
+      "fixed_version": "4.17.21",
+      "severity": "High",
+      "cvss_score": 7.4,
+      "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:N",
+      "vulnerable_symbols": ["_.merge", "merge"],
+      "cisa_kev": false,
+      "epss_score": 0.0027,
+      "references": [
+        "https://github.com/lodash/lodash/issues/4744"
+      ]
+    },
+    {
+      "id": "GHSA-7fhm-mqm4-2wp7",
+      "aliases": ["CVE-2021-44906"],
+      "summary": "Prototype pollution in minimist",
+      "detail": "minimist before 1.2.6 is vulnerable to prototype pollution. An attacker can pass crafted arguments with __proto__ keys and override properties on Object.prototype, potentially leading to denial of service or code execution.",
+      "package": {
+        "ecosystem": "npm",
+        "name": "minimist"
+      },
+      "affected_versions": "<1.2.6",
+      "fixed_version": "1.2.6",
+      "severity": "Critical",
+      "cvss_score": 9.8,
+      "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+      "vulnerable_symbols": ["minimist"],
+      "cisa_kev": false,
+      "epss_score": 0.0009,
+      "references": [
+        "https://github.com/substack/minimist/issues/164"
+      ]
+    }
+  ]
+}

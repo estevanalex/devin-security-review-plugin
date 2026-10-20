@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/workitem-payloads-schema.json",
+  "title": "Security Review Work-Item Payloads",
+  "description": "Azure DevOps work-item create bodies emitted by scripts/export_workitems.py — one payload per finding, POST-ready for the wit/workitems/$Bug endpoint (api-version=7.1). The plugin writes this file only; posting and dedup (by the SR-<id> tag / sec-review.FindingId) are the consumer pipeline's concern (OUT-14).",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["fields"],
+    "additionalProperties": false,
+    "properties": {
+      "fields": {
+        "type": "object",
+        "required": [
+          "System.Title",
+          "System.Description",
+          "System.Tags",
+          "Microsoft.VSTS.Common.Priority",
+          "sec-review.FindingId",
+          "sec-review.DefectClass",
+          "sec-review.EvidenceAnchors"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "System.Title": { "type": "string", "description": "'[SR-<id>] <finding title>'." },
+          "System.Description": { "type": "string", "description": "HTML: evidence anchors, scoring rationale, mitigation and verification." },
+          "System.Tags": { "type": "string", "description": "'security-review; <defect_class>; <risk_rating>; SR-<id>'." },
+          "Microsoft.VSTS.Common.Priority": { "type": "integer", "enum": [1, 2, 3, 4], "description": "Critical -> 1, High -> 2, Medium -> 3, Low -> 4." },
+          "sec-review.FindingId": { "type": "string", "pattern": "^SR-[0-9a-f]{10}$", "description": "Stable finding ID — the dedup key." },
+          "sec-review.DefectClass": { "type": "string", "description": "Closed-vocabulary defect class from references/defect-classes.md." },
+          "sec-review.EvidenceAnchors": { "type": "string", "description": "Semicolon-separated repo-relative citations." }
+        }
+      }
+    }
+  }
+}

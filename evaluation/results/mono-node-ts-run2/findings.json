@@ -1,0 +1,1005 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-d4a15c45d9",
+      "title": "Order lookup selects by primary key with no tenant predicate",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-tenant-predicate",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API1:2023",
+          "name": "Broken Object Level Authorization"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        }
+      ],
+      "description": "getOrder computes auth.tenantId via buildAuthContext, then discards it and runs SELECT * FROM orders WHERE id = $1 with no tenant_id predicate \u2014 the 'void auth' statement at packages/api/src/orders.ts:47 makes the discard explicit in source. The other three handlers on the same router (listOrders packages/api/src/orders.ts:59, createOrder packages/api/src/orders.ts:72, applyPatch packages/api/src/orders.ts:92,98) all apply the predicate, so this is a deviation, not the pattern. An authenticated caller who knows or enumerates an order ID from another tenant reads that tenant's order row \u2014 cross-tenant disclosure of asset:order-records. Combined with the x-tenant-id header fallback (reported in the @mono/auth group) and getOrder's own 500-vs-404 behaviour, an attacker can also enumerate which IDs exist. The db helper is a placeholder stub, so the declared SQL text is what was assessed.",
+      "evidence": [
+        {
+          "reference": "packages/api/src/orders.ts:44-47",
+          "note": "Query is WHERE id = $1 only; tenantId obtained then discarded (void auth)",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:42",
+          "note": "auth context built but unused for scoping",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:59",
+          "note": "listOrders applies the tenant_id predicate correctly \u2014 the established pattern this handler deviates from",
+          "role": "counter-example",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:105",
+          "note": "Route registration GET /api/v1/orders/:id",
+          "role": "context",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "packages/api/src/orders.ts:44-47"
+      },
+      "reachable_by": [
+        "other_tenant",
+        "tenant_user"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "High \u2014 missing tenant filter on a handler any authenticated tenant caller can reach; no working control in path (the predicate is simply absent). Order IDs are sequential-looking in the seed pattern (o-1234), aiding enumeration.",
+        "impact": "High \u2014 cross-tenant disclosure of business-confidential order records (asset:order-records), one order per request, scriptable.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "packages/api/package.json->data_store:orders-postgres:read"
+      },
+      "mitigation": {
+        "recommendation": "Add AND tenant_id = $2 to the getOrder query using auth.tenantId \u2014 the same predicate listOrders already applies at packages/api/src/orders.ts:59 \u2014 and delete the void auth discard.",
+        "existing_pattern": "packages/api/src/orders.ts:59",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-264e3285df",
+      "title": "Caller-controlled tenant entitlement \u2014 unverified x-tenant-id header fallback in resolveTenant",
+      "component": "@mono/auth",
+      "components": [
+        "@mono/auth"
+      ],
+      "component_type": "api",
+      "defect_class": "caller-controlled-entitlement",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API5:2023",
+          "name": "Broken Function Level Authorization"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        }
+      ],
+      "description": "resolveTenant prefers the verified tid token claim, but when the claim is absent it copies the caller-supplied x-tenant-id request header into auth.tenantId verbatim \u2014 no second factor, token-age check, or identity comparison gates the fallback, and the in-file comment at packages/auth/src/index.ts:28-41 confirms this 'local-tooling exception' was never removed after the migration window closed. Every consumer trusts the result: all four api handlers scope data access to auth.tenantId, the worker applies the same fallback to job-envelope headers (packages/auth/src/index.ts:19, envelope.headers pass straight through buildAuthContext), and the admin facade takes an AuthContext built the same way. An authenticated caller can therefore name an arbitrary tenant on any request; combined with the getOrder predicate gap (SR-d4a15c45d9) the whole orders store is cross-tenant readable, and even where predicates exist the attacker writes into a chosen tenant's partition.",
+      "evidence": [
+        {
+          "reference": "packages/auth/src/index.ts:47-59",
+          "note": "tid claim preferred; x-tenant-id header trusted verbatim when tid absent",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "packages/auth/src/index.ts:28-41",
+          "note": "Comment documents the fallback as a never-removed local-tooling exception",
+          "role": "context",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/worker/src/index.ts:19",
+          "note": "Same fallback reachable via job envelope headers",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "packages/auth/src/index.ts:47-59"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "High \u2014 entitlement read from a header on every authenticated request; any tenant caller sets x-tenant-id and the check is absent by construction (per risk-matrix: 'usually Critical').",
+        "impact": "High \u2014 attacker-chosen tenant context on every downstream authorisation and data-scoping decision: cross-tenant read/write against asset:order-records wherever the token lacks a tid claim.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/auth/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Remove the x-tenant-id fallback and reject requests whose token lacks tid \u2014 or gate it behind an explicit allowlist/environment flag the build cannot set in production. The tid-claim path at packages/auth/src/index.ts:47-49 is the existing pattern to keep.",
+        "existing_pattern": "packages/auth/src/index.ts:47-49",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'",
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'",
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'"
+      ],
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-c5aa62c4ec",
+      "title": "Prototype pollution: vulnerable lodash _.merge called on caller-controlled request body",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "api",
+      "defect_class": "input-validation-other",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A05:2025",
+          "name": "Injection"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        }
+      ],
+      "description": "applyPatch passes req.body \u2014 attacker-controlled JSON parsed by express.json() \u2014 straight into _.merge({}, existing, req.body). The in-file comment at packages/api/src/orders.ts:83-88 documents that the team knows lodash 4.17.15 is the vulnerable version (it names GHSA-p6mc-m468-83gw) and pinned it anyway pending an upgrade. A crafted __proto__ payload pollutes Object.prototype for the lifetime of the api process, affecting every tenant's subsequent request handling; remote code execution is Inferred, not confirmed \u2014 it depends on gadget availability in the runtime image. Peer sweep: _.merge is used at one call site only (searched packages/ for '_.merge' and 'merge(' \u2014 no other occurrences), and lodash is not imported by any other package.",
+      "evidence": [
+        {
+          "reference": "packages/api/src/orders.ts:96",
+          "note": "_.merge({}, existing, req.body) on the authenticated PATCH route",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "packages/api/package.json:15",
+          "note": "lodash exact-pinned at 4.17.15 \u2014 the version the code comment itself documents as vulnerable",
+          "role": "affected",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:83-88",
+          "note": "In-file comment records the known vulnerable version and deferred upgrade",
+          "role": "context",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:107",
+          "note": "Route registration PATCH /api/v1/orders/:id",
+          "role": "context",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Medium \u2014 requires an authenticated call to PATCH /api/v1/orders/:id; the injection sink is directly fed by the request body but authentication (jwt.verify) is in path and does run.",
+        "impact": "High \u2014 pollution of Object.prototype in the shared api process corrupts behaviour for all tenants for the process lifetime (integrity loss at process scope); RCE is possible but unverified, so the rating does not rely on it. No data asset is directly read or written by the defect itself \u2014 anchored to asset:order-records because the handler's write path is what gets corrupted.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "packages/api/package.json->data_store:orders-postgres:write"
+      },
+      "mitigation": {
+        "recommendation": "Upgrade lodash to >=4.17.21 (or replace the merge with an explicit allowlist of patchable fields matching validateOrderInput's keys at packages/shared/src/index.ts:7-22), and strip __proto__/constructor/prototype keys before merging.",
+        "existing_pattern": "packages/shared/src/index.ts:7-22",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-0337b1aac4",
+      "title": "JWT verification secret falls back to empty string when JWT_SECRET is unset",
+      "component": "@mono/auth",
+      "components": [
+        "@mono/auth"
+      ],
+      "component_type": "api",
+      "defect_class": "trust-anchor-unpinned",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A07:2025",
+          "name": "Authentication Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        }
+      ],
+      "description": "verifyToken reads process.env.JWT_SECRET ?? '' \u2014 the empty-string code default means that wherever the environment variable is not set, jwt.verify validates signatures against an empty HMAC key, so a token signed with '' passes signature verification and carries arbitrary sub/tid/roles claims (full authentication and authorisation bypass including platform-admin). Whether any deployed environment actually runs with the variable unset is a platform assumption \u2014 the repository evidences the insecure default, not the live value \u2014 so this is a drift finding on the trust anchor rather than a confirmed live bypass. Every consumer (api, worker, admin) shares this code path.",
+      "evidence": [
+        {
+          "reference": "packages/auth/src/index.ts:22",
+          "note": "process.env.JWT_SECRET ?? '' \u2014 empty default reaches jwt.verify",
+          "role": "affected",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/auth/src/index.ts:23",
+          "note": "jwt.verify(token, secret) \u2014 verification runs against whatever the env resolved to",
+          "role": "affected",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Medium \u2014 the code path is real, but exploitation requires the env var to be unset in a deployed environment, which is plausible (it is a silent default, not a fail-closed error) yet unverifiable from the repository.",
+        "impact": "High \u2014 if the condition holds, anonymous forgery of any principal, tenant, or role: full authentication bypass over asset:order-records and the admin facade.",
+        "asset_id": "asset:external_service:token-issuer:credentials",
+        "graph_node": "packages/auth/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Fail closed: throw at module load when JWT_SECRET is empty (the call site at packages/auth/src/index.ts:22 is the single choke point \u2014 one guard covers api, worker, and admin), and source the secret from a pinned deployment variable.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'"
+      ],
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-a5fb74d986",
+      "title": "Issuer and audience are never validated \u2014 any token signed with the shared secret is accepted",
+      "component": "@mono/auth",
+      "components": [
+        "@mono/auth"
+      ],
+      "component_type": "api",
+      "defect_class": "unvalidated-token-issuer-audience",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A07:2025",
+          "name": "Authentication Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        }
+      ],
+      "description": "jwt.verify is called with no issuer or audience options (packages/auth/src/index.ts:23), so the only token properties ever checked are signature and exp. With a single shared HMAC secret (JWT_SECRET) across contexts, any token minted by any party holding that secret \u2014 for a different service, a different audience, or a test environment sharing the value \u2014 is accepted by the api, the worker envelope check, and the admin facade alike. Confirmed code fact; whether other issuers actually hold the same secret is deployment context the repository does not pin (see the platform-assumption row in discovery).",
+      "evidence": [
+        {
+          "reference": "packages/auth/src/index.ts:23",
+          "note": "jwt.verify(token, secret) \u2014 no issuer/audience/algorithms options",
+          "role": "affected",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/auth/src/index.ts:5-13",
+          "note": "TokenPayload declares only sub/tid/roles/exp \u2014 nothing pins iss or aud",
+          "role": "affected",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "low_priv_employee"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Medium \u2014 requires obtaining a token signed with the shared secret under a different issuer/audience context; plausible where the secret is shared (single env var) but not evidenced.",
+        "impact": "High \u2014 cross-context token acceptance is authentication bypass: a credential minted for one purpose is honoured here with arbitrary tid/roles, exposing asset:order-records and admin functions.",
+        "asset_id": "asset:external_service:token-issuer:credentials",
+        "graph_node": "packages/auth/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Pass { issuer, audience, algorithms: ['HS256'] } to jwt.verify at packages/auth/src/index.ts:23 \u2014 jsonwebtoken already supports the options object, so this extends the existing call rather than adding a new mechanism.",
+        "existing_pattern": "packages/auth/src/index.ts:23",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'",
+        "resolved ambiguous basename 'index.ts' to 'packages/auth/src/index.ts'"
+      ],
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-e2209ecef5",
+      "title": "Job-envelope tenant context is caller-controlled \u2014 x-tenant-id header fallback applies to envelope headers",
+      "component": "@mono/worker",
+      "components": [
+        "@mono/worker"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "caller-controlled-entitlement",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API5:2023",
+          "name": "Broken Function Level Authorization"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        }
+      ],
+      "description": "processJob calls buildAuthContext(envelope.authorization, envelope.headers) \u2014 the same resolveTenant path the api uses \u2014 so when the envelope token carries no tid claim, a producer-controlled envelope.headers['x-tenant-id'] chooses the tenant the job runs as. The tenant-mismatch check at packages/worker/src/index.ts:32-36 compares the resolved tenantId to payload.tenantId, but both can be attacker-chosen on the same path, so it does not break the chain. The job broker itself is not in the repository: Inferred, not confirmed that an untrusted party can submit envelopes \u2014 but the defect is in this repository's code regardless of who fronts it. Sibling of the api-side fallback finding (SR-264e3285df); reported separately because remediation may land on either the shared resolver or the worker call site.",
+      "evidence": [
+        {
+          "reference": "packages/worker/src/index.ts:19",
+          "note": "buildAuthContext(envelope.authorization, envelope.headers) \u2014 producer-controlled headers reach resolveTenant",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "packages/auth/src/index.ts:51-55",
+          "note": "resolveTenant header fallback being exercised",
+          "role": "context",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/worker/src/index.ts:32-36",
+          "note": "token-vs-payload tenant comparison \u2014 defeated when the token resolves to a caller-chosen tenant",
+          "role": "context",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant",
+        "ci_principal"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "inferred": true,
+      "rationale": {
+        "likelihood": "Medium \u2014 Inferred, not confirmed: requires the ability to submit a job envelope to the broker, which is not evidenced in the repository; where reachable, no working control prevents choosing the tenant.",
+        "impact": "High \u2014 a mis-tenant-scoped job executes privileged background work against asset:job-payloads and, once dispatch is wired, whichever tenant's data the worker reads.",
+        "asset_id": "asset:job-payloads",
+        "graph_node": "packages/worker/package.json",
+        "graph_edge": "queue:job-envelope-broker->packages/worker/package.json:queue"
+      },
+      "mitigation": {
+        "recommendation": "Once the shared fallback is removed (see the @mono/auth finding), additionally require job envelopes to carry tid explicitly and reject envelopes whose headers set x-tenant-id \u2014 the role check at packages/worker/src/index.ts:20 is the existing pattern to extend.",
+        "existing_pattern": "packages/worker/src/index.ts:20",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "resolved ambiguous basename 'index.ts' to 'packages/worker/src/index.ts'",
+        "resolved ambiguous basename 'index.ts' to 'packages/worker/src/index.ts'"
+      ],
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-29999d28a0",
+      "title": "No rate limiting or request-size cap on any API route",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-rate-limit",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "The Express app registers only express.json() as middleware (packages/api/src/server.ts:6); there is no rate limiter, concurrency cap, or per-request size limit beyond the json() default \u2014 searched rateLimit, express-rate-limit, Throttle, slowDown, limit across packages/ and found nothing. All four /api/v1/orders* routes and /health are unthrottled. The routes issue SQL queries per request, so an authenticated tenant (or an anonymous caller if JWT_SECRET is unset \u2014 see the @mono/auth group finding) can drive database load at request rate. No pagination limit exists on listOrders either (packages/api/src/orders.ts:58-61 returns the whole tenant's set).",
+      "evidence": [
+        {
+          "reference": "packages/api/src/server.ts:6-9",
+          "note": "Only express.json() registered; no rate-limit middleware exists in the codebase",
+          "role": "affected",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/api/src/orders.ts:58-61",
+          "note": "listOrders returns an unbounded result set per tenant",
+          "role": "affected",
+          "data_class": "Business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 5,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Medium \u2014 reachable by any authenticated tenant caller at request rate; anonymous reach is gated by signature verification that does run (unless the empty-secret path in the auth group finding is live).",
+        "impact": "Medium \u2014 availability loss of the core orders API function driven through unbounded DB queries; no data-asset consequence, so asset_id is null.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Register a rate-limit middleware (e.g. express-rate-limit) alongside express.json() in packages/api/src/server.ts, and add a LIMIT clause or page-size cap to listOrders; greenfield control \u2014 no existing rate-limit pattern to extend in this repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-32ce509a5e",
+      "title": "API listener exposure and transport encryption never pinned by the repository",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "The api binds port 3000 and the Dockerfile exposes it, but the repository contains no ingress, gateway, compose, NetworkPolicy or TLS declaration \u2014 whether this listener is internet-reachable, or fronted by TLS termination, is inherited entirely from deployed state. This is a drift finding: the repository configures a resource (an Express listener in a published container image) without pinning its exposure or isolation property, so the answer can silently change between environments. All confidentiality and reachability claims for the HTTP boundary depend on controls outside the repository.",
+      "evidence": [
+        {
+          "reference": "packages/api/src/server.ts:12-15",
+          "note": "app.listen(PORT) \u2014 bind address hardcoded 0.0.0.0 inside container",
+          "role": "affected",
+          "operation": "none"
+        },
+        {
+          "reference": "packages/api/Dockerfile:12",
+          "note": "EXPOSE 3000 with no accompanying ingress or network declaration",
+          "role": "affected",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "inferred": true,
+      "rationale": {
+        "likelihood": "Medium \u2014 Inferred, not confirmed: reachability depends on deployment networking the repository does not declare; the EXPOSE plus 0.0.0.0 bind makes direct exposure plausible but unverifiable.",
+        "impact": "Medium \u2014 if exposed directly, every request crosses the boundary on the strength of JWT verification alone (with its own unpinned-secret caveat); no additional data asset consequence beyond the api surface itself.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Declare the intended exposure in the repository \u2014 a compose file, ingress manifest, or helm/network policy stating the listener is internal-only or which gateway fronts it \u2014 and pin TLS termination expectations alongside it.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-b192e499ed",
+      "title": "Base image node:20-alpine referenced by mutable tag, not digest",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195",
+          "name": "Supply Chain Compromise"
+        }
+      ],
+      "description": "Both Dockerfile stages pull node:20-alpine by mutable tag with no digest pin and no signature verification. npm dependencies are lockfile-pinned (npm ci honours package-lock.json integrity hashes), so the base image is the one supply-chain input whose content can silently change between builds \u2014 a re-published or poisoned tag is incorporated into the next build with no detectable difference in this repository.",
+      "evidence": [
+        {
+          "reference": "packages/api/Dockerfile:1",
+          "note": "FROM node:20-alpine (builder stage)",
+          "role": "affected",
+          "operation": "none",
+          "data_class": "Public / non-sensitive"
+        },
+        {
+          "reference": "packages/api/Dockerfile:8",
+          "note": "FROM node:20-alpine (runtime stage)",
+          "role": "affected",
+          "operation": "none",
+          "data_class": "Public / non-sensitive"
+        },
+        {
+          "reference": "packages/api/Dockerfile:4",
+          "note": "npm ci \u2014 dependency side is lockfile-pinned; only the base image floats",
+          "role": "counter-example",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "packages/api/Dockerfile:8"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Low \u2014 requires compromise or re-publication of the upstream node:20-alpine tag, a privilege an attacker does not ordinarily hold, with no working path from a lower-privileged actor evidenced in this repository.",
+        "impact": "Medium \u2014 a poisoned base image ships into the production runtime image for the internet-facing api; no data asset is touched at rest but the integrity of every deployable artefact is affected, so asset_id is null.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin the base image by digest (FROM node:20-alpine@sha256:...) in both FROM lines; npm ci already demonstrates the lockfile-integrity pattern this extends.",
+        "existing_pattern": "packages/api/Dockerfile:4",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-d9305b817c",
+      "title": "api container runs as root \u2014 no USER directive in Dockerfile",
+      "component": "@mono/api",
+      "components": [
+        "@mono/api"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "pipeline-other",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1611",
+          "name": "Escape to Host"
+        }
+      ],
+      "description": "The runtime stage copies artefacts and runs node dist/server.js with no USER directive, so the process runs as root inside the container. node:20-alpine ships the unprivileged 'node' user, so the non-root path exists and is not taken. No orchestration file in the repository imposes runAsNonRoot or a securityContext, so nothing downstream constrains the process either. Any remote-code-execution or container-escape path lands as uid 0.",
+      "evidence": [
+        {
+          "reference": "packages/api/Dockerfile:8-13",
+          "note": "Runtime stage ends at CMD with no USER \u2014 process runs as root",
+          "role": "affected",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "compromised_dependency",
+        "tenant_user"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Low \u2014 being root matters only after an RCE or escape precondition exists elsewhere (e.g. the prototype-pollution finding); no direct path from a low-privileged actor is evidenced in the repository.",
+        "impact": "Medium \u2014 post-compromise blast radius inside the container is maximal; no additional data asset is exposed beyond what the api already handles, so asset_id is null.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/api/package.json",
+        "graph_edge": "external_service:token-issuer->packages/api/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Add 'USER node' before CMD in the runtime stage \u2014 node:20-alpine already ships that user.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-13bc05112f",
+      "title": "Base image node:20-alpine referenced by mutable tag, not digest",
+      "component": "@mono/worker",
+      "components": [
+        "@mono/worker"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195",
+          "name": "Supply Chain Compromise"
+        }
+      ],
+      "description": "Both Dockerfile stages pull node:20-alpine by mutable tag with no digest pin and no signature verification \u2014 the one supply-chain input whose content can silently change between builds; npm ci lockfile-pins the dependencies but not the base. Sibling of the api image finding (SR-b192e499ed).",
+      "evidence": [
+        {
+          "reference": "packages/worker/Dockerfile:1",
+          "note": "FROM node:20-alpine (builder stage)",
+          "role": "affected",
+          "operation": "none",
+          "data_class": "Public / non-sensitive"
+        },
+        {
+          "reference": "packages/worker/Dockerfile:8",
+          "note": "FROM node:20-alpine (runtime stage)",
+          "role": "affected",
+          "operation": "none",
+          "data_class": "Public / non-sensitive"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "packages/worker/Dockerfile:8"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Low \u2014 requires compromise of the upstream image tag, a privilege an attacker does not ordinarily hold, with no working path from a lower-privileged actor evidenced here.",
+        "impact": "Medium \u2014 a poisoned base image ships into the worker's runtime image; integrity of the artefact, no direct data asset, so asset_id is null.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/worker/package.json",
+        "graph_edge": "queue:job-envelope-broker->packages/worker/package.json:queue"
+      },
+      "mitigation": {
+        "recommendation": "Pin the base image by digest in both FROM lines (node:20-alpine@sha256:...), extending the lockfile-integrity pattern npm ci already provides.",
+        "existing_pattern": "packages/worker/Dockerfile:4",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-e8d222bfe8",
+      "title": "worker container runs as root \u2014 no USER directive in Dockerfile",
+      "component": "@mono/worker",
+      "components": [
+        "@mono/worker"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "pipeline-other",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1611",
+          "name": "Escape to Host"
+        }
+      ],
+      "description": "The runtime stage runs node dist/index.js with no USER directive, so the worker process runs as root inside the container; node:20-alpine ships the unprivileged 'node' user, and no orchestration file imposes runAsNonRoot. Any escape or code-execution precondition elsewhere lands as uid 0.",
+      "evidence": [
+        {
+          "reference": "packages/worker/Dockerfile:8-12",
+          "note": "Runtime stage ends at CMD with no USER \u2014 process runs as root",
+          "role": "affected",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "compromised_dependency",
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Low \u2014 matters only after an execution-in-container precondition exists; no direct low-privileged path is evidenced in the repository.",
+        "impact": "Medium \u2014 post-compromise blast radius inside the container is maximal; no additional data asset is exposed beyond what the worker already processes, so asset_id is null.",
+        "asset_id": "asset:order-records",
+        "graph_node": "packages/worker/package.json",
+        "graph_edge": "queue:job-envelope-broker->packages/worker/package.json:queue"
+      },
+      "mitigation": {
+        "recommendation": "Add 'USER node' before CMD in the runtime stage \u2014 node:20-alpine already ships that user.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    }
+  ],
+  "findings_total": 12,
+  "attack_paths": [
+    {
+      "id": "AP-5e74bfe90c",
+      "actor": "other_tenant",
+      "steps": [
+        {
+          "finding_id": "SR-264e3285df",
+          "description": "Sets x-tenant-id to a victim tenant on any request whose token lacks a tid claim, obtaining the victim's tenant context."
+        },
+        {
+          "finding_id": "SR-d4a15c45d9",
+          "description": "Reads any order by primary key \u2014 getOrder applies no tenant predicate, so even without step 1 the defect grants cross-tenant reads; with step 1 the attacker also writes into the chosen tenant via createOrder/applyPatch."
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every tenant's order records are readable, and with the attacker-chosen tenant context, writable \u2014 the whole orders table, not one tenant's partition.",
+        "affected_deployable_units": [
+          "packages/api/package.json"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-264e3285df",
+        "recommendation": "Removing or gating the x-tenant-id fallback is a one-file change in @mono/auth that breaks the entitlement step for every consumer \u2014 cheaper than auditing every handler's predicate."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-56bab066ca",
+      "actor": "anon_internet",
+      "steps": [
+        {
+          "finding_id": "SR-0337b1aac4",
+          "description": "In an environment where JWT_SECRET is unset, signs a token with an empty HMAC key carrying arbitrary sub/tid/roles claims."
+        },
+        {
+          "finding_id": "SR-d4a15c45d9",
+          "description": "Uses the forged authenticated context to read any tenant's order by primary key \u2014 and with a forged tid claim, all predicated endpoints serve the chosen tenant's data as well."
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Full cross-tenant order access plus platform-admin facade functions \u2014 the forged token controls every claim the system checks. Conditional on JWT_SECRET being unset in deployment, which the repository cannot verify.",
+        "affected_deployable_units": [
+          "packages/api/package.json",
+          "packages/worker/package.json",
+          "packages/admin/package.json"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-0337b1aac4",
+        "recommendation": "A fail-closed guard on JWT_SECRET at module load (auth/index.ts:22) is one line that removes the forgery entry point for all consumers."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Repositories\\corpus-work\\mono-node-ts-run2",
+    "repo_name": "mono-node-ts-run2",
+    "plugin_version": "1.1.0",
+    "commit_sha": "cd7b8bb",
+    "branch": "main",
+    "session_id": "4b5c1355",
+    "mode": "full",
+    "review_date": "2026-10-05"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-d4a15c45d9",
+    "SR-c5aa62c4ec",
+    "SR-29999d28a0",
+    "SR-32ce509a5e",
+    "SR-b192e499ed",
+    "SR-d9305b817c",
+    "SR-e2209ecef5",
+    "SR-13bc05112f",
+    "SR-e8d222bfe8",
+    "SR-264e3285df",
+    "SR-0337b1aac4",
+    "SR-a5fb74d986"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 12,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 12,
+    "ids_assigned": 12,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 2,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "Critical": 2,
+    "High": 4,
+    "Medium": 2,
+    "Low": 4
+  }
+}

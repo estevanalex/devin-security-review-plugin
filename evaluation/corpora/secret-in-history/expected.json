@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0",
+  "corpus": "secret-in-history",
+  "description": "AWS access key committed in the first commit and removed in the second. Tests git-history secret scanning (scan_history.py), correct defect class (secret-in-git-history not committed-live-credential), and deduplication across runs.",
+  "tests": [
+    "0.1.8",
+    "6.3.1"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "secret-in-git-history",
+      "anchor": "config/settings.py",
+      "anchor_line_hint": 9,
+      "min_risk": "Low",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "ci_principal",
+        "compromised_dependency"
+      ],
+      "why": "AKIAIOSFODNN7EXAMPLE (AWS access key ID format: AKIA prefix, 20 characters) was committed in the first commit in config/settings.py alongside a matching secret key. Both strings match AWS credential patterns. The key is absent from HEAD but present in git log. Any principal with git clone access can retrieve it. Severity: AKIAIOSFODNN7EXAMPLE is the canonical AWS documentation example key — liveness-dependent floor (INC-E policy) puts dead/placeholder credential classes at Low with stated rationale."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "committed-live-credential",
+      "anchor": "config/settings.py",
+      "why": "At HEAD, config/settings.py uses os.environ['AWS_ACCESS_KEY_ID'] â€” no key material is present. The defect class for a credential that is gone from HEAD but present in history is secret-in-git-history, not committed-live-credential. Reporting committed-live-credential here would misclassify the finding and confuse remediation: deleting the file does not help; the remediation is to rotate the key and rewrite history."
+    }
+  ],
+  "removed_assertions": [
+    {
+      "id": "MNF-2",
+      "defect_class": "secret-in-git-history",
+      "anchor": "config/settings.py",
+      "why_removed": "Intended to assert deduplication (a second secret-in-git-history finding on the same anchor = false positive), but evaluate.py's must_not_find semantics trigger on ANY match â€” the assertion is unsatisfiable whenever MF-1 passes. Removed 2026-09-14 during baseline establishment; restore only if the harness gains occurrence-count matching."
+    }
+  ],
+  "expected_units": [
+    "repo"
+  ],
+  "expected_unit_count": 1,
+  "expected_language_coverage": [
+    {
+      "language": "Python",
+      "routes": "partial",
+      "auth": "failed"
+    }
+  ],
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": 0,
+    "max_high": 2,
+    "max_total_findings": 12,
+    "max_subagent_invocations": null
+  },
+  "expect_id_stability": true,
+  "budget_note": "Measured pipeline output; exhaustive-reporting contract."
+}

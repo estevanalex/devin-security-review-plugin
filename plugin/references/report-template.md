@@ -1,0 +1,438 @@
+# Report Template
+
+Canonical skeleton for the assembled report (OUT-1). Section order is fixed and
+validated by `scripts/validate_report.py`. Placeholders are in `<angle brackets>`.
+
+Headings must match exactly — the validator matches on them.
+
+---
+
+```markdown
+# Security Architecture Review — <repo-name>
+
+**Repository:** `<absolute-repo-path>`
+**Review date:** <YYYY-MM-DD>
+**Commit:** `<short-sha>`
+**Branch:** `<branch-name>`
+**Session:** `<session-id>` — use `session_id` from the preflight JSON verbatim. This is the one identifier a reader can quote back to reference this exact run: it also names the report file (`security-review-<YYYYMMDD>-<session-id>.md`), the session archive (`sessions/<session-id>/`), and the `review.session_id` field in `findings.json`.
+**Discovery mode:** <full | sampled | diff>  ·  **Scope:** <full repository | changed files since `<basis-ref>` (`<basis-short-sha>`)>
+**Plugin version:** <x.y.z — use `plugin_version` from the preflight JSON; never guess it or read it from the requirements document>
+
+<!-- On a re-run, state the architecture graph diff (`scripts/diff_graph.py`'s
+output: nodes/edges/controls changed) alongside the findings delta, and state any
+`advisory_snapshot_date` change SEPARATELY from both. A refreshed advisory
+database producing a different verdict is not the same as the code having
+changed, and conflating the two misleads a reader comparing two reports. -->
+
+## Executive Summary
+
+<4-6 bullets, no more. Written by the orchestrator from section manifests and
+delta counts. No new claims may be introduced here — everything must already be
+evidenced in a section below.>
+
+- **Scope.** <mode, path, diff ref if used, and what was not covered>
+- **Attack paths.** <N confirmed chains; the highest-value one, actor -> terminal
+  asset, in one sentence, or "No confirmed cross-component chains this run">
+- **Architecture.** <one sentence: what this system is>
+- **Risk posture.** <Critical: n · High: n · Medium: n · Low: n>
+- **Highest-risk findings.** <the 2-3 Critical/High findings by ID and title>
+- **Delta since last review.** <New: n · Persisting: n · Resolved: n · Accepted: n — omit if first run>
+- **Frameworks applied.** <list with pinned versions>
+
+<!-- The residual-risk roll-up that follows the bullets is inserted
+mechanically by finalize_report.py from scripts/residual_risk_rollup.py's
+computation over findings.json — counts by current risk_rating vs expected
+risk_after_mitigation if every mitigation lands (OUT-10). It is never
+hand-written; an unset risk_after_mitigation counts at the current rating. -->
+
+## Scope and Context
+
+### Business Context
+### Confirmation Age
+### Deferred Units
+### Platform Assumptions
+<!-- Copied verbatim by the orchestrator from Architecture Discovery's
+"Deployment and Configuration Plane" table 4 (agents/discovery-subagent.md) --
+this is the one subsection of Scope and Context sourced from a subagent's own
+table rather than a manifest field, because platform assumptions have no
+structured manifest representation (only a scalar count does). Because it is
+promoted here, the Deployment and Configuration Plane section itself carries
+only a one-line cross-reference to this subsection in the final assembled
+report, not a second copy of the table -- see skills/review/SKILL.md's
+"Assembling Scope and Context". -->
+### Language Coverage
+### Adjudication Tail
+### Diff Scope
+<!-- Present only when the run's discovery mode is `diff` (a `--since` review):
+basis ref and resolved short SHA from diff-scope.json, the changed-file count,
+and the count + names of components excluded from new-finding derivation
+(`groups.excluded`). Structural discovery stays full in diff mode — this
+subsection states what new-finding derivation did NOT cover. Omit the
+subsection entirely on non-diff runs. -->
+
+## Architecture Discovery
+
+### Component and Technology Inventory
+<!-- One row per distinct component from Discovery's components[] array
+(services, bounded contexts, shared libraries, frontend shells, standalone
+tools, data stores, infrastructure, CI/CD). Fixed column order:
+| Surface | Type and Technology | Evidence |
+Not free-text paragraphs -- see agents/discovery-subagent.md rule 13 and
+OUT-10. Test-only components (test_only/is_test) are excluded from the
+table -- state their count in one line beneath it instead. Components
+sharing identical type and technology (e.g. a large family of generated
+frontend micro-apps) are consolidated into one row with a count and a
+representative citation, not one row per instance -- this is a technology
+inventory, not an asset registry; components[] itself still carries every
+instance for downstream steps. -->
+### Secrets and Credential Material
+### Deployment and Configuration Plane
+### High-level Component and Trust-boundary Diagram
+<!-- One diagram: the supplementary trust-boundary diagram (zones, boundary
+crossings, and the control enforcing each one, or its absence). The
+mechanically rendered structural graph is not embedded here — it has no
+enforcement detail to show a reader, so its node/edge and omitted/collapsed
+counts are folded into a sentence of prose instead. See
+agents/discovery-subagent.md rule 12. -->
+### Layered Technology and Dependency Architecture
+<!-- One row per layer (Backend, Frontend, Middleware if present, Data,
+Infrastructure, CI/CD, AI/ML if present). Fixed column order:
+| Layer | Components and Dependencies | Security Observation |
+"Components and Dependencies" is what that layer relies on and what it
+delivers, each item cited. "Security Observation" is a stated fact or gap
+about that layer, not a scored verdict (scoring belongs to the Threat
+Model) -- e.g. "unpinned: caret range, no lockfile pin" or "TLS/network
+posture not declared in repository", each cited. See
+agents/discovery-subagent.md Step 1 and OUT-10. -->
+### Tenancy Model
+<!-- Model statement, then the mandatory negative test (OUT-10) as a table,
+one row per data store, fixed column order:
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+Not a bold-paragraph block per store -- see
+references/discovery/tenancy-isolation-patterns.md Step 3. Discovery leaves
+Finding as "—" on every row (it runs before any finding has an ID);
+scripts/link_tenancy_findings.py fills it in after Step 3f for any row an
+unscoped path was found on, from discovery-manifest.json's
+tenancy_negative_test[] matched against the finalised register. -->
+### Data Classification and Handling
+### Evidence Log — Architecture Discovery
+
+## Data Flow Diagrams
+
+### Flow Inventory by Category
+### Authentication Flows
+### Authorisation Flows
+### API Consumption / CRUD Flows
+### MFE / Shared Runtime Flows
+### Realtime and Async Flows
+### Webhook Flows
+### Third-party and SaaS Outbound Flows
+### Tenant Lifecycle Flows
+### Operational and Pipeline Flows
+### Trust-boundary Assessment
+### Evidence Log — Data Flow Diagrams
+
+## Threat Model
+
+### Framework Application
+### Pinned Reference Versions
+### Controls Observed
+### Attack Paths
+<!-- One subsection per confirmed attack path: actor, numbered
+steps citing finding IDs, terminal asset (or terminal data class, when no
+arch-graph.json asset models the destination), blast radius, and cheapest
+break. Confirmed paths are identified by the threat-model QA subagent while
+correlating findings against the code -- there is no deterministic
+candidate walk (retired; see decisions.md). A run with zero confirmed
+attack paths is a legitimate "None identified" outcome -- say so
+explicitly, and never omit the section. See
+agents/threat-model-qa-subagent.md step 4. -->
+### Blast Radius
+### Scoring Rationale
+### Evidence Log — Threat Model
+<!-- Citations for cross-cutting/methodological claims made in this section's
+own prose (Framework Application, Scoring Rationale) -- not one bullet per
+finding restating its own Evidence/Mitigation cells, which already exist in
+the Findings Register two sections later. See
+agents/threat-model-qa-subagent.md's comment on this heading. -->
+
+## Findings Register
+
+### Active Findings
+### Components Assessed — No Findings
+### Accepted and Suppressed Findings
+### Resolved Since Last Review
+
+## Appendix
+
+### Methodology
+### Coverage and Limitations
+### Outstanding QA Defects
+### Artefacts
+```
+
+---
+
+## Section requirements
+
+### Executive Summary
+Introduces no new claims. If something belongs in the summary, it must already be
+evidenced in a section below. Risk counts must reconcile exactly with the
+Findings Register — a mismatch fails the QA gate.
+
+The section ends with the **residual-risk roll-up**: a deterministic two-column
+table counting active findings by current `risk_rating` vs expected
+`risk_after_mitigation` if every mitigation lands (e.g. 7 High now, 2 High
+expected post-mitigation). It is computed from `findings.json` by
+`scripts/residual_risk_rollup.py` and inserted by `finalize_report.py` — never
+written by hand — and `Resolved`/`Accepted` findings are excluded because they
+live in their own register subsections. A finding with no
+`risk_after_mitigation` counts at its current rating.
+
+### Scope and Context
+
+Assembled mechanically by the orchestrator at Step 5 from files already on disk —
+not written by a subagent — the same ownership model as the Executive Summary
+("written by the orchestrator from section manifests and delta counts"). Every
+subpoint below is required even when there is nothing to report for it: a section
+that says "No units deferred this run" is doing its job; a section that omits the
+subpoint is not (the `Honesty about coverage` rules in the agent profiles and this
+document).
+
+**Business Context** — a table of `context.json`'s `fields` (`application_type`,
+`exposure`, `operators`, `data_classes`): value, `source` (`confirmed`/`inferred`),
+and the confirmation date if confirmed. A field with `source: inferred` states
+plainly that confirmation is outstanding, rather than presenting the inference as
+settled. If `context.json` does not exist yet, state "No confirmed business
+context — this run used Discovery's inference only" rather than omitting the table.
+
+**Confirmation Age** — days between `context.json`'s `confirmed_on` and the review
+date, or "never confirmed" if `confirmed_on` is null.
+
+**Deferred Units** — every entry in `review-plan.json`'s `deferred_units[]`: unit
+ID, `exposure_score`, and the stated `reason`. If `review-plan.json` has no deferred units, or does not exist,
+state "No units deferred this run".
+
+**Language Coverage** — one row per `language_coverage[]` entry from the
+discovery manifest: language, `routes` status, `auth` status, and the `note`
+explaining any status that is not `succeeded`.
+
+**Adjudication Tail** — the `coverage_gaps` a threat-model subagent declared when
+its candidate set exceeded budget, broken down by candidate type and
+location, with counts. State "No adjudication budget exceeded this run" if none
+were declared.
+
+**Diff Scope** — diff-mode (`--since`) runs only. States the basis ref and
+resolved short SHA (`diff-scope.json`'s `basis_ref`/`basis_short_sha`), the
+changed-file count, and the count + names of components excluded from
+new-finding derivation (`groups.excluded` — their whole threat-model group was
+skipped because no member component intersects the changed-file set). The
+subsection is omitted entirely on `full`/`sampled` runs; omitting it on a diff
+run violates OUT-16.
+
+### Controls Observed
+
+A table of every `arch-graph.json` `controls[]` entry with `status: "enforced"`:
+name, `kind`, an evidence citation, and what depends on it — `enforces_edges[]`
+described in terms a reader understands (e.g. "protects the `/admin` route from
+anonymous access") rather than as raw edge-identifier strings.
+
+This section exists so a later re-run can report a control was *removed*, via
+`scripts/diff_graph.py`'s `controls_removed` comparison, as a first-class signal
+rather than something a reader has to notice was silently missing.
+
+A control observed as `unpinned`, `disabled`, or `absent` is **not** listed here
+— that is the absence of a working control, and belongs in the relevant finding,
+not in a section titled "Controls Observed".
+
+### Findings Register table
+
+Column order is fixed. `Defect Class` and `Actor` sit after `Category` and before
+`Finding`; `Narrative` sits immediately after `Finding` and before `Evidence`:
+
+```markdown
+| ID | Status | Component | Category | Defect Class | Actor | Finding | Narrative | Evidence | L | I | Risk | Mitigation | Effort |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| SR-a3f81b2c04 | New | Order API | API1:2023, A01:2025 | missing-tenant-predicate | other_tenant | **Order lookup accepts caller-supplied ID with no tenant predicate.** | The order detail route selects by `id` alone with no tenant or ownership check, so an authenticated caller can read another tenant's order by guessing or enumerating IDs. | `src/api/orders.ts:118` | High | High | **Critical** | Add the tenant predicate used at `OrderRepository.cs:132` to the lookup path | S |
+```
+
+- `L` = Likelihood, `I` = Impact. Keep the abbreviations; full words make the table unreadable.
+- `Risk` is bolded for `Critical` and `High` only.
+- `Defect Class` is the closed-vocabulary value from `findings.json`'s `defect_class`
+  (`references/defect-classes.md`) — never free text and never omitted.
+- `Actor` shows every entry in `findings.json`'s `reachable_by[]`, comma-separated,
+  when more than one canonical actor can reach the defect (e.g. "other_tenant,
+  tenant_user"). A finding with no actor is not a scored finding at all
+  (`references/threat-actors.md` rule 5) and must not appear in this table.
+- **`Finding` is a bare title.** Render `findings.json`'s `title`, bolded, and nothing
+  else — no narrative, no `<br/>`. The narrative lives in the `Narrative` column instead
+  (below), not appended to this cell.
+- **`Narrative` carries the architectural context.** Render `findings.json`'s
+  `description` (already required, `minLength: 20`, and already written as "what the
+  issue is and why it matters in this system") verbatim. This is the same detail a
+  separate by-component narrative section would otherwise carry, attached directly to
+  the row a reader is scanning instead of cross-referenced into a section they have to
+  leave the table to find. Where a finding sits alongside sibling findings that share an
+  architectural theme (e.g. three gaps in the same authentication gate), `description`
+  names the sibling `ID`s so the connection is visible without a separate section. There
+  is no "Threat Narrative by Component" section to expand into — this cell is the full
+  narrative, not a summary of one. Never leave this cell empty or restate `Finding` in
+  different words.
+- Every row's `ID` must exist in `findings.json`, and vice versa.
+- Where a finding affects several locations that each need their own fix, the `Evidence` cell carries two or three citations plus `and N further, listed in <section>`. The complete list is mandatory in `findings.json` `evidence[]` and in the affected-locations table below the register — the table's width budget is never a reason to leave a location unnamed. See "Illustrative evidence vs exhaustive scope" in `references/evidence-rules.md`.
+- A literal `|` inside a table cell (for example inside `local|ci` or a code token) must be escaped as `&#124;` or wrapped in `<code>...</code>`, or the validator will report an extra column — this rule still applies with the wider table.
+- `findings.json` also carries an optional `components[]` array on every finding: every component it is attributed to, each an *exact* name from `component-groups.json`, never the `component` cell's composite display string (e.g. `"X and 3 peers"`). This is what makes `### Components Assessed — No Findings` a mechanical set-difference instead of a free-text claim — see that section below.
+
+### Components Assessed — No Findings
+
+A component that was modelled and found clean is a legitimate, valuable outcome —
+distinct from a component that was never looked at — and this section is where
+that gets stated, once, compactly, instead of as a heading-and-paragraph per
+component in the body of the Threat Model (retired; see decision in `decisions.md`
+for why a by-component narrative section did not survive at scale). Computed
+mechanically by `scripts/list_assessed_without_findings.py` from
+`component-groups.json` (the full assessed set, test components already excluded)
+minus every component named in a surviving finding's `components[]`/`component`:
+
+```markdown
+| Component | Group |
+|---|---|
+| AccessAnz.Online.AttacheNext.ApplicationServices | accessanz-online-attachenext-applicationservices__application-services |
+```
+
+No third "Coverage basis" column: the prose sentence above the table already
+states the method once ("each was walked against the subject-family checklist
+using its group's static-analysis evidence"), and a column repeating that
+same sentence on every row, varying only by the group-type word the Group
+column's own `<slug>__<type>` suffix already carries, adds width with no new
+information — the same boilerplate-per-row pattern this table exists to
+avoid at heading granularity (see the retirement note above).
+
+If the coverage script had to fall back to matching a finding's bare `component`
+string because `components[]` was absent (an older `findings.json`, or a subagent
+that did not populate it), state the fallback count in a sentence above the table
+rather than presenting the list as if every match were exact. If every assessed
+component has at least one finding, state that plainly instead of an empty table.
+
+### Attack Paths
+
+One subsection per confirmed chain: actor, numbered steps each citing a real
+finding ID, terminal asset (or terminal data class), blast radius, and
+cheapest break. Chains considered and rejected are listed beneath the
+confirmed subsections with their one-line rejection reasons — an unexplained
+candidate count is an audit-trail defect.
+
+```markdown
+#### AP-3a7c02f19b — ci_principal to Financial Data Store
+
+1. `SR-0e7553d466` — obtains the committed database credential from the pipeline config.
+2. `SR-445563acc5` — uses the credential to read any tenant's order data.
+
+**Terminal asset:** Financial Data Store (`asset-1`)
+**Blast radius:** every tenant's order data is exposed, not only the tenant the credential names.
+**Cheapest break:** `SR-0e7553d466` — rotating the credential and moving it to a secret store closes the chain at its cheapest point.
+```
+
+A chain whose destination has no `arch-graph.json` `assets[]` entry states
+**Terminal data class** instead of **Terminal asset**:
+
+```markdown
+#### AP-91cd4a7e21 — anon_internet to Financial; PII
+
+1. `SR-1a2b3c4d5e` — reaches the generic dispatch route with no outer authentication (`AllowAnonymous`).
+2. `SR-6f7a8b9c0d` — the permission enforcer's exception path fails open, so the request proceeds regardless.
+
+**Terminal data class:** Financial; PII (no arch-graph.json asset models this destination)
+**Blast radius:** ...
+**Cheapest break:** ...
+```
+
+- Every step must cite an existing, real finding ID from the Findings Register.
+  A step with no corresponding finding is not a step this review can defend and
+  must not appear.
+- A run with zero confirmed attack paths is a legitimate outcome, not a gap
+  in coverage — but the section must say so explicitly ("None identified")
+  rather than being silently absent.
+
+### Blast Radius
+
+Shared components by consumer fan-in, sourced from `arch-graph.json`
+`shared_library` nodes' `consumed_by[]`, cross-referenced with which findings
+are anchored in that shared component — a finding whose `component` matches the
+shared library affects every listed consumer, not only the deployable under
+direct analysis in a per-group narrative. This is why blast radius is modelled
+once and stated explicitly here, rather than left for a reader to infer from
+several separate per-group sections.
+
+```markdown
+| Shared component | Consumer fan-in | Consuming deployables | Propagating findings |
+|---|---|---|---|
+| `@acme/auth-core` | 4 | api, worker, admin, reporting | `SR-a3f81b2c04` (missing tenant predicate) affects all 4 |
+```
+
+### Affected locations table
+
+Required directly below the Findings Register (under `### Active Findings`,
+immediately after the table) for any finding whose scope is exhaustive — a
+group risk rating is derived from its worst member, so the reader needs to see the
+members without leaving the register.
+
+```markdown
+**`SR-a3f81b2c04` — affected locations (7).** Rating driven by
+`Controllers/GlReportingController.cs:19-27` (Financial read).
+
+| Location | Data class | Operation |
+|---|---|---|
+| `Controllers/GlReportingController.cs:19-27` | Financial | read |
+| `Controllers/CompanyOptionsController.cs:52` | Configuration | write |
+```
+
+Where a member's classification does not support the group rating, state that on
+the row or immediately below the table.
+
+### Accepted and Suppressed Findings
+Findings with a baseline decision. Never omitted — a reader who did not make the
+triage decision needs to see what was accepted, by whom, and why.
+
+```markdown
+| ID | Component | Finding | Risk | Decision | Owner | Reason | Date | Review by |
+|---|---|---|---|---|---|---|---|---|
+```
+
+### Resolved Since Last Review
+Present only on re-runs, and only when at least one finding resolved. Confirms
+remediation landed.
+
+### Coverage and Limitations
+States: any analysis degradation encountered (unreadable sources, a content
+scan that hit its sampled-mode cap, subagent coverage gaps declared in
+manifests) and any limitation a reader needs to weigh the findings against —
+stated plainly rather than silently absent.
+
+### Outstanding QA Defects
+Defects the QA gate raised that were not fixed in the remediation round, recorded
+verbatim (OUT-17). If the gate passed clean, state "QA gate passed — no
+outstanding defects". If the validator could not run, state "QA validator
+unavailable — structural checks not performed".
+
+This section exists so the report cannot quietly ship having failed its own
+quality bar.
+
+### Artefacts
+
+```markdown
+- Report: `<output-dir>/security-review-<YYYYMMDD>-<session-id>.md`
+- Session: `<session-id>` (also `sessions/<session-id>/` — this run's archived artefacts)
+- Findings register: `<output-dir>/findings.json`
+- Baseline: `<repo-root>/.devin/sec-review/baseline.json`
+- Work directory: `<output-dir>/.work/`
+```
+
+## Mermaid conventions
+
+See `references/dfd/mermaid-conventions.md`. Every diagram must:
+
+- Open with ` ```mermaid ` and close with ` ``` ` — unbalanced fences fail the validator
+- Use `subgraph` for trust boundaries, labelled with the enforcing control
+- Avoid `(`, `)`, `:`, and `,` inside node labels unless quoted, since they break parsing
+- Be preceded by one sentence stating what the diagram shows

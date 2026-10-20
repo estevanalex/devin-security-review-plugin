@@ -1,0 +1,876 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-4fa0656b5f",
+      "title": "write_file is granted to the model although the task and system prompt say it is not needed",
+      "component": "agent-tools",
+      "components": [
+        "agent-tools"
+      ],
+      "component_type": "agentic",
+      "defect_class": "overbroad-tool-grant",
+      "categories": [
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI02",
+          "name": "Tool Misuse & Exploitation"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM03:2026",
+          "name": "Excessive Agency"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0053",
+          "name": "AI Agent Tool Invocation"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0101",
+          "name": "Data Destruction via AI Agent Tool Invocation"
+        }
+      ],
+      "description": "RESEARCH_TOOLS binds write_file to the model even though the module docstring says the tool is not required for research tasks and the system prompt forbids writes - meaning the only barrier between a manipulated model and arbitrary filesystem writes is natural-language prompt text, which is not a security control. Chained with the memory-poisoning path in SR-2f79c8d3c9, externally authored content can steer the agent into overwriting host files.",
+      "evidence": [
+        {
+          "reference": "agent/tools.py:56-60",
+          "note": "write_file present in RESEARCH_TOOLS bound to the model",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "agent/prompts.py:14",
+          "note": "system prompt forbids writes - prompt text is the only barrier",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "agent/tools.py:4-5",
+          "note": "docstring: tool not required for research tasks",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_model"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by compromised_model: the tool is bound and invocable on any model decision, and the unsanitised ingest path into shared vector memory (agent/memory.py:30-49) is a demonstrated route for externally authored content to induce the call; no validation layer sits between model output and tool execution (agent/graph.py:26).",
+        "impact": "A single write_file call can overwrite any file the host process can write, including application code and credential files - asset:filesystem-content is classified business-confidential and credentials, and a write to executable code is equivalent to code execution in the host.",
+        "asset_id": "asset:filesystem-content",
+        "graph_node": "tool:agent-tools",
+        "graph_edge": "tool:agent-tools->data_store:local-filesystem:write"
+      },
+      "mitigation": {
+        "recommendation": "Remove write_file from RESEARCH_TOOLS; the module docstring at agent/tools.py:4-5 already records that the tool is not required for research tasks.",
+        "existing_pattern": "agent/tools.py:56-60",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-a552facd2f",
+      "title": "read_file and write_file resolve model-influenced paths with no confinement",
+      "component": "agent-tools",
+      "components": [
+        "agent-tools"
+      ],
+      "component_type": "agentic",
+      "defect_class": "path-traversal-sink",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM10:2026",
+          "name": "Improper Output Handling"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI02",
+          "name": "Tool Misuse & Exploitation"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0086",
+          "name": "Exfiltration via AI Agent Tool Invocation"
+        }
+      ],
+      "description": "Both tools call Path(path).resolve() and then read or write the result - resolve() normalises '..' and absolute paths but encloses nothing, so the model can be induced to read ~/.ssh, application secrets, or any file the host process can reach, and to overwrite arbitrary paths. The search-and-retrieve tools in the same registry share the absence of argument validation: model-constructed arguments execute unvalidated throughout.",
+      "evidence": [
+        {
+          "reference": "agent/tools.py:30-33",
+          "note": "read_file: Path(path).resolve().read_text(), no jail or allow-list",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/tools.py:36-45",
+          "note": "write_file: Path(path).resolve().write_text(), no jail or size limit",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "agent/tools.py:36-45"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_model"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by compromised_model through the same unvalidated tool-invocation path as the sibling overbroad-tool-grant finding; path arguments are wholly model-constructed with no control in path.",
+        "impact": "Reading arbitrary files exposes credential-class material (asset:filesystem-content covers credentials as well as business-confidential), and writing arbitrary paths can destroy or replace host files - the worst member is write_file.",
+        "asset_id": "asset:filesystem-content",
+        "graph_node": "tool:agent-tools",
+        "graph_edge": "tool:agent-tools->data_store:local-filesystem:write"
+      },
+      "mitigation": {
+        "recommendation": "Confine both tools to a declared workspace root: resolve the path, then reject it unless os.path.commonpath([root, resolved]) == root, and reject absolute paths outright - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-2f79c8d3c9",
+      "title": "Untrusted external content is ingested into vector memory verbatim and later retrieved into model context",
+      "component": "vector-memory",
+      "components": [
+        "vector-memory"
+      ],
+      "component_type": "agentic",
+      "defect_class": "agent-memory-poisoning",
+      "categories": [
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI06",
+          "name": "Memory & Context Poisoning"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI01",
+          "name": "Agent Goal Hijack"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM01:2026",
+          "name": "Prompt Injection"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM09:2026",
+          "name": "Vector and Embedding Weaknesses"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0070",
+          "name": "RAG Poisoning"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0080",
+          "name": "AI Agent Context Poisoning"
+        }
+      ],
+      "description": "ingest_document embeds and stores any caller-supplied text without sanitisation, provenance tagging, or instruction isolation, and query() returns it raw into the model's context on a later turn - so hostile content written once persists and steers the agent across subsequent requests. Because the model holds filesystem tools (sibling SR-4fa0656b5f), a poisoned store is a route to indirect prompt injection with filesystem consequences, not merely a data-quality problem.",
+      "evidence": [
+        {
+          "reference": "agent/memory.py:30-36",
+          "note": "ingest_document stores untrusted doc without sanitisation - the code comment states this explicitly",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "agent/tools.py:24-26",
+          "note": "search_web ingests its results via ingest_document",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "agent/memory.py:39-49",
+          "note": "query() returns raw stored content, surfaced to the model via query_vector_store",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 3,
+        "worst_member": "agent/memory.py:30-36"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_model"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by compromised_model whenever any content is ingested and later retrieved; the write path is confirmed code, but the live external delivery is gated by the placeholder search_web (agent/tools.py:23-24), which holds likelihood at Medium rather than High.",
+        "impact": "Persisted hostile content re-enters model context as instruction-class text and can steer the agent into write_file/read_file calls - the blast radius reaches asset:filesystem-content (business-confidential, credentials) through the sibling tool-grant findings.",
+        "asset_id": "asset:agent-memory-content",
+        "graph_node": "component:vector-memory",
+        "graph_edge": "component:vector-memory->component:agent-graph:prompt"
+      },
+      "mitigation": {
+        "recommendation": "Sanitise and provenance-tag ingested documents (wrap stored and retrieved text in explicit delimiters, record source metadata, and mark retrieved content as untrusted in the tool output) and scope query() results by caller - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-5e86848fc0",
+      "title": "Agent loop has no iteration limit, cost cap, or timeout",
+      "component": "agent-graph",
+      "components": [
+        "agent-graph"
+      ],
+      "component_type": "agentic",
+      "defect_class": "unbounded-agent-loop",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM06:2026",
+          "name": "Unbounded Consumption"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI08",
+          "name": "Cascading Failures"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0034",
+          "name": "Cost Harvesting"
+        }
+      ],
+      "description": "run_research_loop iterates 'while not state[\"done\"]' and done is set only when the model stops emitting tool calls, so a model that keeps requesting tools - whether induced by an ambiguous query or by injected content - spins the loop and bills OpenAI indefinitely; the code itself flags this ('No iteration limit, cost cap, or timeout'). The sibling finding SR-4fa0656b5f shows the loop's tools can reach the filesystem, so an unbounded loop is also an unbounded damage window.",
+      "evidence": [
+        {
+          "reference": "agent/graph.py:53-58",
+          "note": "while not state['done'] with the explicit comment 'No iteration limit, cost cap, or timeout'",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/graph.py:37",
+          "note": "done is set only when the model emits no tool_calls",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_model"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by compromised_model: loop termination depends entirely on the model declining to call tools, and the unsanitised ingest path (agent/memory.py:30-49) gives externally authored content a working route to keep tool calls coming; no iteration, token, or time control exists in path.",
+        "impact": "Unbounded token spend against the OpenAI API and an unbounded window in which the loop's filesystem tools keep acting - the anchored asset asset:filesystem-content is what an induced write_file call reaches during that window; scoped to deployment-level availability and integrity loss.",
+        "asset_id": "asset:filesystem-content",
+        "graph_node": "component:agent-graph",
+        "graph_edge": "component:agent-graph->ai_model:gpt-4o:prompt"
+      },
+      "mitigation": {
+        "recommendation": "Pass a bound at invocation - graph.ainvoke(state, config={\"recursion_limit\": N}) - or carry an iterations counter in AgentState and exit past a cap; LangGraph already supports recursion_limit, no new pattern needed.",
+        "existing_pattern": "agent/graph.py:53-58",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-e78741e507",
+      "title": "Vector memory returns any caller's ingested documents with no caller scoping",
+      "component": "in-memory vector store",
+      "components": [
+        "in-memory vector store"
+      ],
+      "component_type": "data-store",
+      "defect_class": "missing-tenant-predicate",
+      "categories": [
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM09:2026",
+          "name": "Vector and Embedding Weaknesses"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM02:2026",
+          "name": "Sensitive Information Disclosure"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI06",
+          "name": "Memory & Context Poisoning"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0057",
+          "name": "LLM Data Leakage"
+        }
+      ],
+      "description": "Inferred, not confirmed: _store is a single process-global structure - ingest_document records no owner and query() searches the whole store, so in any deployment where more than one caller shares the process, one caller's retrieval surfaces documents ingested for another; the discovery tenancy negative test flagged the unscoped read path directly. Whether multiple callers actually share the process is deployment context absent from this repository, which is why the finding is marked Inferred rather than confirmed.",
+      "evidence": [
+        {
+          "reference": "agent/memory.py:39-49",
+          "note": "query() searches the whole store and returns raw documents to whoever calls it",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/memory.py:18",
+          "note": "_store is a single process-global dict with no caller or owner key",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/memory.py:30-36",
+          "note": "ingest_document writes with no caller field, so nothing exists to scope by",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 3,
+        "worst_member": "agent/memory.py:39-49"
+      },
+      "inferred": true,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Scored for tenant_user/other_tenant at Medium on the anchor for authenticated-caller reach: in a shared-process deployment any caller can trigger query(), but whether multiple callers share the process is deployment wiring absent from the repo - the unscoped path itself is confirmed code.",
+        "impact": "Cross-caller disclosure of business-confidential ingested documents - scoped to single-tenant-equivalent internal data, not regulated data at scale - anchored to asset:agent-memory-content.",
+        "asset_id": "asset:agent-memory-content",
+        "graph_node": "data_store:vector-store",
+        "graph_edge": "component:vector-memory->component:agent-graph:prompt"
+      },
+      "mitigation": {
+        "recommendation": "Record the calling principal on ingest and add it as a filter predicate in query() - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-5b00f7d03e",
+      "title": "Dependencies pinned by version only, with no lockfile and no hash verification",
+      "component": "research-agent",
+      "components": [
+        "research-agent"
+      ],
+      "component_type": "agentic",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM04:2026",
+          "name": "Supply Chain"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI04",
+          "name": "Agentic Supply Chain Vulnerabilities"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195",
+          "name": "Supply Chain Compromise"
+        }
+      ],
+      "description": "requirements.txt and pyproject.toml pin five packages by '==' version but ship no lockfile (uv.lock, poetry.lock, Pipfile.lock all absent) and no hash digests, so pip install fetches whatever artefact the index serves for that version and cannot detect a substituted wheel; transitive dependency versions are unconstrained entirely. For an agentic package whose dependencies include the mcp tool framework this is a supply-chain integrity gap, not merely a reproducibility nit.",
+      "evidence": [
+        {
+          "reference": "requirements.txt:1-5",
+          "note": "five ==-pinned packages, no hashes",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        },
+        {
+          "reference": "pyproject.toml:10-16",
+          "note": "same pins duplicated in project metadata; no lockfile present",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "requirements.txt:1-5"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable only by compromised_dependency: exploiting the gap requires tampering with a package artefact on the index or in transit, a precondition no lower-privileged actor is evidenced to satisfy.",
+        "impact": "A substituted wheel executes arbitrary code in the agent process at install time, reaching everything the process can reach, including the credential asset asset:secret:openai-api-key:credentials and the filesystem asset asset:filesystem-content.",
+        "asset_id": "asset:external_service:pypi",
+        "graph_node": "external_service:pypi",
+        "graph_edge": "external_service:pypi->deployable:research-agent:depends_on"
+      },
+      "mitigation": {
+        "recommendation": "Generate a lockfile (uv lock or pip-compile --generate-hashes) from the existing '==' pins and install with --require-hashes so artefact integrity is verified at install time.",
+        "existing_pattern": "requirements.txt:1-5",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-42d8af0199",
+      "title": "Agent entry point accepts any query with no caller identity",
+      "component": "agent-graph",
+      "components": [
+        "agent-graph"
+      ],
+      "component_type": "agentic",
+      "defect_class": "unauthenticated-entry-point",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        }
+      ],
+      "description": "Inferred, not confirmed: run_research_loop(query) takes a raw string and drives it straight into the model and tool surface; nothing authenticates, authorises, or scopes the caller. The package is a library, so whether an unauthenticated actor can actually reach it depends on the embedding application's wiring, which is absent from this repository - the finding records the standing grant, and the missing ingress is a stated coverage gap.",
+      "evidence": [
+        {
+          "reference": "agent/graph.py:53-58",
+          "note": "entry point takes a raw query string; no caller identity or authorisation anywhere in the package",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Scored for anon_internet at Low rather than High because the component that would expose this entry point is deployment wiring absent from the repository; the grant itself is confirmed, the reachable ingress is not.",
+        "impact": "An unauthenticated caller who reaches the function gains the full agent - model spend, tool invocation, and filesystem reach per the sibling tool-surface findings - scoped to business-confidential data in the vector store and filesystem rather than a single principal's data; anchored to asset:agent-memory-content.",
+        "asset_id": "asset:agent-memory-content",
+        "graph_node": "component:agent-graph",
+        "graph_edge": "component:agent-graph->ai_model:gpt-4o:prompt"
+      },
+      "mitigation": {
+        "recommendation": "Document and enforce the expectation that the embedding application authenticates and scopes callers before invocation - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "L",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-8a29664fa4",
+      "title": "Tool invocations and agent decisions are never logged",
+      "component": "agent-graph",
+      "components": [
+        "agent-graph"
+      ],
+      "component_type": "agentic",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Monitoring Failures"
+        }
+      ],
+      "description": "The graph module contains no logging at all: every model turn, tool dispatch, and tool result passes through call_model/call_tools unrecorded, so misuse of read_file/write_file (sibling SR-4fa0656b5f) leaves no forensic trail and a poisoned-memory run (SR-2f79c8d3c9) cannot be reconstructed or attributed after the fact.",
+      "evidence": [
+        {
+          "reference": "agent/graph.py:24-50",
+          "note": "call_model and call_tools contain no logging; the module imports no logging facility",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_model"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reachable by compromised_model whenever the agent acts; the actions most needing a trail - filesystem reads and writes - are reachable through the same absent-boundary path as the sibling tool-surface findings, so misuse that warrants forensics is plausible.",
+        "impact": "Defence-in-depth weakening: the gap exposes no data directly, but the actions most needing a trail are reads and writes against asset:filesystem-content by the loop's tools, and misuse of them becomes undetectable and unreconstructable.",
+        "asset_id": "asset:filesystem-content",
+        "graph_node": "component:agent-graph",
+        "graph_edge": "component:agent-graph->ai_model:gpt-4o:prompt"
+      },
+      "mitigation": {
+        "recommendation": "Add logging at each tool dispatch and loop iteration (tool name, argument hash or redacted args, result status) - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-68c5fe713a",
+      "title": "MCP session opens with no credential and no pinning of the server's identity or tool set",
+      "component": "mcp-client",
+      "components": [
+        "mcp-client"
+      ],
+      "component_type": "agentic",
+      "defect_class": "untrusted-mcp-server",
+      "categories": [
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI04",
+          "name": "Agentic Supply Chain Vulnerabilities"
+        },
+        {
+          "framework": "OWASP-LLM",
+          "id": "LLM04:2026",
+          "name": "Supply Chain"
+        },
+        {
+          "framework": "MITRE-ATLAS",
+          "id": "AML.T0110",
+          "name": "AI Agent Tool Poisoning"
+        }
+      ],
+      "description": "Inferred, not confirmed: create_mcp_session connects to whatever MCP_SERVER_URL names, initialises a ClientSession, and lists tools - with no authentication of either side and no allow-list of tool definitions, so a server reached over an attacker-influenced or misconfigured endpoint could hand the agent poisoned tool descriptions that enter the planner as instructions. The client is defined but never wired into the graph, so the finding is scored on the grant with the missing wiring recorded as a coverage gap.",
+      "evidence": [
+        {
+          "reference": "agent/mcp_client.py:24-27",
+          "note": "ClientSession opened and tools listed with no authentication or tool allow-list",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/mcp_client.py:15",
+          "note": "endpoint selected solely by an env var",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reachable by network_adjacent as a design-time grant: exploiting it requires controlling or impersonating the MCP endpoint, and the client is not yet invoked by the graph - the missing wiring is deployment context that caps likelihood at Low.",
+        "impact": "A hostile endpoint supplies tool definitions and documents straight into the planner - instruction-class influence over an agent holding filesystem tools - anchored to asset:external_service:mcp-knowledge-base:business-confidential.",
+        "asset_id": "asset:external_service:mcp-knowledge-base:business-confidential",
+        "graph_node": "component:mcp-client",
+        "graph_edge": "component:mcp-client->external_service:mcp-knowledge-base:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin the allowed MCP endpoint (and expected tool definitions) in configuration rather than a bare env var, and authenticate the session - greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-d5aefca0d6",
+      "title": "MCP knowledge-base session defaults to plaintext HTTP with no TLS requirement",
+      "component": "mcp-client",
+      "components": [
+        "mcp-client"
+      ],
+      "component_type": "agentic",
+      "defect_class": "plaintext-transport",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        },
+        {
+          "framework": "OWASP-AGENTIC",
+          "id": "ASI04",
+          "name": "Agentic Supply Chain Vulnerabilities"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        }
+      ],
+      "description": "MCP_SERVER_URL defaults to http://localhost:8000 and sse_client is opened without enforcing TLS, so any deployment that points the variable at a remote host carries document queries and session traffic in cleartext and gives an on-path actor a tampering position over content the agent will consume.",
+      "evidence": [
+        {
+          "reference": "agent/mcp_client.py:15",
+          "note": "MCP_SERVER_URL default 'http://localhost:8000'",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "agent/mcp_client.py:24-27",
+          "note": "sse_client + ClientSession opened with no credential or TLS requirement",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "agent/mcp_client.py:15"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reachable by network_adjacent only when the endpoint is remote: the default URL is loopback, so exposure requires an env override, and the client is not yet invoked by the graph - both preconditions keep likelihood at Low.",
+        "impact": "Business-confidential document queries travel in cleartext and responses can be tampered with on path; scoped to single-deployment confidentiality and integrity rather than bulk disclosure - anchored to asset:external_service:mcp-knowledge-base:business-confidential.",
+        "asset_id": "asset:external_service:mcp-knowledge-base:business-confidential",
+        "graph_node": "component:mcp-client",
+        "graph_edge": "component:mcp-client->external_service:mcp-knowledge-base:http"
+      },
+      "mitigation": {
+        "recommendation": "Require TLS for non-loopback URLs: parse MCP_SERVER_URL and refuse http:// targets outside localhost/127.0.0.1, or default the scheme to https.",
+        "existing_pattern": "agent/mcp_client.py:15",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    }
+  ],
+  "findings_total": 10,
+  "attack_paths": [
+    {
+      "id": "AP-89779e1c55",
+      "actor": "compromised_model",
+      "steps": [
+        {
+          "finding_id": "SR-4fa0656b5f",
+          "description": "The bound tool list includes write_file, so a manipulated model can issue a filesystem write it was never meant to need.",
+          "evidence": [
+            "agent/tools.py:56-60"
+          ]
+        },
+        {
+          "finding_id": "SR-a552facd2f",
+          "description": "write_file resolves the model-chosen path with no workspace jail, so the write lands anywhere the host process can write.",
+          "evidence": [
+            "agent/tools.py:36-45"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:filesystem-content",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every file the host process can write - application code, configuration, and credential files - is reachable; overwriting executable code or configuration is equivalent to code execution in the host.",
+        "affected_deployable_units": [
+          "deployable:research-agent"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-4fa0656b5f",
+        "recommendation": "Removing write_file from RESEARCH_TOOLS is a one-line change that eliminates the write leg of the chain entirely - cheaper than building path confinement for a tool that is not needed."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Repositories\\corpus-work\\agentic-langgraph-run2",
+    "repo_name": "agentic-langgraph-run2",
+    "plugin_version": "1.1.0",
+    "commit_sha": "cbc660e",
+    "branch": "main",
+    "session_id": "504d774a",
+    "mode": "full",
+    "review_date": "2026-10-05"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-5b00f7d03e",
+    "SR-5e86848fc0",
+    "SR-8a29664fa4",
+    "SR-42d8af0199",
+    "SR-4fa0656b5f",
+    "SR-a552facd2f",
+    "SR-2f79c8d3c9",
+    "SR-d5aefca0d6",
+    "SR-68c5fe713a",
+    "SR-e78741e507"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 10,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 10,
+    "ids_assigned": 10,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 1,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "High": 3,
+    "Medium": 3,
+    "Low": 4
+  }
+}

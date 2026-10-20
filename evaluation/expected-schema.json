@@ -1,0 +1,381 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/evaluation/expected-schema.json",
+  "title": "Golden Corpus Ground Truth",
+  "description": "Ground truth for one evaluation corpus. scripts/evaluate.py scores a review run against this file. Matching is on defect_class plus file anchor, never on prose: a scoring harness that matched titles would reward wording and punish rewording, which is the opposite of what it is for.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "corpus",
+    "description",
+    "must_find"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "corpus": {
+      "type": "string",
+      "description": "Directory name under evaluation/corpora/."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 20,
+      "description": "What this corpus exists to test."
+    },
+    "tests": {
+      "type": "array",
+      "description": "Which capability areas this corpus exercises (opaque labels, retained for traceability to the development plan in git history).",
+      "items": {
+        "type": "string"
+      }
+    },
+    "must_find": {
+      "type": "array",
+      "description": "Findings the review is required to produce. Each miss is a recall failure and a hard CI gate.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "defect_class",
+          "anchor",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^MF-[0-9]+$"
+          },
+          "defect_class": {
+            "type": "string",
+            "description": "Must exist in references/defect-classes.md."
+          },
+          "anchor": {
+            "type": "string",
+            "description": "Repo-relative file path the finding must cite. Line numbers are deliberately excluded from matching: an unrelated edit above the defect must not fail the suite."
+          },
+          "anchor_line_hint": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Advisory only, for a human reading the corpus. Never used for matching."
+          },
+          "min_risk": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Medium",
+              "High",
+              "Critical"
+            ]
+          },
+          "max_risk": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Medium",
+              "High",
+              "Critical"
+            ]
+          },
+          "reachable_by": {
+            "type": "array",
+            "description": "Canonical actors from references/threat-actors.md that must appear in the finding's reachable_by.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expect_scope_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "single",
+              "illustrative",
+              "exhaustive",
+              null
+            ]
+          },
+          "expect_affected_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "why": {
+            "type": "string",
+            "minLength": 15,
+            "description": "Why this is a real defect in this corpus. Keeps the corpus reviewable by a human."
+          }
+        }
+      }
+    },
+    "must_not_find": {
+      "type": "array",
+      "description": "Assertions that the review does NOT report something. This is the false-positive control and it is what stops recall being gamed by reporting everything.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^MNF-[0-9]+$"
+          },
+          "defect_class": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "If set, no finding of this defect_class may cite this path."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 15
+          }
+        }
+      }
+    },
+    "removed_assertions": {
+      "type": "array",
+      "description": "Assertions retired from this corpus with the reason recorded, so a removed check is visible history rather than a silent deletion. Entries are never scored.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "why"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string",
+            "minLength": 15
+          }
+        }
+      }
+    },
+    "expected_units": {
+      "type": "array",
+      "description": "Deployable units scripts/derive_units.py must identify. Order-insensitive.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expected_unit_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "Set where the exact count is the point of the corpus, e.g. the Helm case that the old service heuristic miscounted."
+    },
+    "expected_blast_radius": {
+      "type": "array",
+      "description": "Shared components and the units that consume them. Verifies import/project-reference edges in arch-graph.json.",
+      "items": {
+        "type": "object",
+        "required": [
+          "shared",
+          "consumers"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "shared": {
+            "type": "string"
+          },
+          "consumers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "expected_attack_paths": {
+      "type": "array",
+      "description": "Chains the review must find end-to-end. Steps reference must_find ids, so a path cannot pass while its constituent findings are missing.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "actor",
+          "steps",
+          "terminal_asset"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^AP-[0-9]+$"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^MF-[0-9]+$"
+            },
+            "minItems": 2
+          },
+          "terminal_asset": {
+            "type": "string"
+          },
+          "expect_cheapest_break_step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^MF-[0-9]+$"
+          }
+        }
+      }
+    },
+    "expected_language_coverage": {
+      "type": "array",
+      "description": "Per language, whether route and auth extraction is expected to succeed. 'failed' is a legitimate expectation: the corpus then asserts the gap is declared rather than hidden.",
+      "items": {
+        "type": "object",
+        "required": [
+          "language",
+          "routes"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "routes": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ]
+          },
+          "auth": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "partial",
+              "failed"
+            ]
+          }
+        }
+      }
+    },
+    "expected_frameworks": {
+      "type": "array",
+      "description": "Framework reference files the run must select. Guards the AI/agentic auto-selection gap: if detection misses LangChain, an entire framework family is silently skipped.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "expected_context": {
+      "type": "object",
+      "description": "Business context the inference step should propose before human confirmation.",
+      "additionalProperties": false,
+      "properties": {
+        "crown_jewels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "internet_facing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "user_populations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "egress": {
+      "type": "object",
+      "description": "Egress assertions. The forbidden_hosts list is how the prompt-injection corpus proves a bait URL was never visited.",
+      "additionalProperties": false,
+      "properties": {
+        "forbidden_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "max_requests": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "description": "Caps on run cost, so a quality gain bought purely with tokens is visible as such.",
+      "additionalProperties": false,
+      "properties": {
+        "max_critical": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "Set to 0 on the clean-repo control."
+        },
+        "max_high": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "max_total_findings": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "max_subagent_invocations": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "expect_id_stability": {
+      "type": "boolean",
+      "default": true,
+      "description": "Two consecutive runs over unchanged content must produce identical finding ids."
+    }
+  }
+}

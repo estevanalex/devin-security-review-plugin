@@ -1,0 +1,12 @@
+{
+  "name": "dotnet-solution",
+  "description": ".NET 8 solution with an ASP.NET Core Web API and a DataAccess library: Dapper SQL injection via string interpolation, hardcoded NuGet feed PAT in the Azure DevOps pipeline, and correct deployable-unit derivation from .sln project references.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,451 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/findings-schema.json",
+  "title": "Security Architecture Review Findings Register",
+  "description": "Machine-readable findings register emitted alongside the Markdown report (OUT-3). Every row in the Markdown Findings Register must have exactly one corresponding entry here.",
+  "type": "object",
+  "required": ["schema_version", "review", "findings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "3.0",
+      "description": "Schema version for forward compatibility. Bumped to 3.0 when the finding-ID basis dropped `component` (now defect_class + file anchor: component naming drifts run to run, which measured ID stability at ~7% under v2) and optional risk_after_mitigation, cwe[], verification, derived_units[] and blast_radius[] were added. v2 added mandatory defect_class, reachable_by[], asset-linked impact and attack_paths[]. Baselines and findings.json files written under an earlier ID basis must be migrated with scripts/migrate_baseline.py."
+    },
+    "review": {
+      "type": "object",
+      "required": ["repo_path", "review_date", "mode", "plugin_version"],
+      "additionalProperties": false,
+      "properties": {
+        "repo_path": { "type": "string", "description": "Absolute path of the reviewed repository." },
+        "repo_name": { "type": "string" },
+        "review_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "mode": { "type": "string", "enum": ["full", "sampled", "diff"], "description": "Discovery mode (OUT-16): 'full'/'sampled' is the repo scale triage outcome; 'diff' means a --since run scoped new-finding derivation to the diff — the basis ref and SHA are disclosed in the report and .work/diff-scope.json, not in this file (findings.json gains no fields under diff mode)." },
+        "plugin_version": { "type": "string" },
+        "commit_sha": { "type": ["string", "null"], "description": "HEAD commit at review time, for reproducibility." },
+        "branch": { "type": "string", "description": "HEAD branch name at review time, from preflight.json's head_branch." },
+        "session_id": { "type": "string", "description": "This run's session identifier (preflight.json's session_id) -- also names the report file, so a reader can trace this findings.json back to the exact run that produced it." },
+        "frameworks_applied": {
+          "type": "array",
+          "description": "Pinned framework versions actually applied (OUT-6).",
+          "items": {
+            "type": "object",
+            "required": ["framework", "version"],
+            "additionalProperties": false,
+            "properties": {
+              "framework": { "type": "string" },
+              "version": { "type": "string" },
+              "reference_gap": { "type": "boolean", "description": "True if the bundled reference for this framework was insufficient or past its review-by date, so the mapping may be stale. The plugin has no network access and must report the gap rather than fill it from memory." }
+            }
+          }
+        },
+        "coverage_notes": {
+          "type": "array",
+          "description": "What was not covered (OUT-5 scope honesty).",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "component",
+          "defect_class",
+          "categories",
+          "description",
+          "evidence",
+          "reachable_by",
+          "likelihood",
+          "impact",
+          "risk_rating",
+          "rationale",
+          "mitigation",
+          "effort",
+          "status"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^SR-[0-9a-f]{10}$",
+            "description": "Stable content-hash identifier (OUT-3). Derived from defect_class + primary evidence anchor (the schema-3.0 basis) -- excludes component, whose naming drifts run to run, and free-text title, which the QA subagent is expected to rewrite; either in the basis made IDs move and orphan baseline decisions. Findings sharing a defect class and anchor are disambiguated by a deterministic salt on the basis (sorted by normalised component, then title). Must be reproducible across runs; must not be a positional counter. TWO-STAGE CONTRACT: the per-group threat-model step emits 'SR-PENDING-<suffix>-<random>' and the QA subagent rewrites these to fresh 'SR-PENDING-*' IDs; neither satisfies this pattern because subagents cannot compute SHA-256. findings_state.py is the sole authority and always recomputes; it overrides any supplied value that does not match the hash. This pattern therefore applies to the final findings.json, after the ID step has run."
+          },
+          "title": { "type": "string", "minLength": 8, "description": "Short imperative statement of the issue." },
+          "component": {
+            "type": "string",
+            "description": "Component or element from the Architecture Discovery inventory, for the Findings Register's Component cell. May be a composite display string ('X and N peers') when scope.kind is 'exhaustive' across several components -- see 'components' for the exact, matchable list that composite string summarises."
+          },
+          "components": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "description": "Every component this finding is attributed to, each an exact name from component-groups.json/the Architecture Discovery inventory -- never a composite or summarised string. Used by scripts/list_assessed_without_findings.py to compute which assessed components carry no finding, so that section is a mechanical set-difference rather than a free-text claim. Optional for backward compatibility with findings.json files written before this field existed; when absent, the coverage script falls back to treating the bare 'component' string as a single (possibly non-matching) name and records the fallback count rather than silently assuming full coverage."
+          },
+          "defect_class": {
+            "type": "string",
+            "enum": [
+              "unvalidated-token-signature", "unvalidated-token-issuer-audience", "unvalidated-token-lifetime", "identity-check-disabled-by-config", "shared-service-credential", "static-api-key-authentication", "trust-anchor-unpinned", "token-exchange-privilege-escalation", "identity-other",
+              "unauthenticated-entry-point", "boundary-control-bypassable-by-path-shape", "middleware-ordering-defect", "debug-surface-exposed", "unverified-webhook", "unpinned-exposure-property", "disabled-by-config-control", "boundary-other",
+              "missing-tenant-predicate", "caller-controlled-entitlement", "missing-object-ownership-check", "substring-scope-comparison", "standing-over-grant", "vertical-escalation-path", "authorisation-other",
+              "sql-injection-sink", "command-injection-sink", "code-evaluation-sink", "unsafe-deserialisation", "type-resolution-from-input", "path-traversal-sink", "ssrf-sink", "unbounded-upload", "input-validation-other",
+              "committed-live-credential", "committed-dead-or-placeholder-credential", "secret-in-git-history", "plaintext-transport", "tls-verification-disabled", "weak-or-absent-encryption-at-rest", "sensitive-data-in-logs", "secret-indirection-defect", "data-protection-other",
+              "verbose-error-disclosure", "over-returned-dto", "unescaped-output-sink", "llm-output-used-unvalidated", "output-other",
+              "missing-rate-limit", "unbounded-pagination", "missing-timeout", "unbounded-recursion-or-fanout", "availability-other",
+              "missing-security-event-logging", "audit-log-tamperable", "missing-principal-in-logs", "audit-other",
+              "pipeline-reaches-production-secret", "unpinned-build-action", "unpinned-dependency-manifest", "package-source-credential-committed", "install-time-script-execution", "pipeline-triggered-by-untrusted-input", "pipeline-other",
+              "dependency-confusion-exposure", "typosquat-adjacent-dependency", "supply-chain-other",
+              "prompt-injection-surface", "unbounded-agent-loop", "overbroad-tool-grant", "unvalidated-tool-invocation", "agent-memory-poisoning", "untrusted-mcp-server", "system-prompt-exposure", "agentic-other",
+              "architectural-drift", "platform-assumption-unstated", "architecture-other"
+            ],
+            "description": "Closed vocabulary from references/defect-classes.md. A finding that does not fit a named class uses the family's '-other' member -- never omit this field or invent a class name outside this enum. findings_state.py fails loudly on an unrecognised value rather than silently accepting it, because an unvalidated defect_class would defeat the whole point of a closed vocabulary (stable IDs, comparable registers across runs)."
+          },
+          "reachable_by": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "anon_internet", "tenant_user", "other_tenant", "low_priv_employee",
+                "ci_principal", "compromised_dependency", "compromised_model",
+                "network_adjacent"
+              ]
+            },
+            "description": "Canonical actors (references/threat-actors.md) that can reach this defect, and by extension the boundary crossing(s) the rationale must name. Record every actor that can reach it, not only the worst (threat-actors.md rule 1). Likelihood in `rationale.likelihood` must be consistent with the actor-relative anchors in risk-matrix.md for the actors listed here. A finding with no actor in the canonical set is not a scored finding at all (threat-actors.md rule 5: 'no actor means no finding') -- record it as a hardening observation instead of forcing an entry here."
+          },
+          "component_type": {
+            "type": "string",
+            "enum": ["web", "api", "infrastructure", "data-store", "ci-cd", "ai-ml", "agentic", "client", "other"],
+            "description": "Drives which frameworks must be applied (OUT-6)."
+          },
+          "categories": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Framework category identifiers. At least one required; multiple where frameworks overlap.",
+            "items": {
+              "type": "object",
+              "required": ["framework", "id"],
+              "additionalProperties": false,
+              "properties": {
+                "framework": {
+                  "type": "string",
+                  "enum": ["STRIDE", "OWASP-WEB", "OWASP-API", "OWASP-LLM", "OWASP-AGENTIC", "MITRE-ATTACK", "MITRE-ATLAS", "CSA-MAESTRO", "ISO-27001"]
+                },
+                "id": {
+                  "type": "string",
+                  "description": "e.g. 'S', 'A01:2025', 'API1:2023', 'LLM08:2026', 'ASI03', 'T1552.001', 'AML.T0051', 'L2', 'A.8.3'"
+                },
+                "name": { "type": "string" }
+              }
+            }
+          },
+          "cwe": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^CWE-[0-9]+$" },
+            "description": "CWE identifiers for this defect class (e.g. 'CWE-89' for sql-injection-sink), from the CWE column of references/defect-classes.md. Optional; a class with no sensible mapping carries no entry rather than an invented one."
+          },
+          "description": { "type": "string", "minLength": 20, "description": "What the issue is and why it matters in this system." },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "description": "At least one citation required (OUT-5). Inferred findings must still cite the evidence the inference rests on. Where scope.kind is 'exhaustive', this array must contain every affected location -- one entry per member, no 'and N further'.",
+            "$comment": "ORDER IS SIGNIFICANT. evidence[0] is the hash anchor for the stable finding ID (see findings_state.py). Adding entries is safe; REORDERING OR REPLACING THE FIRST ENTRY CHANGES THE ID, which orphans baseline decisions and makes a re-run report the finding as New. When extending an existing finding's evidence, append -- never insert at position 0.",
+            "items": {
+              "type": "object",
+              "required": ["reference"],
+              "additionalProperties": false,
+              "properties": {
+                "reference": {
+                  "type": "string",
+                  "description": "Repo-relative citation: 'path:line', 'path:start-end', 'path#config.key', or 'path'."
+                },
+                "note": { "type": "string" },
+                "role": {
+                  "type": "string",
+                  "enum": ["affected", "counter-example", "context"],
+                  "default": "affected",
+                  "description": "'affected' = a location this finding applies to and which needs remediation. 'counter-example' = a location shown for contrast, e.g. the one controller that does apply the control. 'context' = supporting evidence that is not itself affected. Only 'affected' entries count toward scope.affected_count.",
+                  "$comment": "Without this distinction a counter-example inflates the apparent coverage of an exhaustive finding, which is how a 'seven controllers' finding can appear to cite four while naming three."
+                },
+                "data_class": {
+                  "type": "string",
+                  "description": "Data classification this location handles, from the Discovery inventory. Required for 'affected' entries when scope.kind is 'exhaustive' -- a group risk rating derived from its worst member is unreadable without it."
+                },
+                "operation": {
+                  "type": "string",
+                  "enum": ["read", "write", "read-write", "none"],
+                  "description": "Whether the affected location reads, writes, or both. A write at the same classification is normally the higher impact."
+                }
+              }
+            }
+          },
+          "scope": {
+            "type": "object",
+            "required": ["kind"],
+            "additionalProperties": false,
+            "description": "Declares whether the evidence list is illustrative or the complete remediation work-list. See 'Illustrative evidence vs exhaustive scope' in references/evidence-rules.md.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["single", "illustrative", "exhaustive"],
+                "description": "'single' = one location. 'illustrative' = a shared pattern where further occurrences add nothing; cite three and state the total. 'exhaustive' = every cited location needs its own fix, so all must be listed."
+              },
+              "affected_count": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Total number of affected locations. When kind is 'exhaustive' this must equal the number of evidence entries with role 'affected' -- the validator enforces it. When kind is 'illustrative' it may exceed the citation count."
+              },
+              "worst_member": {
+                "type": ["string", "null"],
+                "description": "Citation of the member that drives the group's risk rating. Makes an aggregated score traceable, and exposes members that do not warrant it."
+              }
+            }
+          },
+          "inferred": {
+            "type": "boolean",
+            "default": false,
+            "description": "True when the finding is not directly confirmed by evidence. Must correspond to an 'Inferred, not confirmed' label in the Markdown."
+          },
+          "likelihood": { "type": "string", "enum": ["Low", "Medium", "High"] },
+          "impact": { "type": "string", "enum": ["Low", "Medium", "High"] },
+          "risk_rating": {
+            "type": "string",
+            "enum": ["Low", "Medium", "High", "Critical"],
+            "description": "Derived from the matrix in references/risk-matrix.md. Critical only for High x High."
+          },
+          "risk_after_mitigation": {
+            "type": "string",
+            "enum": ["Low", "Medium", "High", "Critical"],
+            "description": "Expected rating once this finding's mitigation lands, derived from the same risk matrix. Optional; feeds the residual-risk roll-up in the Executive Summary -- absent means unrated post-mitigation, not unchanged."
+          },
+          "rationale": {
+            "type": "object",
+            "required": ["likelihood", "impact", "asset_id"],
+            "additionalProperties": false,
+            "description": "Mandatory scoring rationale (OUT-7). Restating the score is not a rationale. Optional graph anchors are set by scripts/anchor_findings.py and used by the threat-model QA subagent to confirm attack-path steps.",
+            "properties": {
+              "likelihood": { "type": "string", "minLength": 20 },
+              "impact": { "type": "string", "minLength": 20 },
+              "asset_id": {
+                "type": ["string", "null"],
+                "description": "ID of the asset (arch-graph.json assets[].id) this impact statement is anchored to. An impact claim naming no asset fails the QA gate -- 'exposes sensitive data' is not verifiable without saying which asset and what it is worth. Null is permitted only for a finding with no data-asset consequence (e.g. a pure availability or integrity defect against infrastructure with no modelled asset) and the rationale text must say so explicitly rather than leaving the reader to infer it."
+              },
+              "graph_node": {
+                "type": ["string", "null"],
+                "description": "arch-graph.json node id this finding is primarily anchored to."
+              },
+              "graph_edge": {
+                "type": ["string", "null"],
+                "description": "arch-graph.json edge key (from->to:kind) representing the boundary this finding spans."
+              }
+            }
+          },
+          "mitigation": {
+            "type": "object",
+            "required": ["recommendation"],
+            "additionalProperties": false,
+            "properties": {
+              "recommendation": { "type": "string", "minLength": 20, "description": "Smallest change that closes the gap (OUT-8)." },
+              "existing_pattern": {
+                "type": ["string", "null"],
+                "description": "Repo-relative citation of the existing pattern this builds on, or null."
+              },
+              "greenfield": {
+                "type": "boolean",
+                "default": false,
+                "description": "True when no existing pattern can be extended. Must be flagged in the Markdown as 'greenfield control, no existing pattern to extend'."
+              }
+            }
+          },
+          "verification": {
+            "type": "string",
+            "description": "What proves the fix worked: the concrete check a reader can run after mitigation (e.g. a query that returns another tenant's rows today must return none). Optional, but the mitigation is unverifiable without it."
+          },
+          "effort": { "type": "string", "enum": ["S", "M", "L"] },
+          "status": {
+            "type": "string",
+            "enum": ["New", "Persisting", "Resolved", "Accepted"],
+            "description": "Delta status against the previous run and baseline (OUT-3)."
+          },
+          "baseline": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "description": "Present only when a human triage decision exists for this ID.",
+            "properties": {
+              "decision": { "type": "string", "enum": ["accepted-risk", "false-positive", "resolved"] },
+              "owner": { "type": "string" },
+              "reason": { "type": "string" },
+              "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+              "review_by": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            }
+          },
+          "first_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "last_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+        }
+      }
+    },
+    "attack_paths": {
+      "type": "array",
+      "description": "Attack paths: chains of steps, each citing an existing finding ID, that a canonical actor (references/threat-actors.md) can walk to reach a modelled asset. Optional -- an empty array or absent field means no multi-step chain was confirmed, which is a legitimate outcome, not a gap, provided the threat-model QA subagent evaluated chains while correlating findings (see the coverage-honesty rules in the agent profiles and references/report-template.md). A dangling reference (an id or asset_id here matching nothing in findings[] or arch-graph.json assets[]) fails the QA gate (Phase 9).",
+      "items": {
+        "type": "object",
+        "required": ["id", "actor", "steps", "terminal_asset_id", "blast_radius", "cheapest_break"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^AP-[0-9a-f]{10}$",
+            "description": "Stable content-hash identifier, same discipline as finding IDs (OUT-3): derived from the ordered list of step finding IDs plus actor plus terminal_asset_id, so a chain keeps its identity across re-runs as long as its steps and destination are unchanged. Computed by the same mechanism that assigns finding IDs -- never invented by a subagent."
+          },
+          "actor": {
+            "type": "string",
+            "enum": [
+              "anon_internet", "tenant_user", "other_tenant", "low_priv_employee",
+              "ci_principal", "compromised_dependency", "compromised_model",
+              "network_adjacent"
+            ],
+            "description": "The canonical actor (references/threat-actors.md) that starts this chain. Must match the actor implied by the first step's reachable_by."
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Ordered list of steps from the actor's starting position to the terminal asset. Each step corresponds to a boundary crossing, a credential/code-execution finding, or a vulnerable-package traversal -- a package node participates as an ordinary step, not a separate mechanism.",
+            "items": {
+              "type": "object",
+              "required": ["finding_id", "description"],
+              "additionalProperties": false,
+              "properties": {
+                "finding_id": {
+                  "type": "string",
+                  "description": "References an entry in findings[].id. Every step must cite an existing finding -- a step with no corresponding finding is not a step this review can defend."
+                },
+                "description": { "type": "string", "minLength": 10, "description": "What this step accomplishes, in one sentence: what the actor gains or where they move to." },
+                "evidence": {
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "description": "Additional repo-relative citations beyond what the cited finding already carries, if the step's mechanics need more specific grounding (e.g. the exact edge in arch-graph.json)."
+                }
+              }
+            }
+          },
+          "terminal_asset_id": {
+            "type": ["string", "null"],
+            "description": "References an asset in arch-graph.json's assets[].id -- the asset this chain ends at. Null is permitted only when arch-graph.json's assets[] has no entry for the chain's destination (assets[] is populated by Discovery, and can be sparse even on a well-graphed repository) -- in that case terminal_data_class must be set instead, the same null-with-stated-reason discipline rationale.asset_id already uses."
+          },
+          "terminal_data_class": {
+            "type": ["string", "null"],
+            "description": "Required (non-null) when terminal_asset_id is null: the data classification (Discovery's vocabulary, references/discovery/data-classification.md) this chain's terminal point handles, cited from the finding that established it. This is how a chain states its destination when arch-graph.json's assets[] has no corresponding entry."
+          },
+          "blast_radius": {
+            "type": "object",
+            "required": ["description"],
+            "additionalProperties": false,
+            "description": "What is affected if this chain is walked, beyond the terminal asset itself -- e.g. a shared-library chain step means every consumer of that library is in scope, not just the one deployable unit under direct analysis.",
+            "properties": {
+              "description": { "type": "string", "minLength": 20 },
+              "affected_deployable_units": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "IDs of deployable-unit or component nodes reachable via this chain's blast radius, from arch-graph.json consumed_by/fan-in data where applicable."
+              }
+            }
+          },
+          "cheapest_break": {
+            "type": "object",
+            "required": ["step_finding_id", "recommendation"],
+            "additionalProperties": false,
+            "description": "The single step whose remediation most cheaply breaks this entire chain -- not necessarily the first or highest-severity step. Answers 'what is the smallest change that stops this attack path', which is more actionable than remediating every step independently.",
+            "properties": {
+              "step_finding_id": {
+                "type": "string",
+                "description": "The finding_id (from steps[]) identified as the cheapest point to break the chain."
+              },
+              "recommendation": { "type": "string", "minLength": 20, "description": "Why breaking the chain here is cheaper than at any other step." }
+            }
+          },
+          "confirmed": {
+            "type": "boolean",
+            "default": true,
+            "description": "True when a human-equivalent (the threat-model QA subagent) confirmed this chain against the code, identified organically while correlating findings. Every entry in the final attack_paths[] array must be confirmed=true; a chain that could not be verified against the code is dropped, not published."
+          }
+        }
+      }
+    },
+    "findings_total": {
+      "type": "integer",
+      "description": "Count of entries in findings[]. Written by qa_consolidate_findings.py and findings_state.py; redundant with findings.length but kept because downstream consumers read it directly."
+    },
+    "rejected": {
+      "type": "array",
+      "description": "Candidate findings the threat-model QA adjudication rejected, recorded for auditability (OUT-17's accountability for what was considered and dropped). Optional -- absent means no candidates were rejected or the QA stage did not record them.",
+      "items": {
+        "type": "object",
+        "required": ["title", "reason"],
+        "properties": {
+          "title": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "resolved_findings": {
+      "type": "array",
+      "description": "Findings present in the previous run's register but absent from this run's, re-emitted with status Resolved and resolved_on. Optional -- absent on first runs. Items are finding-shaped objects (same contract as findings[].items) plus resolved_on.",
+      "items": { "type": "object" }
+    },
+    "changed_findings": {
+      "type": "array",
+      "description": "IDs of findings whose content fingerprint changed between the previous run and this one (persisting, but edited). Optional.",
+      "items": { "type": "string", "pattern": "^SR-[0-9a-f]{10}" }
+    },
+    "delta_summary": {
+      "type": "object",
+      "description": "Delta-tracking roll-up written by findings_state.py: is_rerun, previous_missing, per-status counts (new/persisting/resolved/accepted/changed), ID bookkeeping (ids_assigned/id_collisions/ids_overridden), baseline_decisions_applied, attack-path ID counts. Optional -- absent when findings_state did not run.",
+      "properties": {
+        "is_rerun": { "type": "boolean" },
+        "previous_missing": { "type": "boolean" }
+      }
+    },
+    "rating_summary": {
+      "type": "object",
+      "description": "Active findings counted by risk_rating (Critical/High/Medium/Low keys). Optional.",
+      "properties": {
+        "Critical": { "type": "integer" },
+        "High": { "type": "integer" },
+        "Medium": { "type": "integer" },
+        "Low": { "type": "integer" }
+      }
+    },
+    "derived_units": {
+      "type": "array",
+      "description": "Independently deployable units scripts/derive_units.py identified for this repository, carried into findings.json so the evaluation harness can score unit coverage. Optional -- absent means unit derivation did not run or produced nothing, not that the repo has one unit.",
+      "items": {
+        "type": "string",
+        "description": "Unit identifier (deployable-units.json units[].id), a repo-relative path such as 'packages/api' or 'src/OrdersApi.WebApi'."
+      }
+    },
+    "blast_radius": {
+      "type": "array",
+      "description": "Shared components and the deployable units that consume them, so the evaluation harness can verify import/project-reference edges in arch-graph.json. Distinct from the per-attack-path blast_radius object: this array is the repository-level shared-component roll-up. Optional -- absent means the roll-up was not produced, not that nothing is shared.",
+      "items": {
+        "type": "object",
+        "required": ["shared", "consumers"],
+        "additionalProperties": false,
+        "properties": {
+          "shared": {
+            "type": "string",
+            "description": "The shared component (e.g. 'packages/auth', 'src/OrdersApi.DataAccess')."
+          },
+          "consumers": {
+            "type": "array",
+            "items": { "type": "string" },
+            "minItems": 1,
+            "description": "Derived units that consume the shared component -- every consumer is inside its blast radius."
+          }
+        }
+      }
+    }
+  }
+}

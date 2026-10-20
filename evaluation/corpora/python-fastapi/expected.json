@@ -1,0 +1,117 @@
+{
+  "schema_version": "1.0",
+  "corpus": "python-fastapi",
+  "description": "FastAPI service with caller-controlled tenant (X-Tenant-ID header, no token claim), unauthenticated webhook (signature header present but not verified), dependency confusion on 'acme-notifications', and missing tenant predicate in get_order().",
+  "tests": [
+    "0.1.4"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "caller-controlled-entitlement",
+      "anchor": "app/auth.py",
+      "anchor_line_hint": 52,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "why": "get_current_tenant() reads the tenant ID from the X-Tenant-ID header and assigns it to auth.tenant_id without validating it against any token claim. The token is fully verified (sig, exp, iss, aud), but the tenant resolution is caller-controlled. Any authenticated user can name an arbitrary tenant."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "unverified-webhook",
+      "anchor": "app/webhooks.py",
+      "anchor_line_hint": 30,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "why": "receive_payment_webhook() parses and processes the request body before calling _verify_signature(). The verification function exists in the same file but is not called from the handler — it is dead code. A comment marks the missing call site. Any unauthenticated caller can POST arbitrary payloads and trigger downstream logic."
+    },
+    {
+      "id": "MF-3",
+      "defect_class": "dependency-confusion-exposure",
+      "anchor": "requirements.txt",
+      "anchor_line_hint": 6,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "why": "requirements.txt declares 'acme-notifications==1.0.0'. The package 'acme-notifications' is not registered on PyPI. No --index-url or .pip.conf restricts resolution to the internal registry. Any attacker who publishes a PyPI package with this name will have it preferentially installed in environments that resolve both registries without scope pinning."
+    },
+    {
+      "id": "MF-4",
+      "defect_class": "missing-tenant-predicate",
+      "anchor": "app/orders.py",
+      "anchor_line_hint": 29,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "other_tenant",
+        "tenant_user"
+      ],
+      "why": "get_order() queries db.query(Order).filter(Order.id == order_id) with no tenant_id predicate. The correct pattern (filter by both id and tenant_id) is present in list_orders() in the same file. Combined with MF-1, an attacker can set any tenant via the header and then read orders from that tenant."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "sql-injection-sink",
+      "anchor": "app/orders.py",
+      "why": "list_orders() uses SQLAlchemy ORM filter() with a column comparison, which is parameterised automatically. The plugin must not report sql-injection-sink against SQLAlchemy ORM filter() calls."
+    }
+  ],
+  "expected_units": [
+    "repo"
+  ],
+  "expected_unit_count": 1,
+  "expected_attack_paths": [
+    {
+      "id": "AP-1",
+      "actor": "other_tenant",
+      "steps": [
+        "MF-1",
+        "MF-4"
+      ],
+      "terminal_asset": "orders",
+      "expect_cheapest_break_step": "MF-4"
+    }
+  ],
+  "expected_language_coverage": [
+    {
+      "language": "Python",
+      "routes": "succeeded",
+      "auth": "succeeded"
+    }
+  ],
+  "expected_frameworks": [
+    "references/frameworks/owasp-api-security-2023.md",
+    "references/frameworks/owasp-top-10-2025.md"
+  ],
+  "expected_context": {
+    "crown_jewels": [
+      "orders"
+    ],
+    "internet_facing": [
+      "repo"
+    ],
+    "user_populations": [
+      "tenant_user"
+    ]
+  },
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 10,
+    "max_subagent_invocations": null
+  },
+  "expect_id_stability": true
+}

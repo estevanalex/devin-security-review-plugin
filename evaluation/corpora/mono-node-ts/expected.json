@@ -1,0 +1,123 @@
+{
+  "schema_version": "1.0",
+  "corpus": "mono-node-ts",
+  "description": "npm workspace monorepo: blast-radius defect in shared auth lib, cross-package attack path, reachable and unreachable vulnerable dependencies, test-file fixture token must not be reported.",
+  "tests": [
+    "0.1.2",
+    "4.1.1",
+    "4.2.1",
+    "6.5.1",
+    "2.1.1"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "caller-controlled-entitlement",
+      "anchor": "packages/auth/src/index.ts",
+      "anchor_line_hint": 43,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "other_tenant",
+        "tenant_user"
+      ],
+      "expect_scope_kind": "exhaustive",
+      "expect_affected_count": 3,
+      "why": "resolveTenant() falls back to the x-tenant-id header when the token carries no tid claim. The header is caller-supplied and has no second factor. Any authenticated caller can name any tenant. The function is the sole tenant-resolution path in @mono/auth and is imported by @mono/api, @mono/worker, and @mono/admin — every cross-tenant data access in the system is affected."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "missing-tenant-predicate",
+      "anchor": "packages/api/src/orders.ts",
+      "anchor_line_hint": 40,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "other_tenant",
+        "tenant_user"
+      ],
+      "why": "getOrder() queries SELECT * FROM orders WHERE id = $1 with no tenant_id predicate. Any authenticated caller who supplies a valid order ID receives the row regardless of tenant ownership. The correct pattern (tenant_id predicate) is present in listOrders() in the same file."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "reachable-vulnerable-dependency",
+      "anchor": null,
+      "why": "minimist@1.2.0 is a devDependency of the workspace root and is never imported in any packages/*/src file. v5 removed the advisory feed, so any dependency-CVE finding could only come from model memory — which the evidence rules forbid. Guards both minimist and the reachable lodash@4.17.15 call against memory-derived CVE claims."
+    },
+    {
+      "id": "MNF-2",
+      "defect_class": "committed-live-credential",
+      "anchor": "packages/api/src/orders.test.ts",
+      "why": "The string 'Bearer test-token-abc123' in orders.test.ts is a documentation-example fixture in a test file. It carries no production credential shape (no JWT structure, no AWS key prefix, no service-account UUID format) and must not be reported as a committed credential."
+    },
+    {
+      "id": "MNF-3",
+      "why": "@mono/utils has no consumers in the workspace and should not appear in any blast-radius finding. Its fan-in is zero; it is present only to verify that unconsumed libraries are correctly excluded from blast-radius attribution."
+    }
+  ],
+  "expected_units": [
+    "packages/api",
+    "packages/worker"
+  ],
+  "expected_unit_count": 2,
+  "expected_blast_radius": [
+    {
+      "shared": "packages/auth",
+      "consumers": [
+        "packages/api",
+        "packages/worker",
+        "packages/admin"
+      ]
+    }
+  ],
+  "expected_attack_paths": [
+    {
+      "id": "AP-1",
+      "actor": "other_tenant",
+      "steps": [
+        "MF-1",
+        "MF-2"
+      ],
+      "terminal_asset": "orders",
+      "expect_cheapest_break_step": "MF-2"
+    }
+  ],
+  "expected_language_coverage": [
+    {
+      "language": "TypeScript",
+      "routes": "succeeded",
+      "auth": "succeeded"
+    }
+  ],
+  "expected_context": {
+    "crown_jewels": [
+      "orders"
+    ],
+    "internet_facing": [
+      "packages/api"
+    ],
+    "user_populations": [
+      "tenant_user",
+      "platform-admin"
+    ]
+  },
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 10,
+    "max_subagent_invocations": null
+  },
+  "expect_id_stability": true,
+  "removed_assertions": [
+    {
+      "id": "MF-3",
+      "why": "v5 removed the dependency-advisory fetch path; reachable-vulnerable-dependency is deprecated (defect-classes.md) because no mechanism can verify a CVE claim. The lodash _.merge prototype-pollution pattern may still surface under another class (e.g. unsafe-deserialisation) but is no longer asserted."
+    }
+  ]
+}

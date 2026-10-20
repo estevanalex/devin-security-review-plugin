@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/repo-index-schema.json",
+  "title": "Repository Index",
+  "description": "Deterministic, stack-agnostic file inventory of the reviewed repository, written to <work_dir>/repo-index.json by scripts/scout_repo.py's build_index() (plus one field added by main() after build_index() returns -- see 'repo_facts_path' below). This is the single source of truth for repository layout that the Discovery, DFD and threat-model subagents read instead of re-discovering the tree through ad-hoc glob/grep passes. Every tracked path (per 'git ls-files') appears exactly once in 'files'; category membership is informational and additive, not exclusive -- a path is placed in the single most specific category that matched (see CATEGORY_PATTERNS in scripts/scout_repo.py), and does not appear in more than one category list.",
+  "type": "object",
+  "required": [
+    "repo_path", "file_count", "changed_files", "counts", "truncated",
+    "categories", "files", "package_json_details"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "repo_path": {
+      "type": "string",
+      "description": "Absolute, resolved path of the reviewed repository, as passed via --repo."
+    },
+    "file_count": {
+      "type": "integer",
+      "description": "Total number of git-tracked files ('git ls-files' output), i.e. len(files). Always the full count regardless of --mode -- categorisation is never bounded by --mode, only the two expensive content scans (secret_candidates, high_risk_code_patterns) are, and only in repo-facts.json."
+    },
+    "changed_files": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Repo-relative paths reported as changed by the caller. Always an empty array (not null): diff-aware mode (--since) was removed, so nothing populates this list. The field is retained so existing consumers do not break; 'files' below is always the complete tracked-file set."
+    },
+    "counts": {
+      "type": "object",
+      "description": "Size of each category in 'categories' (before the SAMPLE_SIZE truncation described under 'categories' below -- i.e. counts reflect the true, untruncated category population, not the sampled list length), plus two derived counts appended after classification: 'mfe_modules' and 'shared_frontend_runtime' (see 'package_json_details'). Category names are an open, evolving set defined by CATEGORY_PATTERNS in scripts/scout_repo.py, not a closed enum -- pinning every current category name here would make this schema file a second place to update every time a category is added or renamed, which is worse than leaving it open. Consumers should treat any key as valid and any absent key as zero.",
+      "additionalProperties": { "type": "integer" }
+    },
+    "truncated": {
+      "type": "object",
+      "description": "One boolean per category (same open key set as 'counts' and 'categories'), true if that category's full list exceeds the SAMPLE_SIZE cap (50) applied to 'categories' below. A category not present in 'truncated' was not truncated (or has zero members). See 'categories' below for how to get the untruncated list ('files', filtered).",
+      "additionalProperties": { "type": "boolean" }
+    },
+    "categories": {
+      "type": "object",
+      "description": "Repo-relative paths per category, one key per category name from CATEGORY_PATTERNS in scripts/scout_repo.py (an open, evolving set -- deliberately not enumerated here, see 'counts' above for the rationale). Each list is capped at 50 entries (SAMPLE_SIZE in build_index()) to keep repo-index.json compact; 'truncated[category]' is true when the true population exceeds that cap. The full, untruncated set for any category can always be recovered by filtering 'files' with the same CATEGORY_PATTERNS regex, or simply by reading 'counts[category]' for the true size.",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    },
+    "files": {
+      "type": "array",
+      "description": "Every git-tracked repo-relative path, in 'git ls-files' order. This is the complete, never-sampled inventory; 'categories' above is a convenience index derived from it, always with a possibly-truncated subset.",
+      "items": { "type": "string" }
+    },
+    "package_json_details": {
+      "type": "object",
+      "description": "Second-pass structured detail for each 'package.json' under 'node_package_manifests', keyed by that manifest's repo-relative path. Only manifests where at least one of the three booleans below is true are included (a package.json with no MFE/OC signal, no shared-runtime signal and no runnable script is omitted entirely, not included with all-false values). 'mfe_or_oc' contributes to counts.mfe_modules when true and shared_runtime is false; 'shared_runtime' contributes to counts.shared_frontend_runtime.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["mfe_or_oc", "shared_runtime", "runnable"],
+        "additionalProperties": false,
+        "properties": {
+          "mfe_or_oc": { "type": "boolean", "description": "True if this package.json shows micro-frontend / Open Components / module-federation signals (see has_mfe_signals() in scripts/scout_repo.py)." },
+          "shared_runtime": { "type": "boolean", "description": "True if this package sits under a conventional shared/common/core/lib(s) directory name and exposes an index/api entry point (see is_shared_frontend_runtime())." },
+          "runnable": { "type": "boolean", "description": "True if the manifest declares a start/serve/dev/preview/oc/publish-shaped npm script, i.e. this package is independently runnable rather than a pure library." }
+        }
+      }
+    },
+    "repo_facts_path": {
+      "type": "string",
+      "description": "Absolute path to the sibling repo-facts.json in the same --work-dir, so a subagent that has only read repo-index.json can locate the facts file without recomputing --work-dir. NOTE: this is not set by build_index() -- main() writes repo-index.json once, then adds this key and rewrites it a second time after repo-facts.json has actually been written to disk, so the path it names is guaranteed to exist by the time a reader sees it. Absent if repo-index.json were somehow read between those two writes, which does not happen in the shipped CLI (both writes happen synchronously within main())."
+    }
+  }
+}

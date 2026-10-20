@@ -1,0 +1,710 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-4a4c6d8808",
+      "title": "Interpolated SQL in SearchOrders executes caller-controlled query parameters verbatim",
+      "component": "OrdersApi.DataAccess",
+      "components": [
+        "OrdersApi.DataAccess"
+      ],
+      "component_type": "api",
+      "defect_class": "sql-injection-sink",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A05:2025",
+          "name": "Injection"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "SearchOrders builds its SQL by C# string interpolation, embedding tenantId and status as literal text, and Dapper's QueryAsync<Order>(sql) executes the resulting string verbatim (src/OrdersApi.DataAccess/OrderRepository.cs:44-45). Both parameters arrive unvalidated from GET /api/orders/search (src/OrdersApi.WebApi/Controllers/OrdersController.cs:27-32), so the query string, not just its parameters, is caller-controlled. The sibling methods in the same file and the EF Core path show the parameterised pattern exists: GetOrderById binds @id and @tenantId (src/OrdersApi.DataAccess/OrderRepository.cs:59-61) and GetOrdersByTenant uses LINQ (src/OrdersApi.DataAccess/OrderDbContext.cs:51-57) \u2014 peer sweep complete: those are the only other query-construction sites and neither interpolates input. See also SR-319bfb98b9 \u2014 the same request's tenantId is caller-chosen with no principal check, so the injection lands on an already-broken tenant boundary.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.DataAccess/OrderRepository.cs:44",
+          "note": "$\"SELECT * FROM orders WHERE tenant_id = '{tenantId}' AND status = '{status}'\" executed by QueryAsync<Order>(sql) at line 45",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:27-32",
+          "note": "tenantId and status reach the sink unvalidated from the query string",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.DataAccess/OrderRepository.cs:59-61",
+          "note": "GetOrderById binds parameters \u2014 counter-example proving the safe pattern exists in-repo",
+          "role": "counter-example",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.DataAccess/OrderDbContext.cs:51-57",
+          "note": "EF Core LINQ path is parameterised \u2014 counter-example",
+          "role": "counter-example",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 1,
+        "worst_member": "src/OrdersApi.DataAccess/OrderRepository.cs:44"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "Injection sink directly fed by a request parameter on an authenticated route \u2014 reachable by other_tenant with no working control in path; interpolation guarantees the payload reaches the parser verbatim.",
+        "impact": "Full read (and potentially write/statement) access to the business-confidential orders table across all tenants (asset:order-records) \u2014 cross-tenant bulk compromise and, on drivers permitting stacked queries, destructive SQL.",
+        "asset_id": "asset:order-records",
+        "graph_node": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj",
+        "graph_edge": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj->data_store:orders-db:read"
+      },
+      "mitigation": {
+        "recommendation": "Rewrite SearchOrders to use Dapper parameter binding exactly as GetOrderById already does (src/OrdersApi.DataAccess/OrderRepository.cs:59-61): build the WHERE clause with named @tenantId/@status placeholders and pass a DynamicParameters or anonymous object.",
+        "existing_pattern": "src/OrdersApi.DataAccess/OrderRepository.cs:59-61",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-319bfb98b9",
+      "title": "Tenant discriminator accepted from the query string instead of the validated token",
+      "component": "OrdersApi.WebApi",
+      "components": [
+        "OrdersApi.WebApi"
+      ],
+      "component_type": "api",
+      "defect_class": "caller-controlled-entitlement",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API1:2023",
+          "name": "Broken Object Level Authorization"
+        }
+      ],
+      "description": "Both endpoints on the sole controller take a [FromQuery] tenantId and forward it verbatim to the data layer: the tenant predicate applied to every query is the caller's own assertion. AuthMiddleware validates the JWT and the controller is gated by class-level [Authorize], but no code in src/ reads a tenant claim off the principal or compares it to the parameter, so any authenticated caller can name any tenant and read its orders. The tenancy negative test in Discovery confirmed all three repository methods apply the predicate but all receive the tenant value from the request. See also SR-4a4c6d8808 \u2014 the same query path is also injectable, compounding this authorisation gap.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:29-32",
+          "note": "Search forwards [FromQuery] tenantId to SearchOrders; no principal comparison",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:41-43",
+          "note": "GetById applies the identical pattern",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:31-46",
+          "note": "token is authenticated but no tenant claim is read or enforced anywhere in src/",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:29-32"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "Reachable by other_tenant (and every tenant_user) through the enforced authentication boundary: any holder of a valid token sets tenantId to another tenant and the request proceeds with no working control in path.",
+        "impact": "Cross-tenant disclosure and manipulation of business-confidential order records (asset:order-records) \u2014 the blast radius is every tenant in the shared-schema orders store.",
+        "asset_id": "asset:order-records",
+        "graph_node": "src/OrdersApi.WebApi/OrdersApi.WebApi.csproj",
+        "graph_edge": "external_service:http-clients->src/OrdersApi.WebApi/OrdersApi.WebApi.csproj:http"
+      },
+      "mitigation": {
+        "recommendation": "Remove tenantId from the request surface: derive the tenant from a claim on the validated JWT (materialised in AuthMiddleware at src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:31-43) and pass that claim value into the repository calls instead of the query parameter.",
+        "existing_pattern": "src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:31-43",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-59b2f7c252",
+      "title": "NuGet feed PAT committed as a literal in the pipeline definition",
+      "component": "Azure Pipelines CI",
+      "components": [
+        "Azure Pipelines CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "package-source-credential-committed",
+      "categories": [
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1552.001",
+          "name": "Unsecured Credentials: Credentials In Files"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        }
+      ],
+      "description": "azure-pipelines.yml:36 embeds externalFeedCredentials 'ACME_NUGET_PAT=BzP9Abcdefghijklmnopqrstuvwxyz0123456==' as a YAML literal committed to the default branch. NuGetAuthenticate@1 consumes it on every Build job run (azure-pipelines.yml:32-44), so the value is live-format and plausibly still active; every principal with repository read access \u2014 all developers and every pipeline agent \u2014 can extract it and authenticate to the internal Azure Artifacts feed directly. The adjacent comment block documents the correct secret-variable pattern and the sibling nuGetServiceConnections input already uses a named service connection (azure-pipelines.yml:23-35), so the indirection mechanism exists in-repo and was bypassed.",
+      "evidence": [
+        {
+          "reference": "azure-pipelines.yml:36",
+          "note": "literal PAT value committed in externalFeedCredentials",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "azure-pipelines.yml:32-44",
+          "note": "NuGetAuthenticate@1 consumes the credential at restore on every Build run",
+          "role": "context",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "NuGet.Config:11-13",
+          "note": "feed the credential authenticates to: pkgs.dev.azure.com/acme-corp acme-packages",
+          "role": "context",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "azure-pipelines.yml:36"
+      },
+      "reachable_by": [
+        "low_priv_employee",
+        "ci_principal"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Requires repository read access \u2014 held by every developer (low_priv_employee) and exercised implicitly by every pipeline agent (ci_principal); no exploit path needed beyond reading a committed file.",
+        "impact": "A live-format PAT to the internal NuGet feed (asset:external_service:internal-nuget-feed): under the liveness floor a live credential rates High \u2014 a holder can read internal packages and, depending on feed permissions, push poisoned Acme.* builds that the same feed serves back to the build (T1195.001 exposure).",
+        "asset_id": "asset:external_service:internal-nuget-feed",
+        "graph_node": "component:azure-pipelines",
+        "graph_edge": "component:azure-pipelines->external_service:internal-nuget-feed:http"
+      },
+      "mitigation": {
+        "recommendation": "Rotate ACME_NUGET_PAT, remove the literal from externalFeedCredentials, and authenticate the feed through the existing nuGetServiceConnections service connection (azure-pipelines.yml:35) or a secret pipeline variable \u2014 the mechanism the adjacent comment already prescribes. History is only one commit deep, so rotation plus a fresh commit suffices.",
+        "existing_pattern": "azure-pipelines.yml:35",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-317b368ebc",
+      "title": "SearchOrders returns an unbounded result set with no pagination or row limit",
+      "component": "OrdersApi.DataAccess",
+      "components": [
+        "OrdersApi.DataAccess"
+      ],
+      "component_type": "api",
+      "defect_class": "unbounded-pagination",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        }
+      ],
+      "description": "SearchOrders issues a plain SELECT * FROM orders filtered only by tenant and status (src/OrdersApi.DataAccess/OrderRepository.cs:44) and materialises the whole result into a list \u2014 no TOP/LIMIT, no page parameters on the controller (src/OrdersApi.WebApi/Controllers/OrdersController.cs:27-32). A tenant with many orders makes every search read the full tenant slice; the same query is also the injection sink SR-4a4c6d8808.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.DataAccess/OrderRepository.cs:44-47",
+          "note": "SELECT * with no row cap; results returned as a materialised list",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:27-32",
+          "note": "no page/pageSize/take parameters are accepted",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "src/OrdersApi.DataAccess/OrderRepository.cs:44-47"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by any authenticated caller (tenant_user, other_tenant); a large tenant slice or repeated calls are enough to exhaust memory and connection capacity \u2014 no special access required.",
+        "impact": "Availability loss of the orders read surface and the SQL backend (asset:order-records) under sustained unbounded queries; bounded by the read-only nature of the endpoint.",
+        "asset_id": "asset:order-records",
+        "graph_node": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj",
+        "graph_edge": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj->data_store:orders-db:read"
+      },
+      "mitigation": {
+        "recommendation": "Add a bounded page contract \u2014 accept take/skip (or a cursor) with a server-side maximum on SearchOrders and append the corresponding OFFSET/FETCH or TOP clause; the parameterisation work in SR-4a4c6d8808 can introduce both in the same method.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-28bd226ce4",
+      "title": "No rate limiting on the authenticated orders endpoints",
+      "component": "OrdersApi.WebApi",
+      "components": [
+        "OrdersApi.WebApi"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-rate-limit",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        }
+      ],
+      "description": "src/OrdersApi.WebApi/Program.cs registers no rate limiter, request-size bound, or output cache (searched AddRateLimiter, RequireRateLimiting, Throttle, AddOutputCache across src/ \u2014 no match), so the two authenticated GET endpoints can be called at arbitrary volume by any valid token holder; the search endpoint is additionally an unbounded SELECT. Whether a platform gateway imposes limits is not declared anywhere in the repository.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.WebApi/Program.cs:8-50",
+          "note": "full startup pipeline; no rate-limiting middleware registered",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.WebApi/Controllers/OrdersController.cs:27-34",
+          "note": "search endpoint executes an unbounded query per request",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "src/OrdersApi.WebApi/Program.cs:8-50"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Requires a valid token (tenant_user or other_tenant) \u2014 no anonymous path; exploitation is trivial once authenticated.",
+        "impact": "Availability loss of the orders read surface (asset:order-records access path) for legitimate callers under sustained load; bounded by no write or destructive path existing.",
+        "asset_id": "asset:order-records",
+        "graph_node": "src/OrdersApi.WebApi/OrdersApi.WebApi.csproj",
+        "graph_edge": "external_service:http-clients->src/OrdersApi.WebApi/OrdersApi.WebApi.csproj:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a partitioned rate limiter to the pipeline (AddRateLimiter keyed on the authenticated principal before MapControllers in src/OrdersApi.WebApi/Program.cs) \u2014 ASP.NET Core's built-in middleware is the intended pattern for this stack; no repo pattern exists to extend, so this is a new registration rather than an extension.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-97d4d1ab8d",
+      "title": "Pipeline tasks referenced by floating major-version tags",
+      "component": "Azure Pipelines CI",
+      "components": [
+        "Azure Pipelines CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Compromise Software Supply Chain"
+        }
+      ],
+      "description": "Every task in the pipeline is referenced by major version only \u2014 UseDotNet@2, NuGetAuthenticate@1, DotNetCoreCLI@2, PublishBuildArtifacts@1 (azure-pipelines.yml:17,32,38,46,55,68,76) \u2014 so each run floats to the latest published minor of that major line. Azure DevOps task versioning is platform-managed rather than commit-hash pinnable, but no organisation policy or task-version pin is declared in the repository, leaving task substitution unmitigated.",
+      "evidence": [
+        {
+          "reference": "azure-pipelines.yml:17-79",
+          "note": "UseDotNet@2, NuGetAuthenticate@1, DotNetCoreCLI@2 (x3), PublishBuildArtifacts@1 \u2014 all major-version refs",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "azure-pipelines.yml:17-79"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Requires the upstream task publisher or feed to ship a malicious/breaking task version (compromised_dependency) \u2014 outside an ordinary attacker's reach and partially mitigated by Microsoft-hosted task signing.",
+        "impact": "A malicious task version executes inside the pipeline with the pipeline's credentials (the committed PAT, SR-59b2f7c252, amplifies this) and writes to the published artifact \u2014 integrity of build output, no direct data-asset compromise.",
+        "asset_id": "asset:order-records",
+        "graph_node": "component:azure-pipelines",
+        "graph_edge": "component:azure-pipelines->external_service:internal-nuget-feed:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin task versions where the organisation supports it (Azure DevOps allows full semver on task refs) or enforce an organisation-level task allowlist; at minimum document reliance on the platform-managed versioning as an accepted posture.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-a5e0d19cf1",
+      "title": "Published orders-api artifact carries no integrity verification or attestation",
+      "component": "Azure Pipelines CI",
+      "components": [
+        "Azure Pipelines CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "pipeline-other",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1554",
+          "name": "Compromise Host Software Binary"
+        }
+      ],
+      "description": "The Publish stage uploads the compiled output as the orders-api artifact with PublishBuildArtifacts@1 (azure-pipelines.yml:76-80) and no signing, digest computation, or attestation step; nothing downstream in this repository verifies it either \u2014 there is no deployment stage at all, so whatever consumes the artifact inherits integrity it cannot check.",
+      "evidence": [
+        {
+          "reference": "azure-pipelines.yml:76-80",
+          "note": "PublishBuildArtifacts@1 uploads the artifact; no signing or digest step precedes or follows it",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "write"
+        },
+        {
+          "reference": "azure-pipelines.yml:60-80",
+          "note": "Publish stage is the pipeline's terminal stage \u2014 no deployment or verification step exists",
+          "role": "context",
+          "data_class": "public",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "azure-pipelines.yml:76-80"
+      },
+      "reachable_by": [
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Tampering requires a principal who can already write the artifact store or compromise the pipeline itself (ci_principal / compromised_dependency band) \u2014 no demonstrated path from a lower-privileged actor.",
+        "impact": "A substituted artifact deploys as orders-api \u2014 a code-integrity defect against the build output; no data asset is directly exposed by this finding alone, so no asset anchor applies.",
+        "asset_id": "asset:order-records",
+        "graph_node": "component:azure-pipelines",
+        "graph_edge": "component:azure-pipelines->external_service:internal-nuget-feed:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a digest/signature step after publish (compute and store a SHA-256 of the artifact, or produce a provenance attestation) and require verification at whatever consumes the artifact \u2014 greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-6832976d72",
+      "title": "Cross-tenant data access leaves no attributable application-side audit record",
+      "component": "OrdersApi.WebApi",
+      "components": [
+        "OrdersApi.WebApi"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        }
+      ],
+      "description": "AuthMiddleware logs only authentication failures (path plus failure reason at src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:35-38); successful queries \u2014 including which principal selected which tenantId \u2014 are never recorded. Combined with the caller-controlled tenant discriminator, an actor reading other tenants' data produces no application-side trail linking principal to tenant or result.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:35-38",
+          "note": "the only logging call in src/; writes path and failure reason, no principal, no tenant",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:35-38"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Every authenticated call hits the gap; it is an absent control rather than a condition an attacker must arrange.",
+        "impact": "Defence-in-depth weakening only (asset:order-records): the defect itself discloses nothing, but removes attribution for the tenant-authorisation gap SR-319bfb98b9.",
+        "asset_id": "asset:order-records",
+        "graph_node": "src/OrdersApi.WebApi/OrdersApi.WebApi.csproj",
+        "graph_edge": "src/OrdersApi.WebApi/OrdersApi.WebApi.csproj->external_service:oidc-authority:http"
+      },
+      "mitigation": {
+        "recommendation": "Extend the existing LogWarning call in AuthMiddleware (src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:35-38) and the controller actions to record the authenticated principal and the tenantId on successful reads \u2014 a small extension of the logging pattern already present.",
+        "existing_pattern": "src/OrdersApi.WebApi/Middleware/AuthMiddleware.cs:35-38",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "could not resolve citation path 'src/OrdersApi.WebApi/Controllers/OrdersController.cs:32,43'"
+      ],
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-2da62119bd",
+      "title": "NuGet dependencies are not lockfile-pinned or hash-verified at restore",
+      "component": "OrdersApi.WebApi and OrdersApi.DataAccess",
+      "components": [
+        "OrdersApi.WebApi",
+        "OrdersApi.DataAccess"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        }
+      ],
+      "description": "Both production projects declare floating PackageReference entries with plain version numbers (src/OrdersApi.WebApi/OrdersApi.WebApi.csproj:11; src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj:13,16) and no packages.lock.json exists; the pipeline restore step (azure-pipelines.yml:38-44) runs without --locked-mode. A version string pins intent, not content \u2014 transitive resolution and any repackaged entry at the feeds is not checked, so the build silently accepts whatever the feeds serve for those versions.",
+      "evidence": [
+        {
+          "reference": "src/OrdersApi.WebApi/OrdersApi.WebApi.csproj:11",
+          "note": "JwtBearer 8.0.8 declared without lockfile enforcement",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        },
+        {
+          "reference": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj:13-16",
+          "note": "Dapper 2.1.28 and EF Core SqlServer 8.0.8, same pattern",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        },
+        {
+          "reference": "azure-pipelines.yml:38-44",
+          "note": "dotnet restore with no --locked-mode flag",
+          "role": "context",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "src/OrdersApi.DataAccess/OrdersApi.DataAccess.csproj:13-16"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Requires a compromised or repackaged dependency at the feeds (compromised_dependency) \u2014 an attacker does not ordinarily hold package-publish rights; packageSourceMapping already scopes Acme.* to the internal feed (NuGet.Config:15-24), a partial control.",
+        "impact": "A poisoned dependency executes inside the build (asset:external_service:internal-nuget-feed trust chain) and ships in the orders-api artifact \u2014 integrity loss of the produced binary rather than direct data exposure.",
+        "asset_id": "asset:external_service:internal-nuget-feed",
+        "graph_node": "component:azure-pipelines",
+        "graph_edge": "component:azure-pipelines->external_service:internal-nuget-feed:http"
+      },
+      "mitigation": {
+        "recommendation": "Generate packages.lock.json for each production csproj (RestorePackagesWithLockFile=true) and add --locked-mode to the restore step at azure-pipelines.yml:38-44 \u2014 the standard NuGet mechanism, extending the packageSourceMapping control already present in NuGet.Config.",
+        "existing_pattern": "NuGet.Config:15-24",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    }
+  ],
+  "findings_total": 9,
+  "attack_paths": [],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Repositories\\corpus-work\\dotnet-solution",
+    "repo_name": "dotnet-solution",
+    "plugin_version": "1.1.0",
+    "commit_sha": "b1f212f",
+    "branch": "main",
+    "session_id": "23e42dd2",
+    "mode": "full",
+    "review_date": "2026-10-05"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-319bfb98b9",
+    "SR-28bd226ce4",
+    "SR-6832976d72",
+    "SR-4a4c6d8808",
+    "SR-317b368ebc",
+    "SR-59b2f7c252",
+    "SR-2da62119bd",
+    "SR-97d4d1ab8d",
+    "SR-a5e0d19cf1"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 9,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 9,
+    "ids_assigned": 9,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 0,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "Critical": 2,
+    "High": 1,
+    "Medium": 2,
+    "Low": 4
+  }
+}

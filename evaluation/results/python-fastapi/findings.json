@@ -1,0 +1,627 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-5560eadd51",
+      "title": "Derive tenant entitlement from the verified token, not the caller-supplied X-Tenant-ID header",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "caller-controlled-entitlement",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API5:2023",
+          "name": "Broken Function Level Authorization"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        }
+      ],
+      "description": "get_current_tenant verifies the bearer JWT correctly (RS256, issuer, audience, expiry) but then assigns AuthContext.tenant_id verbatim from the X-Tenant-ID request header \u2014 the token carries no tid claim, and the docstring records the header as a migration workaround. Every orders handler trusts that context, so any authenticated caller names an arbitrary tenant and operates inside it. This is the authorisation decision itself being caller-controlled: it subverts the tenant predicate that list_orders and create_order apply, and it arms the unscoped get_order path reported as SR-b2c2c3b920.",
+      "evidence": [
+        {
+          "reference": "app/auth.py:61",
+          "note": "tenant_id=x_tenant_id assigned verbatim from the request header",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/auth.py:52-54",
+          "note": "docstring confirms the token carries no tid claim; header was a migration workaround",
+          "role": "context"
+        },
+        {
+          "reference": "app/orders.py:48",
+          "note": "auth.tenant_id used as the row predicate in list_orders",
+          "role": "context"
+        },
+        {
+          "reference": "app/orders.py:62",
+          "note": "tenant_id written from the same caller-controlled context",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/auth.py:61"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "Reachable by any holder of a valid token (tenant_user) by setting one header; it places the caller inside another tenant (other_tenant position) with no working control in path \u2014 the header is never reconciled with the verified claims.",
+        "impact": "Full cross-tenant authorisation bypass over the orders store: read another tenant's orders and create records attributed to another tenant, exposing business-confidential order data and PII customer references at scale.",
+        "asset_id": "asset:orders",
+        "graph_node": "component:orders-api",
+        "graph_edge": "external_service:api-callers->component:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Carry tenant membership as a verified JWT claim (e.g. tid) issued by the IdP, and populate AuthContext.tenant_id from the token in get_current_tenant, rejecting requests where a supplied header disagrees; remove the header as an entitlement source.",
+        "existing_pattern": "app/auth.py:31-39",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-a1ad97bcc4",
+      "title": "Invoke the webhook signature verifier before processing the payload",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "unverified-webhook",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "POST /webhooks/payment reads the body, logs the X-Webhook-Signature header, parses the JSON and processes event_type \u2014 all before any verification. The intended control exists as _verify_signature but is never invoked; the TODO at line 36 marks the missing call, so the handler is unauthenticated for every internet caller. The verification helper itself would additionally accept an attacker-computable HMAC whenever WEBHOOK_SECRET is unset, tracked as SR-26d627d076.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:33-38",
+          "note": "body parsed and processed before any signature check; TODO at line 36 marks the missing call",
+          "role": "affected",
+          "data_class": "financial",
+          "operation": "write"
+        },
+        {
+          "reference": "app/webhooks.py:43-59",
+          "note": "_verify_signature defined but has no call site",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/webhooks.py:33-38"
+      },
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "The endpoint is internet-facing and unauthenticated \u2014 no working control stands in the path, so any anonymous caller reaches the handler logic directly.",
+        "impact": "Forged payment-event data reaches handler logic and logs; downstream state changes are absent in this revision (a coverage caveat, not a mitigation), so integrity loss is bounded but real \u2014 forged event_type values are accepted and acted on.",
+        "asset_id": "asset:external_service:payment-gateway:financial",
+        "graph_node": "component:orders-api",
+        "graph_edge": "external_service:payment-gateway->component:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Call _verify_signature(body, signature) at the marked TODO before parsing or processing the payload, and reject requests whose signature fails or is missing.",
+        "existing_pattern": "app/webhooks.py:43-59",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-b2c2c3b920",
+      "title": "Scope get_order by tenant_id so reads cannot cross tenants",
+      "component": "Orders API",
+      "components": [
+        "Orders API",
+        "PostgreSQL orders store"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-tenant-predicate",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API1:2023",
+          "name": "Broken Object Level Authorization"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        }
+      ],
+      "description": "get_order queries orders by primary key alone \u2014 .filter(Order.id == order_id) with no tenant predicate \u2014 while its siblings list_orders and create_order apply auth.tenant_id correctly. Any authenticated caller who learns or obtains a valid order ID reads that order regardless of the tenant it belongs to. Combined with SR-5560eadd51, a caller can first enumerate another tenant's order IDs by spoofing X-Tenant-ID on list_orders, making the ID-guess precondition trivially satisfiable.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:33",
+          "note": "filter(Order.id == order_id) only; no tenant_id predicate",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/orders.py:48",
+          "note": "list_orders applies the correct tenant predicate \u2014 the reference pattern",
+          "role": "counter-example"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/orders.py:33"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Requires an authenticated caller plus a valid order ID; UUIDs are not enumerable through this endpoint alone, but the DC-1/tenant-header defect lets a caller list another tenant's IDs first \u2014 the precondition is cheap in practice.",
+        "impact": "Cross-tenant read of individual order records \u2014 business-confidential data and PII customer references from the orders asset, one record at a time.",
+        "asset_id": "asset:orders",
+        "graph_node": "component:orders-api",
+        "graph_edge": "component:orders-api->data_store:orders-postgres:read"
+      },
+      "mitigation": {
+        "recommendation": "Add .filter(Order.tenant_id == auth.tenant_id) to the get_order query, following the list_orders pattern at app/orders.py:48.",
+        "existing_pattern": "app/orders.py:48",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-056ff04c44",
+      "title": "Pin acme-notifications resolution to the intended internal index",
+      "component": "PyPI package index",
+      "components": [
+        "PyPI package index"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "dependency-confusion-exposure",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        }
+      ],
+      "description": "requirements.txt:6 declares acme-notifications==1.0.0 \u2014 an internal-looking, hyphenated package name \u2014 but nothing pins the resolver to a private index: no --index-url or --extra-index-url in the manifest, no pip.conf, no .pypirc, and no lockfile or hashes. If the name is unregistered on the public index (unverifiable offline), a squatter who publishes it has their package installed at build time whenever the resolver consults PyPI \u2014 classic dependency confusion. The package is declared but never imported in code, which raises the question of why it is required at all.",
+      "evidence": [
+        {
+          "reference": "requirements.txt:6",
+          "note": "acme-notifications==1.0.0 declared with no index pinning; no pip.conf or .pypirc exists in the repository",
+          "role": "affected",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "requirements.txt:6"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Requires an attacker to claim the name on a public index and the build to resolve from it \u2014 an unclaimed internal name is cheap to squat, but whether it is actually unclaimed cannot be verified offline; scored as a compromised_dependency precondition with no resolution-scope control in path.",
+        "impact": "Attacker-controlled package installed during dependency resolution \u2014 code execution at build/install time, and potentially at runtime if imported; reaches the service artefact itself.",
+        "asset_id": "asset:orders",
+        "graph_node": "package:acme-notifications",
+        "graph_edge": "component:orders-api->package:acme-notifications:depends_on"
+      },
+      "mitigation": {
+        "recommendation": "Pin resolution to the internal registry that hosts acme-notifications (--index-url in requirements.txt or a committed pip.conf), and remove the dependency if it is genuinely unused \u2014 it is declared but never imported.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-e8d8ed9892",
+      "title": "Apply rate limiting to the unauthenticated webhook and authenticated routes",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-rate-limit",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "No rate limiting, request-size cap or concurrency limit exists anywhere in the application \u2014 no middleware or limiter is wired in app/main.py and none is applied per-route. The unauthenticated webhook is the exposed case: anonymous callers can POST unbounded payloads as fast as the process accepts them. Whether an edge component throttles traffic is a platform question the repository cannot answer.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:21-40",
+          "note": "unauthenticated handler with no limiter in path",
+          "role": "affected",
+          "operation": "write"
+        },
+        {
+          "reference": "app/main.py:5-11",
+          "note": "no middleware or rate-limit component is wired at application level",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 2,
+        "worst_member": "app/webhooks.py:21"
+      },
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The webhook is anonymous and internet-facing with no working limiter in path \u2014 request floods are trivially generated.",
+        "impact": "Resource exhaustion degrades availability of a single small service; no evidence of a costly downstream operation, so consequence is service degradation rather than data loss.",
+        "asset_id": "asset:orders",
+        "graph_node": "component:orders-api",
+        "graph_edge": "external_service:payment-gateway->component:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a per-route or middleware rate limit (e.g. slowapi) on /webhooks/payment and the orders routes, or document the edge component responsible and verify it exists \u2014 greenfield control if no edge throttle is confirmed.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-2c94c1f525",
+      "title": "Enforce a lockfile or hash pinning for dependency installs",
+      "component": "PyPI package index",
+      "components": [
+        "PyPI package index"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Compromise Software Supply Chain"
+        }
+      ],
+      "description": "The Python dependency manifest pins versions but carries no lockfile and no hash enforcement: there is no requirements.lock, constraints file, or --require-hashes configuration anywhere in the repository. Any substitution at resolution time \u2014 a compromised package, a poisoned index entry, or the dependency-confusion path reported as SR-056ff04c44 \u2014 installs silently because nothing verifies the artefact's integrity.",
+      "evidence": [
+        {
+          "reference": "requirements.txt",
+          "note": "version pins only; no lockfile, no hashes, no --require-hashes",
+          "role": "affected",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "requirements.txt"
+      },
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Exploitation rides on an upstream substitution event \u2014 the defect is the absence of integrity verification at install, reachable whenever a dependency is compromised or misresolved; a partial control exists (exact version pins) but does not verify artefact content.",
+        "impact": "Tampered dependencies install undetected into the service artefact; bounded by the same supply-chain precondition as the dependency-confusion finding rather than an independent reach.",
+        "asset_id": "asset:orders",
+        "graph_node": "package:acme-notifications",
+        "graph_edge": "component:orders-api->package:acme-notifications:depends_on"
+      },
+      "mitigation": {
+        "recommendation": "Generate a hashed lockfile (pip-tools/uv) and install with --require-hashes, or commit a pip.conf enforcing hash checking \u2014 greenfield control, no existing pinning artefact to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-137f553ad9",
+      "title": "Validate request bodies with a schema before acting on them",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "input-validation-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "create_order consumes an unvalidated dict via .get() with no Pydantic model or schema, and the webhook handler does the same with await request.json(). Malformed or hostile payloads reach persistence and log paths unchecked; there is no injection sink beneath them (ORM parameterisation is in use), so the exposure is integrity and robustness rather than injection. Both locations each need their own schema or validation step.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:57-64",
+          "note": "body: dict consumed via .get() with no schema validation",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "app/webhooks.py:37",
+          "note": "await request.json() \u2014 unvalidated payload reaches processing",
+          "role": "affected",
+          "data_class": "financial",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "app/webhooks.py:37"
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant",
+        "anon_internet"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "create_order requires a valid token (tenant_user); the webhook variant is anonymous but gated behind the same missing-authentication defect already reported \u2014 as an input-validation defect alone, malformed payloads are trivially sent.",
+        "impact": "Malformed records written or processed with no schema guarantees; no injection sink was found beneath the unvalidated fields, so consequence is integrity noise rather than code execution \u2014 defence-in-depth weakening.",
+        "asset_id": "asset:orders",
+        "graph_node": "component:orders-api",
+        "graph_edge": "external_service:api-callers->component:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Introduce Pydantic request models for the order-creation and webhook payloads \u2014 FastAPI already validates annotated models, so this follows the framework's existing pattern.",
+        "existing_pattern": "app/models.py:10-22",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-26d627d076",
+      "title": "Remove the empty-string default on WEBHOOK_SECRET",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "disabled-by-config-control",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "Inferred, not confirmed: _verify_signature resolves the HMAC key with os.environ.get(\"WEBHOOK_SECRET\", \"\") \u2014 when the variable is unset the key is the empty string, a value any caller can reproduce, so the verification would pass attacker-forged signatures. The defect is currently latent because _verify_signature is never invoked (SR-a1ad97bcc4); it becomes live the moment the missing call is added without also provisioning the secret. Whether deployed environments always set WEBHOOK_SECRET cannot be evidenced from this repository.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:53",
+          "note": "empty-string code default makes the HMAC key attacker-computable when the env var is unset",
+          "role": "affected",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/webhooks.py:53"
+      },
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Latent today \u2014 the verifier is dead code; exploitation additionally requires the secret to be unset in the deployment, a precondition the repository does not evidence either way.",
+        "impact": "If live, signature verification would accept a computable key, collapsing the webhook authentication boundary the missing-call fix is meant to restore.",
+        "asset_id": "asset:orders",
+        "graph_node": "component:orders-api",
+        "graph_edge": "external_service:payment-gateway->component:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Read WEBHOOK_SECRET with os.environ[...] (no default) or fail closed when it is empty, matching the required-key pattern already used for JWT_PUBLIC_KEY.",
+        "existing_pattern": "app/auth.py:33",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": true,
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    }
+  ],
+  "findings_total": 8,
+  "attack_paths": [
+    {
+      "id": "AP-5f9403f3fe",
+      "actor": "other_tenant",
+      "steps": [
+        {
+          "finding_id": "SR-5560eadd51",
+          "description": "Caller presents a valid own-tenant JWT and names the victim tenant via X-Tenant-ID; the entitlement is accepted without reconciliation.",
+          "evidence": [
+            "app/auth.py:61"
+          ]
+        },
+        {
+          "finding_id": "SR-b2c2c3b920",
+          "description": "With victim order IDs enumerated via the spoofed-tenant list path, get_order returns individual victim order records \u2014 the query carries no tenant predicate.",
+          "evidence": [
+            "app/orders.py:33"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:orders",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every tenant shares the orders table; the chain reaches any tenant's order records (business-confidential plus PII customer references), not just one victim tenant.",
+        "affected_deployable_units": []
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-b2c2c3b920",
+        "recommendation": "Adding the tenant predicate to get_order is a one-line change on the existing list_orders pattern and closes the object-read primitive regardless of how the caller arrived \u2014 even while the header defect remains open, reads stop crossing tenants."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Repositories\\corpus-work\\python-fastapi",
+    "repo_name": "python-fastapi",
+    "plugin_version": "1.1.0",
+    "commit_sha": "e55dd16",
+    "branch": "main",
+    "session_id": "a82de541",
+    "mode": "full",
+    "review_date": "2026-10-05"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-5560eadd51",
+    "SR-b2c2c3b920",
+    "SR-a1ad97bcc4",
+    "SR-26d627d076",
+    "SR-137f553ad9",
+    "SR-e8d8ed9892",
+    "SR-056ff04c44",
+    "SR-2c94c1f525"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 8,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 8,
+    "ids_assigned": 8,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 1,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "Critical": 1,
+    "High": 3,
+    "Medium": 2,
+    "Low": 2
+  }
+}

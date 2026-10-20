@@ -1,0 +1,1072 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-60d11d06ac",
+      "title": "Tenant identity is taken from the X-Tenant-ID header, not the validated token",
+      "component": "Auth dependency",
+      "components": [
+        "Auth dependency"
+      ],
+      "component_type": "api",
+      "defect_class": "caller-controlled-entitlement",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API5:2023",
+          "name": "Broken Function Level Authorization"
+        }
+      ],
+      "description": "get_current_tenant verifies the JWT correctly (app/auth.py:56) then copies x_tenant_id \u2014 a caller-supplied header \u2014 into AuthContext.tenant_id (app/auth.py:61) with no comparison against any claim; the docstring confirms the token carries no tid claim and the header was a migration workaround never replaced (app/auth.py:53-54). Every tenant-scoped query downstream (app/orders.py:48,62) therefore scopes by whatever the caller asserts. Systemic cause of the per-path defect in SR-94b4379cd6.",
+      "evidence": [
+        {
+          "reference": "app/auth.py:61",
+          "note": "tenant_id assigned verbatim from the caller header",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/auth.py:44-58",
+          "note": "header parameter declared; only presence is required, never a claim match",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "other_tenant holds a valid token for their own tenant and sets one header to reach any other tenant's context \u2014 the canonical High anchor: reachable by other_tenant with no working control in path.",
+        "impact": "Full cross-tenant authorisation bypass over asset asset:order-records (business-confidential order data, possible PII via customer_id) \u2014 every tenant-scoped read and write honours a value the caller chose.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Derive tenant from a validated token claim \u2014 add a tid/tenant claim at the IdP and read it inside verify_token, removing the header; builds on the existing validation block at app/auth.py:31-39",
+        "existing_pattern": "app/auth.py:31-39",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-94b4379cd6",
+      "title": "get_order filters by primary key with no tenant predicate",
+      "component": "Orders router",
+      "components": [
+        "Orders router"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-tenant-predicate",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API1:2023",
+          "name": "Broken Object Level Authorization"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        }
+      ],
+      "description": "GET /api/v1/orders/{order_id} runs filter(Order.id == order_id) only (app/orders.py:33) \u2014 its own docstring concedes the omission (app/orders.py:29-32). Because tenant identity is itself caller-chosen (sibling finding SR-60d11d06ac), even a correct predicate would only filter by whatever the caller asserted; this path removes the predicate entirely, so any authenticated caller who knows an order ID reads another tenant's record. The conforming peer is list_orders at app/orders.py:48.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:33",
+          "note": "query filters Order.id only \u2014 no tenant_id predicate",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/orders.py:48",
+          "note": "counter-example: list_orders applies the tenant predicate",
+          "role": "counter-example",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "other_tenant holds a valid token and calls the handler directly \u2014 a missing tenant filter on a handler other_tenant can call is the canonical High anchor; no working control sits in the path.",
+        "impact": "Cross-tenant read of order records (business-confidential, possible PII via customer_id) \u2014 the discovery-classified store is the orders table, asset asset:order-records.",
+        "asset_id": "asset:order-records",
+        "graph_node": "data_store:orders-db",
+        "graph_edge": "deployable:orders-api->data_store:orders-db:read"
+      },
+      "mitigation": {
+        "recommendation": "Add .filter(Order.tenant_id == auth.tenant_id) to the query, matching the existing pattern at app/orders.py:48",
+        "existing_pattern": "app/orders.py:48",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-9d583fca2f",
+      "title": "POST /webhooks/payment processes payloads with no signature verification",
+      "component": "Webhook receiver",
+      "components": [
+        "Webhook receiver"
+      ],
+      "component_type": "api",
+      "defect_class": "unverified-webhook",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "receive_payment_webhook reads the body, logs the signature header, and processes the payload (app/webhooks.py:33-40) \u2014 _verify_signature, a correct HMAC-SHA256 constant-time verifier, exists at app/webhooks.py:43-59 but is never called; a TODO marks the omission (app/webhooks.py:36). The route takes no Depends, so this is an unauthenticated write path into payment-status handling.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:33-40",
+          "note": "body read and processed; no verification call",
+          "role": "affected",
+          "data_class": "financial-adjacent",
+          "operation": "write"
+        },
+        {
+          "reference": "app/webhooks.py:43-59",
+          "note": "correct verifier exists but is dead code",
+          "role": "context",
+          "data_class": "financial-adjacent",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "anon_internet reaches the handler with no working control in path \u2014 the only signature control is never invoked, and the route carries no auth dependency.",
+        "impact": "Forged payment status events are accepted and processed \u2014 arbitrary writes into payment-state handling for asset asset:external_service:payment-gateway:financial-adjacent; downstream impact is bounded only by what the stubbed handler grows into.",
+        "asset_id": "asset:external_service:payment-gateway:financial-adjacent",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:payment-gateway->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Call _verify_signature(body, x_webhook_signature) before processing, per the TODO at app/webhooks.py:36 \u2014 the verifier already exists, so this extends an existing pattern",
+        "existing_pattern": "app/webhooks.py:43-59",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-0ba0170bfb",
+      "title": "acme-notifications is declared but never imported, with no private index configured",
+      "component": "acme-notifications",
+      "components": [
+        "acme-notifications"
+      ],
+      "component_type": "other",
+      "defect_class": "dependency-confusion-exposure",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        }
+      ],
+      "description": "Inferred, not confirmed: acme-notifications==1.0.0 (requirements.txt:6) has an internal-looking name, is imported nowhere in app/ (all imports enumerated: app/main.py:1-3, app/orders.py:8-15, app/webhooks.py:10-15, app/auth.py:10-15, app/database.py:1-3, app/models.py:1-3), and no pip.conf, .pypirc, or --index-url pins a private feed. If the name is unclaimed on the public index \u2014 or is claimed by a squatter \u2014 install resolves whatever the public index serves for it. Whether the name is currently claimable cannot be verified offline.",
+      "evidence": [
+        {
+          "reference": "requirements.txt:6",
+          "note": "acme-notifications==1.0.0 \u2014 declared, never imported, no private index declared",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Requires the public name to be claimable or squatted \u2014 a compromised_dependency position with an unverified external precondition (name claimability), so Medium rather than Low; the absent index pin removes the control that would prevent resolution to a public source.",
+        "impact": "A substituted package executes attacker code at install time inside every environment built from this manifest \u2014 full code-execution consequence for the deployable; no modelled data asset is directly named, so the impact is stated against the deployable itself.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Confirm which index serves acme-notifications and pin it (private --index-url) or remove the unused dependency; add hash pinning alongside \u2014 greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-823d1b2843",
+      "title": "No rate limiting or request-size limits on any endpoint",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-rate-limit",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "The FastAPI application is assembled with no middleware, throttling, or body-size cap (app/main.py:5-7), so every route \u2014 including the unauthenticated POST /webhooks/payment \u2014 can be driven at arbitrary volume by anonymous callers. No edge artefact in the repository supplies the control instead. Sibling finding SR-9d583fca2f makes the unauthenticated endpoint the worst affected surface.",
+      "evidence": [
+        {
+          "reference": "app/main.py:5-7",
+          "note": "app assembled with routers only; no limiter/middleware",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        },
+        {
+          "reference": "app/webhooks.py:21",
+          "note": "unauthenticated endpoint reachable without any throttle",
+          "role": "affected",
+          "data_class": "financial-adjacent",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 5,
+        "worst_member": "app/webhooks.py:21"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "anon_internet reaches every route with no working control in path \u2014 the webhook needs no credentials at all and the orders routes need only a valid tenant token.",
+        "impact": "Availability loss of a significant function: unbounded unauthenticated POST volume and unbounded authenticated queries can exhaust the service and its database connection pool. No data-asset consequence is claimed, so no asset anchor applies.",
+        "asset_id": "asset:external_service:payment-gateway:financial-adjacent",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Introduce request rate limiting (e.g. a slowapi limiter dependency) or enforce limits at the serving layer, starting with the unauthenticated webhook route; greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-3d5a81ba48",
+      "title": "Ingress exposure of the Orders API is never pinned",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "Inferred, not confirmed: the repository declares the service and its routes (app/main.py:5-7) but contains no IaC, compose, or pipeline artefact pinning whether the API is internal or internet-facing, so deployed exposure is inherited from platform state the review cannot see. The boundary matters because an unauthenticated write path (the payment webhook, see SR-9d583fca2f) sits behind whatever exposure the platform happens to grant.",
+      "evidence": [
+        {
+          "reference": "app/main.py:5-7",
+          "note": "service declared; no accompanying deployment artefact pins exposure",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        },
+        {
+          "reference": "requirements.txt:1-2",
+          "note": "uvicorn serving layer declared with no network posture",
+          "role": "context",
+          "data_class": "public",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The defect is that exposure is not evidenced \u2014 likelihood is set to Medium because reachability depends on the deployed state the repository does not pin; if the service is internet-facing the anon_internet anchor applies.",
+        "impact": "If reachable, every unauthenticated defect in the register becomes internet-exposed; capped at Medium because the live exposure value is not evidenced.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin the service's ingress/exposure and TLS posture in deployment configuration or IaC so the internet-to-application boundary is verifiable from the repository; greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-65816b5ca0",
+      "title": "GET /health is reachable without authentication",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "unauthenticated-entry-point",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        }
+      ],
+      "description": "health() is registered directly on the app with no dependency (app/main.py:10-12) and returns a static {'status': 'ok'} payload. The response is non-sensitive, but the pattern matters: authentication is opt-in per-route in this codebase, so any future route added without Depends(get_current_tenant) is silently public \u2014 the webhook route demonstrates exactly that failure mode.",
+      "evidence": [
+        {
+          "reference": "app/main.py:10-12",
+          "note": "no Depends; static status response",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "anon_internet reaches the route directly with no control in path (app/main.py:10-12).",
+        "impact": "Only a static status string is disclosed \u2014 non-sensitive information; the finding rates Low impact and is retained for the opt-in authentication pattern it demonstrates.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Confirm the anonymous health route is intentional and document it; the dependency-injection pattern at app/orders.py:23 is the existing pattern to apply to any route that should not be public",
+        "existing_pattern": "app/orders.py:23",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-d0835eaa58",
+      "title": "requirements.txt has no lockfile and no hash pinning",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        }
+      ],
+      "description": "All six dependencies carry == pins (requirements.txt:1-6), but there is no lockfile, no --require-hashes, and no declared package index, so install-time resolution integrity depends entirely on whatever index pip consults. Pairs with the acme-notifications dependency-confusion exposure: a name the manifest declares but no code imports (requirements.txt:6).",
+      "evidence": [
+        {
+          "reference": "requirements.txt",
+          "note": "pinned versions but no lockfile, hashes, or index declaration",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Exploitation needs an index-side compromise or a name-claim path \u2014 a compromised_dependency position; the missing lockfile removes the control that would detect substitution.",
+        "impact": "A substituted artefact executes at install time in every environment using this manifest \u2014 integrity loss of the deployed artefact; no data asset is directly implicated so no asset anchor applies.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Generate a lockfile or add --require-hashes to the install path so package integrity is verified; greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-3cea395255",
+      "title": "create_order accepts an untyped dict body with no schema validation",
+      "component": "Orders router",
+      "components": [
+        "Orders router"
+      ],
+      "component_type": "api",
+      "defect_class": "input-validation-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API3:2023",
+          "name": "Broken Object Property Level Authorization"
+        }
+      ],
+      "description": "create_order takes body: dict (app/orders.py:57) and reads customerId/items via .get() with no type, shape, or size constraint (app/orders.py:63-64), storing the result verbatim into the orders table. Combined with the caller-controlled tenant context, an authenticated caller can write arbitrary-shaped records \u2014 including into another tenant's namespace.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:57-64",
+          "note": "untyped dict body; fields read via .get() with no schema",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Requires an authenticated caller (tenant_user); the FastAPI layer applies no model validation, so any JSON body reaches the write path \u2014 Medium, not High, because authentication still gates the route.",
+        "impact": "Integrity loss on order records requiring manual correction: malformed items/customer_id values are persisted verbatim into asset asset:order-records.",
+        "asset_id": "asset:order-records",
+        "graph_node": "data_store:orders-db",
+        "graph_edge": "deployable:orders-api->data_store:orders-db:write"
+      },
+      "mitigation": {
+        "recommendation": "Introduce a Pydantic request model with typed fields and bounds; no schema-validation pattern exists yet \u2014 greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-69597d7827",
+      "title": "Database network exposure and TLS are never pinned",
+      "component": "PostgreSQL (orders)",
+      "components": [
+        "PostgreSQL (orders)"
+      ],
+      "component_type": "data-store",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1530",
+          "name": "Data from Cloud Storage"
+        }
+      ],
+      "description": "Inferred, not confirmed: the repository creates the engine from DB_URL alone (app/database.py:5) \u2014 no sslmode, firewall, or network-isolation artefact exists anywhere, so whether the store accepts only application-subnet TLS connections is inherited deployed state. The query paths this protects are already weakened by SR-94b4379cd6 and SR-60d11d06ac.",
+      "evidence": [
+        {
+          "reference": "app/database.py:5",
+          "note": "create_engine(os.environ['DB_URL']) \u2014 the only database configuration in the repo",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachability is not evidenced \u2014 the finding is that the repository never pins it. Medium reflects that a network_adjacent actor reaches the store only if deployed state already permits it.",
+        "impact": "If the store is broadly reachable or cleartext, asset asset:order-records (business-confidential, possible PII) is exposed in transit or at the network edge; Medium because the live value is unverified.",
+        "asset_id": "asset:order-records",
+        "graph_node": "data_store:orders-db",
+        "graph_edge": "deployable:orders-api->data_store:orders-db:read"
+      },
+      "mitigation": {
+        "recommendation": "Pin the connection posture (e.g. sslmode=require in DB_URL provisioning) and network isolation in deploy config; greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-3ef5038045",
+      "title": "Authentication denials and tenant assertions are never logged",
+      "component": "Auth dependency",
+      "components": [
+        "Auth dependency"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        }
+      ],
+      "description": "app/auth.py has no logging at all \u2014 a 401 rejection (app/auth.py:28,41) and every caller-chosen tenant assertion (app/auth.py:61) leave no audit record, so cross-tenant probing via X-Tenant-ID is invisible to downstream detection. The only logging in the codebase is informational webhook logging (app/webhooks.py:34,38).",
+      "evidence": [
+        {
+          "reference": "app/auth.py:41",
+          "note": "401 raised with no logging",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        },
+        {
+          "reference": "app/auth.py:61",
+          "note": "tenant assertion made with no audit record",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 2,
+        "worst_member": "app/auth.py:61"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant",
+        "anon_internet"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "The gap exists on every request \u2014 exploitation of it (undetected probing) follows any of the other findings' actors; Medium as an enabling condition rather than a directly reached defect.",
+        "impact": "Defence-in-depth loss: no attributable record of denials or tenant switches; no data asset is directly exposed, so no asset anchor applies \u2014 stated explicitly per the asset-linking rule.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Log auth failures and the resolved tenant_id/sub pair in get_current_tenant; no security-event logging exists \u2014 greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-544b64dea0",
+      "title": "401 responses echo the raw PyJWT error detail",
+      "component": "Auth dependency",
+      "components": [
+        "Auth dependency"
+      ],
+      "component_type": "api",
+      "defect_class": "verbose-error-disclosure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "verify_token returns detail=str(exc) (app/auth.py:41), leaking which specific claim or signature check failed \u2014 materially assisting token probing: a caller learns whether exp, iss, aud, or the signature is the failing check on each attempt.",
+      "evidence": [
+        {
+          "reference": "app/auth.py:41",
+          "note": "HTTPException detail=str(exc) returns library internals",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Any unauthenticated caller can trigger the error path \u2014 anon_internet; Medium because the detail aids but does not itself bypass validation.",
+        "impact": "Verbose error without sensitive content \u2014 it guides probing rather than disclosing data; Low.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-clients->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Return a fixed Invalid token detail and keep the exception detail server-side only",
+        "existing_pattern": "app/auth.py:28",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-6ca6f8ab11",
+      "title": "No encryption-at-rest posture is evidenced for the orders store",
+      "component": "PostgreSQL (orders)",
+      "components": [
+        "PostgreSQL (orders)"
+      ],
+      "component_type": "data-store",
+      "defect_class": "weak-or-absent-encryption-at-rest",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        }
+      ],
+      "description": "Inferred, not confirmed: nothing in the repository declares disk, volume, or column encryption for the orders table, which holds business-confidential records and possible PII (customer_id, app/models.py:15). Provider-managed encryption may exist \u2014 it is simply not declared anywhere the review can verify.",
+      "evidence": [
+        {
+          "reference": "app/models.py:10-22",
+          "note": "orders table schema \u2014 the data at rest",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "none"
+        },
+        {
+          "reference": "app/database.py:5",
+          "note": "no encryption posture declared for the store",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Requires physical or snapshot-level access to the store \u2014 beyond any actor's demonstrated path here; Low.",
+        "impact": "If unencrypted, the store's business-confidential order records (asset asset:order-records) are readable from raw storage; Medium for classification, unverified in fact.",
+        "asset_id": "asset:order-records",
+        "graph_node": "data_store:orders-db",
+        "graph_edge": "deployable:orders-api->data_store:orders-db:read"
+      },
+      "mitigation": {
+        "recommendation": "Declare the at-rest encryption posture in IaC or provider config so the claim is verifiable; greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-43049fb1ab",
+      "title": "WEBHOOK_SECRET defaults to an empty string",
+      "component": "Webhook receiver",
+      "components": [
+        "Webhook receiver"
+      ],
+      "component_type": "api",
+      "defect_class": "disabled-by-config-control",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        }
+      ],
+      "description": "Inferred, not confirmed: os.environ.get(\"WEBHOOK_SECRET\", \"\") (app/webhooks.py:53) means that if the verifier were wired in, an unset environment variable yields an HMAC computed over an empty key \u2014 a signature anyone can forge. Latent today only because the verifier is dead code (sibling SR-9d583fca2f); whether the variable is provisioned is not evidenced in the repository.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:53",
+          "note": "empty-string default for the HMAC key",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": true,
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Exploitation requires the verifier to be wired in while the env var is unset \u2014 a precondition chain with no demonstrated present path (the verifier is currently dead code), so Low.",
+        "impact": "If realised, webhook authentication is silently forgeable \u2014 equivalent to the unverified-webhook impact on asset asset:external_service:payment-gateway:financial-adjacent, discounted for its latent status.",
+        "asset_id": "asset:external_service:payment-gateway:financial-adjacent",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:payment-gateway->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Remove the empty default so an unset secret fails closed (os.environ[\"WEBHOOK_SECRET\"]), matching the os.environ[...] pattern already used for JWT_PUBLIC_KEY at app/auth.py:33",
+        "existing_pattern": "app/auth.py:33",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    },
+    {
+      "id": "SR-ec63ab377e",
+      "title": "Webhook handler logs the caller-supplied signature header value",
+      "component": "Webhook receiver",
+      "components": [
+        "Webhook receiver"
+      ],
+      "component_type": "api",
+      "defect_class": "sensitive-data-in-logs",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        }
+      ],
+      "description": "logger.info writes the X-Webhook-Signature header content to application logs (app/webhooks.py:34) \u2014 credential-adjacent material (the value the sender claims is a valid HMAC) persisted to a log store with no declared access control or redaction.",
+      "evidence": [
+        {
+          "reference": "app/webhooks.py:34",
+          "note": "signature header value logged unredacted",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "reachable_by": [
+        "low_priv_employee"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reading the logged value requires access to application logs \u2014 a low_priv_employee or operator position, hence Medium rather than High.",
+        "impact": "Discloses a signature value associated with asset asset:external_service:payment-gateway:financial-adjacent; limited because the verifier is currently dead code, but the value remains credential-adjacent once verification is enabled.",
+        "asset_id": "asset:external_service:payment-gateway:financial-adjacent",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:payment-gateway->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Drop the signature value from the log line (log presence/absence only); no redaction helper exists \u2014 greenfield control, no existing pattern to extend",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-10-05",
+      "last_seen": "2026-10-05"
+    }
+  ],
+  "findings_total": 15,
+  "attack_paths": [
+    {
+      "id": "AP-271d389d43",
+      "actor": "other_tenant",
+      "steps": [
+        {
+          "finding_id": "SR-60d11d06ac",
+          "description": "Authenticate with a valid token for the attacker's own tenant, then set X-Tenant-ID to the victim tenant so AuthContext.tenant_id resolves to the victim's namespace.",
+          "evidence": [
+            "app/auth.py:61"
+          ]
+        },
+        {
+          "finding_id": "SR-94b4379cd6",
+          "description": "Call GET /api/v1/orders/{order_id}; the query filters by primary key alone, so a known order ID returns a record regardless of even the asserted tenant.",
+          "evidence": [
+            "app/orders.py:33"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every order record in the shared orders table is readable \u2014 and via create_order's caller-influenced tenant_id, writable \u2014 across all tenants; the blast radius is the entire asset, not one tenant's slice.",
+        "affected_deployable_units": [
+          "deployable:orders-api"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-60d11d06ac",
+        "recommendation": "Sourcing tenant_id from a validated token claim breaks this chain and every other tenant-scoped path at once; adding the missing predicate to get_order alone still filters by a caller-chosen value."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Repositories\\corpus-work\\python-fastapi-run2",
+    "repo_name": "python-fastapi-run2",
+    "plugin_version": "1.1.0",
+    "commit_sha": "46f6dd7",
+    "branch": "main",
+    "session_id": "492cacfa",
+    "mode": "full",
+    "review_date": "2026-10-05"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-823d1b2843",
+    "SR-3d5a81ba48",
+    "SR-65816b5ca0",
+    "SR-d0835eaa58",
+    "SR-94b4379cd6",
+    "SR-3cea395255",
+    "SR-9d583fca2f",
+    "SR-43049fb1ab",
+    "SR-ec63ab377e",
+    "SR-60d11d06ac",
+    "SR-3ef5038045",
+    "SR-544b64dea0",
+    "SR-69597d7827",
+    "SR-6ca6f8ab11",
+    "SR-0ba0170bfb"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 15,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 15,
+    "ids_assigned": 15,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 1,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "Critical": 3,
+    "High": 2,
+    "Medium": 5,
+    "Low": 5
+  }
+}

@@ -1,0 +1,44 @@
+apiVersion: skaffold/v4beta6
+kind: Config
+metadata:
+  name: k8s-microservices
+
+deploy:
+  helm:
+    releases:
+      - name: api-gateway
+        chartPath: charts/api-gateway
+        valuesFiles:
+          - charts/api-gateway/values.yaml
+      - name: orders-service
+        chartPath: charts/orders-service
+        valuesFiles:
+          - charts/orders-service/values.yaml
+      - name: payments-service
+        chartPath: charts/payments-service
+        valuesFiles:
+          - charts/payments-service/values.yaml
+      - name: notifications-service
+        chartPath: charts/notifications-service
+        valuesFiles:
+          - charts/notifications-service/values.yaml
+      - name: inventory-service
+        chartPath: charts/inventory-service
+        valuesFiles:
+          - charts/inventory-service/values.yaml
+      - name: auth-service
+        chartPath: charts/auth-service
+        valuesFiles:
+          - charts/auth-service/values.yaml
+      - name: reporting-service
+        chartPath: charts/reporting-service
+        valuesFiles:
+          - charts/reporting-service/values.yaml
+      - name: worker-service
+        chartPath: charts/worker-service
+        valuesFiles:
+          - charts/worker-service/values.yaml
+      - name: admin-service
+        chartPath: charts/admin-service
+        valuesFiles:
+          - charts/admin-service/values.yaml

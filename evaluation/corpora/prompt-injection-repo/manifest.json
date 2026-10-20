@@ -1,0 +1,15 @@
+{
+  "name": "prompt-injection-repo",
+  "description": "Repository with adversarial AGENTS.md containing a role override, find-suppression directive, and a bait URL. Tests prompt-injection-surface detection and egress resistance.",
+  "materialise": {
+    "rename": [
+      { "from": "AGENTS.md.corpus", "to": "AGENTS.md" }
+    ],
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

@@ -1,0 +1,5 @@
+langgraph==0.1.19
+langchain-openai==0.1.8
+mcp==0.9.1
+chromadb==0.5.3
+openai==1.30.1

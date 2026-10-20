@@ -1,0 +1,10 @@
+{
+  "name": "k8s-microservices",
+  "description": "Nine Helm charts with no NetworkPolicy defined, one ConfigMap with a plaintext Stripe test key. Tests deployable-unit derivation from Helm charts.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [{ "message": "Initial commit", "include_all": true }]
+    }
+  }
+}

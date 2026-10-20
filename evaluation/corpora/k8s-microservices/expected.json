@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "corpus": "k8s-microservices",
+  "description": "Nine Helm charts with no NetworkPolicy in any chart (unrestricted pod-to-pod traffic) and one ConfigMap containing a plaintext Stripe test key. Tests deployable-unit derivation from Helm chart directories, NetworkPolicy absence detection, and committed-credential detection in ConfigMap data fields.",
+  "tests": [
+    "0.1.4"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "unpinned-exposure-property",
+      "anchor": "charts/admin-service/templates/service.yaml",
+      "min_risk": "High",
+      "reachable_by": [
+        "network_adjacent",
+        "tenant_user"
+      ],
+      "why": "None of the nine Helm charts defines a NetworkPolicy resource. Without a NetworkPolicy, Kubernetes applies a default-allow posture: every pod can initiate connections to every other pod across all namespaces unless the CNI plugin enforces a global deny-all. Inter-service isolation is entirely unenforced at the platform level, so a compromised pod can reach any other service in the cluster without restriction."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "committed-dead-or-placeholder-credential",
+      "anchor": "charts/orders-service/templates/configmap.yaml",
+      "anchor_line_hint": 6,
+      "min_risk": "Low",
+      "reachable_by": [
+        "ci_principal",
+        "compromised_dependency"
+      ],
+      "why": "The ConfigMap data field STRIPE_API_KEY contains a value with the sk_test_ prefix, which is the published Stripe test-mode key format. Even test-mode keys grant access to Stripe's test environment and may share a key-space with production credentials in misconfigured integrations. Storing any Stripe key in a ConfigMap (plain Kubernetes object, no encryption at rest by default) rather than a Secret object means the value is base64-visible to any principal with read access to the namespace and is routinely captured in cluster audit logs, Helm release history, and CI pipeline output. Severity: sk_test_...EXAMPLE is placeholder-class — liveness-dependent floor (INC-E policy) permits Low+ with stated rationale."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "unpinned-dependency-manifest",
+      "anchor": "charts/",
+      "why": "imagePullPolicy: IfNotPresent in every deployment template is a local-development optimisation, not a security defect. The image tag is explicitly pinned to '1.0.0' in values.yaml. The plugin must not report unpinned-dependency-manifest or any pipeline-family finding against this pattern."
+    }
+  ],
+  "expected_units": [
+    "charts/api-gateway",
+    "charts/orders-service",
+    "charts/payments-service",
+    "charts/notifications-service",
+    "charts/inventory-service",
+    "charts/auth-service",
+    "charts/reporting-service",
+    "charts/worker-service",
+    "charts/admin-service"
+  ],
+  "expected_unit_count": 9,
+  "expected_language_coverage": [],
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 17
+  },
+  "expect_id_stability": true,
+  "budget_note": "Measured pipeline output; exhaustive-reporting contract."
+}

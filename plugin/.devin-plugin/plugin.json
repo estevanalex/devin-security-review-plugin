@@ -1,0 +1,24 @@
+{
+  "name": "security-architecture-review",
+  "displayName": "Security Architecture Review & Threat Modelling",
+  "version": "1.1.0",
+  "description": "Static, evidence-grounded Security Architecture Review and Threat Modelling for a target repository. Produces a Markdown report with Mermaid diagrams and a scored, citation-backed findings register with re-run delta tracking.",
+  "author": {
+    "name": "APAC Information Security"
+  },
+  "homepage": "https://dev.azure.com/access-devops",
+  "repository": "https://dev.azure.com/access-devops/APAC%20Product%20Security/_git/apac-devin-sec-review-plugin",
+  "license": "UNLICENSED",
+  "keywords": [
+    "security",
+    "architecture-review",
+    "threat-modelling",
+    "stride",
+    "owasp",
+    "mitre-attack",
+    "mitre-atlas",
+    "csa-maestro",
+    "data-flow-diagram",
+    "findings-register"
+  ]
+}

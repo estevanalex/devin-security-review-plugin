@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>OrdersApi.DataAccess</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Dapper: thin ADO.NET wrapper. Does NOT parameterise string-interpolated SQL.
+         Safe usage requires explicit named parameters (e.g. @TenantId). See OrderRepository.cs. -->
+    <PackageReference Include="Dapper" Version="2.1.28" />
+    <!-- EF Core: LINQ queries are compiled to parameterised SQL automatically.
+         No injection surface for LINQ-based query paths. See OrderDbContext.cs. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.8" />
+  </ItemGroup>
+
+</Project>

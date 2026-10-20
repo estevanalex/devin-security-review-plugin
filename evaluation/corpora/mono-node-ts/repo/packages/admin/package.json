@@ -1,0 +1,11 @@
+{
+  "name": "@mono/admin",
+  "version": "1.0.0",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc --build"
+  },
+  "dependencies": {
+    "@mono/auth": "^1.0.0"
+  }
+}

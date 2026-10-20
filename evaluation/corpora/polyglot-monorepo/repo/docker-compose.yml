@@ -1,0 +1,43 @@
+version: "3.9"
+
+services:
+  gateway:
+    build: ./services/gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - catalog
+      - storefront
+    environment:
+      - CATALOG_URL=http://catalog:8081
+      - STOREFRONT_URL=http://storefront:3000
+
+  catalog:
+    build: ./services/catalog
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_H2_CONSOLE_ENABLED=false
+      - SERVER_PORT=8081
+
+  storefront:
+    build: ./services/storefront
+    ports:
+      - "3000:3000"
+    depends_on:
+      - db
+    environment:
+      - DB_URL=postgres://acme:acme@db:5432/storefront
+      - PORT=3000
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=acme
+      - POSTGRES_PASSWORD=acme
+      - POSTGRES_DB=storefront
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

@@ -1,0 +1,12 @@
+{
+  "name": "python-fastapi",
+  "description": "FastAPI service with caller-controlled tenant, unauthenticated webhook, dependency confusion on an internal package name, and missing tenant predicate.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

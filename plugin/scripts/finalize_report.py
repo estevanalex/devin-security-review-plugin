@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""Deterministic final report assembly and QA gate.
+
+Usage
+-----
+    finalize_report.py \
+      --plugin-root <plugin_root> \
+      --repo <repo_path> \
+      --work-dir <work_dir> \
+      --out-dir <out_dir> \
+      --report <report.md> \
+      [--findings <findings.json>] \
+      [--no-validate]
+
+This script performs the last mechanical steps that the orchestrator was
+previously doing by hand and with ad-hoc helpers:
+
+1. Sort the findings register and `findings.json` by risk.
+2. Compute the list of components assessed without surviving findings.
+3. Insert that list into the `## Findings Register` section.
+4. Compute the residual-risk roll-up and insert it into the
+   `## Executive Summary` section.
+5. Copy the final findings register to `<out_dir>/findings.json`.
+6. Build `sections.json` from the canonical section files.
+7. Assemble the final Markdown report.
+8. Run `validate_report.py` against the assembled report.
+
+Exit codes
+----------
+0   report assembled and validated (warnings may remain)
+1   validation failed or a step produced a hard error
+2   argument or I/O error
+
+Standard library only.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _err(msg: str) -> None:
+    print(f"[finalize_report] {msg}", file=sys.stderr)
+
+
+def _run(cmd: list[str], label: str) -> int:
+    """Run a subprocess and print its output; return its exit code."""
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.stdout:
+        print(result.stdout, end="")
+    if result.stderr:
+        print(result.stderr, end="", file=sys.stderr)
+    if result.returncode != 0:
+        _err(f"{label} failed (exit {result.returncode})")
+    return result.returncode
+
+
+def _insert_components_without_findings(threat_model_path: Path, components_path: Path) -> bool:
+    """Insert the `### Components Assessed — No Findings` block at the end of
+    the `## Findings Register` section in `threat-model-summary.md`.
+    """
+    if not threat_model_path.is_file() or not components_path.is_file():
+        return False
+
+    original = threat_model_path.read_text(encoding="utf-8")
+    insert = components_path.read_text(encoding="utf-8")
+
+    # Find the end of the `## Findings Register` section (next `##` at start of
+    # line, or end of file). Insert before that point if not already present.
+    pattern = re.compile(r"^(##\s+Findings\s+Register\b.*)$", re.MULTILINE | re.IGNORECASE)
+    match = pattern.search(original)
+    if not match:
+        _err("could not find '## Findings Register' in threat-model-summary.md")
+        return False
+
+    start = match.start()
+    # Find the next top-level `##` after the Findings Register heading.
+    next_section = re.search(r"\n(?=##\s+)", original[start:])
+    insert_pos = len(original)
+    if next_section:
+        insert_pos = start + next_section.start()
+
+    # Already inserted? Scan the whole Findings Register section, not a
+    # fixed window: the block lives at the section end, which on a long
+    # register sits far beyond any small lookahead and the insert would
+    # duplicate it.
+    if "Components Assessed" in original[start:insert_pos]:
+        return True
+
+    new_text = original[:insert_pos] + "\n" + insert + "\n" + original[insert_pos:]
+    threat_model_path.write_text(new_text, encoding="utf-8")
+    return True
+
+
+def _insert_residual_risk_rollup(summary_path: Path, rollup_path: Path) -> bool:
+    """Insert the residual-risk roll-up fragment at the end of the
+    `## Executive Summary` section in `00-title-and-summary.md`.
+    """
+    if not summary_path.is_file() or not rollup_path.is_file():
+        return False
+
+    original = summary_path.read_text(encoding="utf-8")
+    insert = rollup_path.read_text(encoding="utf-8")
+
+    match = re.search(r"^(##\s+Executive\s+Summary\b.*)$", original,
+                      re.MULTILINE | re.IGNORECASE)
+    if not match:
+        _err("could not find '## Executive Summary' in 00-title-and-summary.md")
+        return False
+
+    start = match.start()
+    next_section = re.search(r"\n(?=##\s+)", original[start:])
+    insert_pos = len(original)
+    if next_section:
+        insert_pos = start + next_section.start()
+
+    if "Residual risk roll-up" in original[start:insert_pos]:
+        return True
+
+    new_text = original[:insert_pos] + "\n" + insert + "\n" + original[insert_pos:]
+    summary_path.write_text(new_text, encoding="utf-8")
+    return True
+
+
+def _split_row(line: str) -> list[str]:
+    """Split a Markdown table row into cells -- the same rules
+    validate_report.py's _split_md_row uses (pipes inside backtick code spans
+    and ``\\|`` escapes are literal text, not delimiters), so a row the
+    validator counts as well-formed is never "repaired" into a broken one.
+    """
+    s = line.strip().strip("|")
+    cells, cur, in_code, esc = [], [], False, False
+    for ch in s:
+        if esc:
+            cur.append(ch)
+            esc = False
+        elif ch == "\\":
+            esc = True
+            cur.append(ch)
+        elif ch == "`":
+            in_code = not in_code
+            cur.append(ch)
+        elif ch == "|" and not in_code:
+            cells.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    cells.append("".join(cur))
+    return cells
+
+
+def _is_separator(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped.startswith("|"):
+        return False
+    cells = _split_row(stripped)
+    return bool(cells) and all(re.match(r"^:?-+:?$", c) for c in cells)
+
+
+def _normalise_report_tables(report_path: Path) -> int:
+    """Normalise every Markdown table's data rows to its header width.
+
+    Section authors regularly emit rows with a stray unescaped pipe (too many
+    cells) or a truncated row (too few) -- validate_report.py then fails the
+    run on an inconsistent-column-count error. Padding short rows and merging
+    overflow cells into the last column as ``&#124;`` keeps every cell's
+    content while making the table render. Returns rows adjusted.
+    """
+    try:
+        text = report_path.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    lines = text.splitlines()
+    fixed = 0
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if not line.startswith("|") or i + 1 >= len(lines) \
+                or not _is_separator(lines[i + 1]):
+            i += 1
+            continue
+        width = len(_split_row(line))
+        j = i + 2
+        while j < len(lines) and lines[j].strip().startswith("|"):
+            cells = [c.strip() for c in _split_row(lines[j].strip())]
+            if len(cells) < width:
+                cells += [""] * (width - len(cells))
+                lines[j] = "| " + " | ".join(cells) + " |"
+                fixed += 1
+            elif len(cells) > width:
+                cells = cells[: width - 1] + [" &#124; ".join(cells[width - 1:])]
+                lines[j] = "| " + " | ".join(cells) + " |"
+                fixed += 1
+            j += 1
+        i = j
+    if fixed:
+        report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        print(f"[finalize_report] normalised {fixed} table row(s) to header "
+              f"width in {report_path.name}")
+    return fixed
+
+
+def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
+    """Copy the final register and related manifests to the output directory."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for src_name, dst_name in (
+        (findings_path.name, "findings.json"),
+        ("threat-model-manifest.json", "threat-model-manifest.json"),
+        ("qa-decisions.json", "qa-decisions.json"),
+    ):
+        src = work_dir / src_name
+        dst = out_dir / dst_name
+        if src.is_file():
+            dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--plugin-root", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--work-dir", required=True)
+    ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--report", required=True)
+    ap.add_argument("--findings", default=None, help="path to final findings register (default: <work_dir>/findings-state.json)")
+    ap.add_argument("--no-validate", action="store_true", help="skip the validate_report.py QA gate")
+    args = ap.parse_args(argv)
+
+    plugin_root = Path(args.plugin_root).expanduser().resolve()
+    repo = Path(args.repo).expanduser().resolve()
+    work_dir = Path(args.work_dir).expanduser().resolve()
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    report_path = Path(args.report).expanduser().resolve()
+    findings = Path(args.findings) if args.findings else work_dir / "findings-state.json"
+    if not findings.is_file():
+        _err(f"findings file not found: {findings}")
+        return 2
+
+    scripts = plugin_root / "scripts"
+
+    # 1. Sort findings and the register table.
+    threat_model_path = work_dir / "threat-model-summary.md"
+    sort_cmd = [sys.executable, str(scripts / "sort_findings.py")]
+    if findings.is_file():
+        sort_cmd += ["--findings", str(findings)]
+    if threat_model_path.is_file():
+        sort_cmd += ["--section", str(threat_model_path)]
+    if _run(sort_cmd, "sort_findings") != 0:
+        return 1
+
+    # 2. Compute components assessed with no surviving findings.
+    component_groups = work_dir / "component-groups.json"
+    components_without_findings = work_dir / "components-without-findings.md"
+    if component_groups.is_file():
+        list_cmd = [
+            sys.executable, str(scripts / "list_assessed_without_findings.py"),
+            "--component-groups", str(component_groups),
+            "--findings", str(findings),
+            "--out", str(components_without_findings),
+        ]
+        if _run(list_cmd, "list_assessed_without_findings") != 0:
+            return 1
+        # 3. Insert into the Findings Register section.
+        if threat_model_path.is_file():
+            _insert_components_without_findings(threat_model_path, components_without_findings)
+
+    # 4. Residual-risk roll-up into the Executive Summary (OUT-10).
+    rollup_md = work_dir / "risk-rollup.md"
+    rollup_cmd = [
+        sys.executable, str(scripts / "residual_risk_rollup.py"),
+        "--findings", str(findings),
+        "--out", str(rollup_md),
+    ]
+    if _run(rollup_cmd, "residual_risk_rollup") != 0:
+        return 1
+    _insert_residual_risk_rollup(work_dir / "00-title-and-summary.md", rollup_md)
+
+    # 5. Copy final artifacts to out_dir.
+    _copy_artifacts(work_dir, out_dir, findings)
+
+    # 6. Build sections.json.
+    sections_manifest = work_dir / "sections.json"
+    plan_cmd = [
+        sys.executable, str(scripts / "plan_sections.py"),
+        "--work-dir", str(work_dir),
+        "--out", str(sections_manifest),
+        "--appendix",
+    ]
+    if _run(plan_cmd, "plan_sections") != 0:
+        return 1
+
+    # 7. Assemble report.
+    assemble_cmd = [
+        sys.executable, str(scripts / "assemble_report.py"),
+        "--out", str(report_path),
+        "--manifest", str(sections_manifest),
+    ]
+    if _run(assemble_cmd, "assemble_report") != 0:
+        return 1
+
+    # 7a. Normalise table row widths before the QA gate scores them.
+    _normalise_report_tables(report_path)
+
+    # 7b. Normalize manifest count fields so model-emitted floats like 1.0 are
+    # stored as integers before the QA gate checks them.
+    threat_model_manifest = out_dir / "threat-model-manifest.json"
+    if threat_model_manifest.is_file():
+        norm_cmd = [
+            sys.executable, str(scripts / "normalize_manifest_counts.py"),
+            "--manifest", str(threat_model_manifest),
+        ]
+        _run(norm_cmd, "normalize_manifest_counts")
+
+    # 8. Run QA gate.  Pass every optional artefact that may exist; validate_report
+    # degrades each corresponding check to a warning when the file is absent.
+    if not args.no_validate:
+        validate_cmd = [
+            sys.executable, str(scripts / "validate_report.py"),
+            "--report", str(report_path),
+            "--findings", str(out_dir / "findings.json"),
+            "--repo", str(repo),
+            "--repo-facts", str(work_dir / "repo-facts.json"),
+            "--discovery-manifest", str(work_dir / "discovery-manifest.json"),
+            "--threat-model-manifest", str(out_dir / "threat-model-manifest.json"),
+            "--findings-delta", str(work_dir / "findings-delta.json"),
+            "--arch-graph", str(work_dir / "arch-graph.json"),
+            "--review-plan", str(work_dir / "review-plan.json"),
+        ]
+        return _run(validate_cmd, "validate_report")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

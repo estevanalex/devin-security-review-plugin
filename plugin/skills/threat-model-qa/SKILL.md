@@ -1,0 +1,188 @@
+---
+name: threat-model-qa
+version: "1.1.0"
+created: "August 2026"
+updated: "October 2026"
+author: "APAC Information Security"
+changelog: >
+  v1.1.0 — Version bump alongside the 1.1.0 release; no behavioural change to this skill.
+  v1.0.0 — Initial release.
+chains: []
+description: >
+  Step 3b of the security architecture review — threat model consolidation and QA.
+  Internal step invoked only by the security-architecture-review orchestrator after
+  all per-group threat-model subagents have returned. Does NOT trigger on its own.
+agent: threat-model-qa-subagent
+argument-hint: "<path-to-threat-qa-task-file>"
+disable-model-invocation: true
+allowed-tools:
+  - read
+  - write
+  - exec
+  - grep
+  - glob
+---
+
+Run **Threat Model QA and Consolidation** (Step 3b) for the security architecture
+review.
+
+## Input
+
+The argument is the path to a task file, typically `<work_dir>/threat-qa-task.json`,
+written by the orchestrator after `scripts/aggregate_threat_groups.py` has
+mechanically collected the per-group outputs. The aggregated files contain every
+per-group finding and Markdown section with no deduplication; this subagent is the
+sole place where findings are merged, correlated or rewritten.
+
+| Field | Meaning |
+|---|---|
+| `repo_path` | Absolute path to the target repository |
+| `work_dir` | The only directory you may write to |
+| `plugin_root` | Plugin root, for resolving `references/` paths |
+| `review_date` | `YYYY-MM-DD` |
+| `component_groups` | `component-groups.json` object |
+| `findings_aggregated_path` | `<work_dir>/findings-aggregated.json` — the sole aggregated source; there is no separate aggregated narrative document, since each finding's `description` already carries its narrative |
+| `group_findings_paths` | Per-group `findings.json` paths |
+| `group_manifest_paths` | Per-group `threat-model-manifest.json` paths |
+| `discovery_manifest_path` | Steps 1–2 merged manifest (components, `flows[]`, `graph_additions`) |
+| `dfd_summary_path` | `dfd-summary.md` — the Data Flow Diagrams section |
+| `repo_index_path` | `<work_dir>/repo-index.json` |
+| `repo_facts_path` | `<work_dir>/repo-facts.json` |
+| `baseline_path` | the triage baseline (`baseline.json`) or `null` |
+| `previous_findings_path` | Previous `findings.json` or `null` |
+| `applicable_frameworks` | Framework files to load |
+| `arch_graph_path` | `arch-graph.json` (nodes, assets, edges, actors, controls) |
+| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — where you write your consolidation judgements; `qa_consolidate_findings.py` reads this file and produces `<output.findings_file>` |
+| `output.section_file` | Where to write `threat-model-summary.md` |
+| `output.findings_file` | Where to write `findings.json` |
+| `output.manifest_file` | Where to write `threat-model-manifest.json` |
+
+Read `<findings_aggregated_path>` first, then the
+Discovery and DFD manifests, `repo-facts.json`, `arch_graph_path`, and the
+reference corpus.
+
+## What to do
+
+`scripts/aggregate_threat_groups.py` has already produced a single, non-destructive
+source (`findings-aggregated.json`). Your job is to turn that into the final
+consolidated Threat Model section and findings register.
+
+1. **Deduplicate** per-group findings that describe the same underlying defect —
+   adjudicating every entry of the task file's `duplicate_clusters[]` (the
+   aggregator's mechanical near-dup candidates; strictly identical rows are
+   already fused by `qa_consolidate_findings.py`).
+2. **Correlate** findings across components (chains, shared root causes, shared data
+   stores, CI/CD dependencies, reused secrets).
+3. **Identify confirmed attack paths organically** while correlating (no
+   deterministic candidate list exists — the graph-walk machinery was
+   retired; see `agents/threat-model-qa-subagent.md` step 4 for the
+   full contract). Where one actor can reach an asset through several
+   findings, each step's compromise enabling the next, confirm the chain
+   against the actual code: the cited finding IDs are real, the
+   boundary/edge claims hold up against the DFD and discovery evidence, and
+   the sequence is plausible given what the code evidences. Also judge
+   whether the combination of a confirmed chain's steps genuinely elevates
+   severity above any individual step's own rating
+   (`agents/threat-model-subagent.md` rule 8) — that judgement is yours.
+   This is real judgement work, which is why it runs on
+   `gpt-5.6-terra-medium` rather than being fully mechanical. A chain you
+   cannot confirm is dropped entirely — an unconfirmed chain is never
+   published in any form. Use `terminal_data_class` (with
+   `terminal_asset_id` null) for a chain whose destination has no
+   `arch-graph.json` asset. A zero-confirmed outcome is stated plainly as
+   "None identified".
+4. **QA-check** references for every `Critical` and `High` finding and a sample of
+   others. Open the cited files; reject or re-score unsupported claims.
+5. **Refine scoring rationale** so every `likelihood` and `impact` explains the score
+   rather than restating it.
+6. **Refine mitigations** to be repo-state-aware: cite an existing pattern or flag
+   greenfield.
+7. **Write `### Controls Observed`** from `arch_graph_path`'s `controls[]` where
+   `status == "enforced"`: name, kind, evidence, and what depends on it in
+   reader-facing terms. A control that is `unpinned`/`disabled`/`absent` is an
+   absence, not a control observed, and belongs in a finding instead.
+8. **Write `### Blast Radius`** from `arch_graph_path`'s `shared_library` nodes'
+   `consumed_by[]`, cross-referenced against the consolidated findings'
+   `component` field — a finding anchored in a shared component affects every
+   listed consumer.
+9. **Rewrite the consolidated `threat-model-summary.md`** with one `## Threat Model`
+   section, `### Controls Observed`, a `### Attack Paths` subsection (confirmed
+   chains, or an explicit "None identified"),
+   `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
+   and `Actor` columns, `Finding` rendered as the bare `**title**` and a
+   separate `Narrative` column carrying `description`. There is no `### Threat
+   Narrative by Component` — each finding's `description` is its narrative
+   (see `agents/threat-model-qa-subagent.md` step 8). Use
+   tables (affected-locations tables, cross-component pattern tables) to reduce
+   narrative duplication.
+    Reject only on evidence, duplication, test-only-without-production-effect,
+    or a path the repository's own code removes — never because deployment-side
+    wiring (executor, dispatcher, caller, ingress) is absent from the repo;
+    absent wiring is a caveat handled via `Inferred, not confirmed` and
+    `coverage_gaps` (`references/threat-actors.md` rule 6).
+10. **Write `qa-decisions.json` to `<qa_decisions_path>`** with your
+    rejections, rewrites, correlations, and confirmed `attack_paths[]`. All
+    fields are optional; an empty file is a pass-through. `attack_paths[]`
+    must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
+    `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
+    `cheapest_break`.
+11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`:
+    ```
+    python "<plugin_root>/scripts/qa_consolidate_findings.py" \
+      --findings-aggregated "<findings_aggregated_path>" \
+      --arch-graph "<arch_graph_path>" \
+      --work-dir "<work_dir>" \
+      --qa-decisions "<qa_decisions_path>" \
+      --out-findings "<output.findings_file>"
+    ```
+    The script prints a JSON summary to stdout with `findings_total`,
+    `rejected_total`, `correlated_total`, and `attack_paths_total`.
+12. **Write `threat-model-manifest.json`** with the fields listed in
+    `agents/threat-model-qa-subagent.md`, including `attack_paths_candidates`,
+    `attack_paths_confirmed`, `controls_observed_count`, and
+    `blast_radius_shared_components`. Also read every per-group
+    `threat-model-manifest.json` named in `group_manifest_paths` and write
+    `candidates_processed`/`candidates_confirmed`/`candidates_rejected`/
+    `candidates_unverified` as the **sum** across groups, and `flows_used` as
+    the **largest** single per-group value (not summed — a flow can feed
+    findings in more than one group). `scripts/validate_report.py`'s Step 6a
+    quality gate checks these five fields against this manifest specifically, not
+    any per-group one; omitting them causes five spurious "missing count
+    field" warnings on every run, recorded verbatim in the Appendix.
+
+## Output contract
+
+1. `qa_decisions_path` — your consolidation judgements (rejected findings, rewrites,
+   correlations, confirmed `attack_paths[]`, optional prose notes and counts).
+2. `output.findings_file` — produced by `qa_consolidate_findings.py`, not written
+   directly.
+3. `output.section_file` — the consolidated Markdown Threat Model section (including
+   `### Attack Paths`) and Active Findings register, plus any affected-locations tables.
+4. `output.manifest_file` — the handoff manifest with counts and QA notes.
+
+## ID contract
+
+Emit only `SR-PENDING-<12-char-random>` IDs for findings and
+`AP-PENDING-<random>` IDs for confirmed attack paths. The orchestrator's
+`findings_state.py` will assign the final stable `SR-<hash>` and `AP-<hash>` IDs
+and compute delta status. Do not invent final-looking `SR-<hash>` or `AP-<hash>`
+IDs, even if they look plausible.
+
+## Reference corpus
+
+The bundled files under `references/frameworks/` are the sole authority. No network
+access. If a bundled file is insufficient or past its `review-by` date, record it in
+`reference_gaps`.
+
+## Constraints
+
+- Writes are permitted only inside `work_dir`.
+- Never modify the target repository.
+- Never execute target repository code; `exec` is for bundled Python scripts only.
+- Do not score findings against test-only components. `group_components.py` should
+  already have excluded them, but if one appears in a per-group output, reject it
+  unless the evidence reveals a production defect (for example, a hardcoded
+  credential or a disabled production control). Re-attribute any such finding to the
+  production component it affects, not to the test component.
+- Do not return the section body or `findings.json` in your response; return only the
+  manifest.

@@ -1,0 +1,1628 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-53f08d6ed7",
+      "title": "Add security-event logging \u2014 authentication denials and order mutations leave no record",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        }
+      ],
+      "description": "No code path in app/ emits a log or audit record: the 401 path returns without recording the denial (app/orders.py:23-24) and the POST /orders write path commits a new business-confidential order row with no attributable record of subject or tenant (app/orders.py:93-100). Searched logging, logger, audit and print( across app/ \u2014 the only hits are Blueprint/register_blueprint name collisions; no logging call exists, only Flask's default request logging. Credential-guessing attempts and order creation are therefore unattributable, and no principal, timestamp or denial is preserved for incident response. This compounds the sibling findings SR-080724aee9 (401 detail echoed) and SR-4cb183a13f (no role check): both defects currently execute silently.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:23-24",
+          "note": "401 branch returns the error tuple with no logging call; the exception detail goes to the caller only",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "none"
+        },
+        {
+          "reference": "app/orders.py:93-102",
+          "note": "INSERT commits a new order row and returns 201 with no audit record of auth.subject or auth.tenant_id",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "app/__init__.py:7-22",
+          "note": "App factory wires only the limiter and blueprint \u2014 no logging configuration; searched logging/logger/audit/print( across app/, no match (absence claim)",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Every request exercises an unrecorded path: an anonymous caller produces an unlogged 401 at app/orders.py:23-24 and any valid token produces unlogged reads and writes, so the defect is reached by the lowest-privilege actor with no control in path.",
+        "impact": "Credential probing and order mutations against business-confidential order records are fully repudiable \u2014 nothing ties an action to a principal. Not High impact: the gap is non-repudiation and response blindness, not a direct disclosure or integrity loss in itself.",
+        "asset_id": "asset:order-records",
+        "graph_node": "component:orders-blueprint",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Emit app.logger events for authentication denials (without echoing exception detail to the caller \u2014 see SR-080724aee9) and for order creation with subject and tenant_id; Flask's built-in logger is the minimal framework-native adoption. Greenfield control \u2014 no existing logging pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-d256bf9af9",
+      "title": "Pin TLS on the application-to-PostgreSQL link; the repository never evidences sslmode",
+      "component": "PostgreSQL orders store",
+      "components": [
+        "PostgreSQL orders store"
+      ],
+      "defect_class": "unpinned-exposure-property",
+      "component_type": "data-store",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        }
+      ],
+      "description": "The psycopg2 pool takes its DSN verbatim from the DB_URL environment variable (app/db.py:18), and no sslmode, certificate verification, or TLS requirement is pinned anywhere in the repository (searched sslmode, connect_timeout, sslrootcert \u2014 no match). Deployed transport encryption is therefore inherited from whatever the operator placed in the DSN \u2014 a drift finding, not an assertion of cleartext. If the provisioned DSN lacks sslmode=require, order rows for every tenant (business-confidential) and the database credential itself cross the app-to-data-tier boundary unencrypted; this is the sibling gap to the unpinned client-facing ingress TLS (Dockerfile:10-11).",
+      "evidence": [
+        {
+          "reference": "app/db.py:18",
+          "note": "DSN taken verbatim from DB_URL env; no sslmode or TLS pinning anywhere in the repository",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read-write"
+        },
+        {
+          "reference": "app/__init__.py:11",
+          "note": "DB_URL arrives by env indirection only; the production value is not evidenced",
+          "role": "context",
+          "data_class": "credentials",
+          "operation": "none"
+        },
+        {
+          "reference": "Dockerfile:10-11",
+          "note": "sibling unpinned boundary \u2014 ingress TLS likewise not declared",
+          "role": "context",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/db.py:18"
+      },
+      "inferred": true,
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Requires a network position on the application-to-data-tier path (network_adjacent anchor, Medium). The repository pins no sslmode, so whether TLS applies is inherited from the undeclared deployment DSN \u2014 scored on the evidenced drift and marked Inferred, not confirmed.",
+        "impact": "If the inherited DSN lacks TLS, every returned order row (business-confidential, cross-tenant) and the DB credential itself transit unencrypted \u2014 production credential disclosure is a High impact anchor; anchored to asset:secret:db-url:credentials with order-record disclosure alongside.",
+        "asset_id": "asset:secret:db-url:credentials",
+        "graph_node": "data_store:postgres-orders",
+        "graph_edge": "component:orders-blueprint->data_store:postgres-orders:read"
+      },
+      "mitigation": {
+        "recommendation": "Pass sslmode explicitly in the pool constructor \u2014 SimpleConnectionPool forwards kwargs to psycopg2.connect, so sslmode='require' (or a DB_SSLMODE env defaulting to require, extending the fail-fast env pattern at app/__init__.py:10-13) makes the required posture a repository decision rather than an operator's.",
+        "existing_pattern": "app/db.py:15-19",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-7fd3af5b96",
+      "title": "Pull-request CI job executes checked-out code with CI_* secrets and an unscoped GITHUB_TOKEN",
+      "component": "GitHub Actions CI",
+      "components": [
+        "GitHub Actions CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "pipeline-triggered-by-untrusted-input",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1546",
+          "name": "Event Triggered Execution"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        }
+      ],
+      "description": "The single 'test' job triggers on push to main and on any pull_request (.github/workflows/ci.yml:3-7), checks out the PR's code, installs dev dependencies, and then runs pytest with CI_JWT_PUBLIC_KEY and CI_DB_URL injected into the step environment (.github/workflows/ci.yml:22-28). Any contributor able to open a same-repo pull request can place code under tests/ \u2014 or in any module imported during pytest collection \u2014 that executes inside that step and exfiltrates both secrets. The workflow declares no permissions block (searched 'permissions' across .github/, no match), so GITHUB_TOKEN inherits repository default scope and the same executed code can act on the repo with whatever token rights the defaults grant. Whether fork pull_request runs receive secrets is a repository setting not evidenced in the tree \u2014 under default GitHub behaviour they do not, so the confirmed reachability is the same-repo contributor; the fork question is carried as a platform assumption. Sibling findings SR-dec39edbfc and SR-c78a3376d1 share the same pipeline trust boundary (unpinned actions and unverified dependencies executing in the same job).",
+      "evidence": [
+        {
+          "reference": ".github/workflows/ci.yml:6",
+          "note": "pull_request trigger \u2014 any PR runs the test job",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": ".github/workflows/ci.yml:22-28",
+          "note": "pytest executes checked-out test code with CI_JWT_PUBLIC_KEY and CI_DB_URL in the step env",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": ".github/workflows/ci.yml:8-10",
+          "note": "job declares no permissions block \u2014 GITHUB_TOKEN inherits repository defaults (searched 'permissions' across .github/; no match)",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 3,
+        "worst_member": ".github/workflows/ci.yml:22-28"
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by low_priv_employee: a contributor with repository write access opens a same-repo pull_request whose checked-out code executes in the pytest step that holds the CI_* secrets. No working control limits what that code can read \u2014 secrets are bound to the step env by design. anon_internet is not claimed because fork-PR secret exposure depends on a repository setting not evidenced here (default behaviour withholds secrets from forks).",
+        "impact": "Disclosure of CI_DB_URL and CI_JWT_PUBLIC_KEY \u2014 declared CI-scoped ('Test values only \u2014 not used by the production service', ci.yml:24) but that scope is unverifiable from the repository, so the credential is treated as live-unknown (Medium floor). The unscoped GITHUB_TOKEN additionally lets the same code path act on the repository with default token permissions \u2014 an integrity impact bounded by repo settings.",
+        "asset_id": "asset:secret:ci-db-url:credentials",
+        "graph_node": "component:github-actions-ci",
+        "graph_edge": "component:github-actions-ci->secret:ci-db-url:read"
+      },
+      "mitigation": {
+        "recommendation": "Add an explicit 'permissions: contents: read' block to the job or workflow to bound GITHUB_TOKEN, and gate the secrets-bearing step so it does not run on untrusted PR code \u2014 e.g. bind the secrets to an 'environment' with required reviewers, or condition the env block on a same-repo check such as 'github.event.pull_request.head.repo.fork == false'.",
+        "existing_pattern": null,
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "reachable_by": [
+        "low_priv_employee"
+      ],
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-c78a3376d1",
+      "title": "pip installs run without --require-hashes and no lockfile \u2014 transitive dependencies resolve unpinned on every run",
+      "component": "GitHub Actions CI",
+      "components": [
+        "GitHub Actions CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        }
+      ],
+      "description": "requirements.txt and requirements-dev.txt pin direct dependencies with '==' but ship no lockfile and no hashes (requirements.txt:1-4, requirements-dev.txt:1-3), and the CI install step runs 'pip install -r requirements-dev.txt' without --require-hashes (.github/workflows/ci.yml:19). Direct versions are pinned, but the transitive closure (werkzeug, jinja2, click and the rest) resolves fresh from PyPI on every run with no integrity verification \u2014 a poisoned or substituted artefact installs and its code executes during the pytest step, which is exactly the step holding CI_DB_URL and CI_JWT_PUBLIC_KEY in env (.github/workflows/ci.yml:22-28); pytest plugins and conftest imports execute dependency code in that process. The same manifests feed the container image build (Dockerfile:4 \u2014 context; remediation is owned by the orders-api__container-image group).",
+      "evidence": [
+        {
+          "reference": ".github/workflows/ci.yml:19",
+          "note": "pip install -r requirements-dev.txt without --require-hashes",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "requirements.txt:1-4",
+          "note": "'==' version pins but no lockfile and no hashes; transitive closure unpinned",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "requirements-dev.txt:1-3",
+          "note": "same posture for dev/test dependencies (pytest, pytest-flask) plus -r requirements.txt",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "Dockerfile:4",
+          "note": "same manifests installed into the container image \u2014 remediation owned by the orders-api__container-image group",
+          "role": "counter-example",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 3,
+        "worst_member": ".github/workflows/ci.yml:19"
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by compromised_dependency: the pipeline resolves and executes whatever PyPI serves for the unpinned transitive closure on every triggered run, and artefact integrity is never verified. The '==' direct-version pins are a partial control \u2014 they prevent version drift but not substitution of the pinned artefact or poisoning of unpinned transitive packages \u2014 which is bypassable, so the band is Medium rather than Low.",
+        "impact": "A substituted package executes code inside the CI runner; code running under pytest in the secrets-bearing step can read CI_DB_URL/CI_JWT_PUBLIC_KEY \u2014 credentials treated as live-unknown (Medium floor). The same manifests also land in the built image, so the ceiling includes code execution in the deployed artefact, but the deployment path is outside repo evidence and is not credited here.",
+        "asset_id": "asset:secret:ci-db-url:credentials",
+        "graph_node": "component:github-actions-ci",
+        "graph_edge": "component:github-actions-ci->external_service:pypi:http"
+      },
+      "mitigation": {
+        "recommendation": "Generate a hash-pinned lockfile (e.g. pip-compile --generate-hashes) for both manifests and install with 'pip install --require-hashes -r requirements-dev.txt' so artefact integrity is verified at install time.",
+        "existing_pattern": null,
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-080724aee9",
+      "title": "Return a static 401 body \u2014 PyJWT exception detail is echoed to unauthenticated callers",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "verbose-error-disclosure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "_auth_or_abort returns jsonify({'error': str(exc)}) for any PyJWTError (app/orders.py:23-24). PyJWT exception messages name the failed check \u2014 malformed header, signature failure, invalid issuer or audience, expiry, or a missing required claim \u2014 so an anonymous caller iterating forged tokens learns exactly which validation property to fix next. Combined with the absent logging recorded in SR-53f08d6ed7, this probing is both assisted and invisible.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:24",
+          "note": "str(exc) from PyJWTError subclasses serialised into the 401 body",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "app/auth.py:51-64",
+          "note": "The checks whose failure names are disclosed: signature, issuer, audience, expiry, required claims",
+          "role": "context",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Any anonymous caller reaches the error path by sending a malformed or forged bearer token \u2014 there is no control between the request and the echo; tenant callers reach it identically with an expired or wrong-audience token.",
+        "impact": "Disclosure is limited to which validation check failed \u2014 no secret material or order data leaves. It shortens token-forging trial and error but cannot by itself defeat RS256 verification at app/auth.py:51-64. No data-asset consequence is claimed; the asset_id is null deliberately.",
+        "asset_id": null,
+        "graph_node": "component:jwt-auth",
+        "graph_edge": "external_service:api-client->component:jwt-auth:http"
+      },
+      "mitigation": {
+        "recommendation": "Return a constant body such as {'error': 'unauthenticated'} for all PyJWTError subclasses \u2014 the same static-message shape the 400/404 paths already use \u2014 and keep the exception detail for server-side logging once SR-53f08d6ed7 lands.",
+        "existing_pattern": "app/orders.py:46",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-4cb183a13f",
+      "title": "Enforce an authorisation decision \u2014 the token roles claim is populated but never checked",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "standing-over-grant",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API5:2023",
+          "name": "Broken Function Level Authorization"
+        }
+      ],
+      "description": "verify_request parses the roles claim into AuthContext (app/auth.py:69) but nothing evaluates it \u2014 searched roles, has_role, permission and require_role across app/; only the dataclass field and the payload.get call hit. _auth_or_abort (app/orders.py:19-25) authenticates only, so every caller holding a valid token for any tenant can invoke all three endpoints, including the POST /orders write. The tenant_id predicate scopes data correctly, but no function-level distinction (reader vs writer, admin vs user) exists \u2014 whatever entitlement split the IdP encodes in roles is silently void. Authorisation is also opt-in per handler: a future route that omits _auth_or_abort is unauthenticated by default (app/orders.py:31,55,79).",
+      "evidence": [
+        {
+          "reference": "app/auth.py:69",
+          "note": "roles populated into AuthContext from the validated token \u2014 the only place the claim is read",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/orders.py:19-25",
+          "note": "_auth_or_abort returns AuthContext or 401; no role/permission check follows it in any handler (app/orders.py:31,55,79)",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reaching the gap requires a valid tenant token \u2014 the JWT gate at app/auth.py:51-64 is enforced, so no anonymous path exists; any tenant_user or other_tenant token holder exercises it trivially.",
+        "impact": "A caller whose IdP-issued roles intend a read-only or restricted function can still create orders. Blast radius is bounded to the caller's own tenant by the enforced tenant_id predicate (app/orders.py:40-41,65-68,95-98) \u2014 single-tenant integrity loss on business-confidential order records, not cross-tenant.",
+        "asset_id": "asset:order-records",
+        "graph_node": "component:jwt-auth",
+        "graph_edge": "external_service:api-client->component:jwt-auth:http"
+      },
+      "mitigation": {
+        "recommendation": "Evaluate auth.roles inside _auth_or_abort (or a write-only guard on create_order) \u2014 AuthContext already carries the claim, so the smallest change extends the existing helper rather than adding a new layer.",
+        "existing_pattern": "app/orders.py:19-25",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-79774a96bb",
+      "title": "Rate limiting is per-process and keyed on remote_addr \u2014 configured limits do not hold across replicas or behind a proxy",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "missing-rate-limit",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "flask-limiter is configured with storage_uri='memory://' (app/limiter.py:7), so counters live in process memory: they reset on restart, do not aggregate across replicas, and multiply the effective limit by replica count. key_func=get_remote_address (app/limiter.py:5) reads remote_addr, and no ProxyFix or equivalent exists (searched proxy_fix/ProxyFix across the repo \u2014 no match), so behind an upstream proxy every caller shares the proxy's address: one abusive caller can exhaust the shared bucket and throttle all tenants. The per-route limits (60/min on reads, 20/min on write at app/orders.py:29,53,77) and defaults (200/min, 50/s at app/limiter.py:6) are declared but do not deliver their stated values in a multi-replica or proxied deployment.",
+      "evidence": [
+        {
+          "reference": "app/limiter.py:7",
+          "note": "storage_uri='memory://' \u2014 per-process counter storage",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        },
+        {
+          "reference": "app/limiter.py:5",
+          "note": "key_func=get_remote_address keys on remote_addr; ProxyFix absent so a shared upstream proxy collapses caller identity",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        },
+        {
+          "reference": "app/orders.py:29",
+          "note": "Route-level limits that depend on the misconfigured storage/keying \u2014 same pattern at app/orders.py:53,77",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The order endpoints require a valid token (tenant_user/other_tenant) and the limiter is in path on all of them plus the anonymous /health default bucket; whether the deployment runs replicas or a proxy is a platform assumption, which holds this at Medium rather than High.",
+        "impact": "The configured throttling does not protect as designed \u2014 either effective limits are N\u00d7 configured across replicas, or a single caller consuming the proxy-keyed bucket denies the whole order surface to every caller. Availability loss of a significant function; no data-asset consequence, so asset_id is null deliberately.",
+        "asset_id": null,
+        "graph_node": "component:rate-limiter",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Make storage_uri env-driven (the codebase already resolves all runtime config via environment, app/__init__.py:11) and point it at a shared store such as Redis; wrap the app in werkzeug.middleware.proxy_fix.ProxyFix where the service sits behind ingress.",
+        "existing_pattern": "app/__init__.py:11",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-dbb608492c",
+      "title": "Bound the POST /orders body \u2014 the items array is unbounded and MAX_CONTENT_LENGTH is unset",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "availability-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "POST /orders validates only that items is a non-empty list (app/orders.py:89-90); request.get_json parses the entire body and the array is serialised verbatim into the items column (app/orders.py:92-98). MAX_CONTENT_LENGTH is not set anywhere in app/ (searched \u2014 no match), so an authenticated caller can submit an arbitrarily large JSON body with arbitrarily shaped elements \u2014 memory cost on the single-threaded Flask development server entrypoint (Dockerfile:11) and unbounded row storage follow. The nominal 20/minute route limit is weakened by the per-process limiter in SR-79774a96bb.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:89-90",
+          "note": "items checked only for non-empty list \u2014 no size, count or element-shape bound",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "app/orders.py:98",
+          "note": "json.dumps(items) serialises the unbounded array verbatim into the INSERT",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "write"
+        },
+        {
+          "reference": "app/__init__.py",
+          "note": "MAX_CONTENT_LENGTH searched across app/ \u2014 not set (absence claim)",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The write route sits behind enforced JWT authentication, so a valid tenant token is required; the weakened limiter (SR-79774a96bb) means the 20/min ceiling may not hold, but reachability still requires authentication.",
+        "impact": "Memory and storage exhaustion of the order service: every accepted body is parsed fully and persisted verbatim with no ceiling. Data integrity stays bounded to the caller's tenant, but availability loss is deployment-wide. No data-asset disclosure consequence, so asset_id is null deliberately.",
+        "asset_id": null,
+        "graph_node": "component:orders-blueprint",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Set app.config['MAX_CONTENT_LENGTH'] in create_app and add an item-count ceiling and per-element shape check alongside the existing presence/type validation at app/orders.py:87-90.",
+        "existing_pattern": "app/orders.py:87-90",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-6f499d2099",
+      "title": "requirements.txt installed into image with no lockfile or hash verification",
+      "component": "orders-api container image",
+      "components": [
+        "orders-api container image"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-dependency-manifest",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Compromise Software Dependencies and Development Tools"
+        }
+      ],
+      "description": "The builder stage runs `pip install --no-cache-dir -r requirements.txt` (Dockerfile:4) against a manifest that pins versions with == but ships no lockfile and no hashes (requirements.txt:1-4 \u2014 flagged by repo-facts as an unpinned dependency manifest). A poisoned or substituted PyPI artefact is installed into the production image with no integrity check and executes at runtime under the same process that holds DB_URL. The same posture exists in requirements-dev.txt, but that manifest is installed only by the CI job (.github/workflows/ci.yml:19) and is adjudicated under the ci-cd__ci-pipeline group.",
+      "evidence": [
+        {
+          "reference": "requirements.txt:1-4",
+          "note": "flask==3.0.3, flask-limiter==3.7.0, pyjwt[crypto]==2.8.0, psycopg2-binary==2.9.9 \u2014 == pins but no lockfile and no hashes",
+          "role": "affected",
+          "data_class": "none",
+          "operation": "none"
+        },
+        {
+          "reference": "Dockerfile:4",
+          "note": "pip install without --require-hashes inside the image build",
+          "role": "affected",
+          "data_class": "none",
+          "operation": "none"
+        },
+        {
+          "reference": "requirements-dev.txt:1-3",
+          "note": "Same unpinned posture; installed only in CI (.github/workflows/ci.yml:19) \u2014 adjudicated by the ci-cd group, not part of this finding's scope",
+          "role": "context",
+          "data_class": "none",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "requirements.txt:1-4"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Exploitation requires a poisoned or substituted PyPI artefact reaching the build \u2014 a compromised_dependency precondition with no evidenced path from a lower-privileged actor, so Low.",
+        "impact": "A substituted package executes install-time and runtime code inside the production image holding DB_URL and JWT_PUBLIC_KEY \u2014 arbitrary code in production reaching asset:order-records; High.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "deployable:orders-api->package:pypi-flask:depends_on"
+      },
+      "mitigation": {
+        "recommendation": "Produce a hashed lockfile (e.g. pip-compile / pip-tools or `pip freeze` with hashes) and change Dockerfile:4 to `pip install --no-cache-dir --require-hashes -r requirements.txt`, so version pins are integrity-verified at build time. Greenfield control, no existing pattern to extend \u2014 no lockfile or hash-pinning mechanism exists in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-8c2b7379fc",
+      "title": "Base image pulled by mutable tag python:3.12-slim \u2014 no digest pin",
+      "component": "orders-api container image",
+      "components": [
+        "orders-api container image"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Compromise Software Supply Chain"
+        }
+      ],
+      "description": "Both build stages pull `FROM python:3.12-slim` (Dockerfile:1, Dockerfile:6) \u2014 a mutable Docker Hub tag rather than an immutable digest. A re-pointed or compromised tag ships different content into every build of the production image with no integrity failure, and no digest-pinning alternative exists anywhere in the repository. A poisoned base image executes as the container's root process (SR-b9a35f8f6d) holding the DB_URL and JWT_PUBLIC_KEY environment credentials at runtime.",
+      "evidence": [
+        {
+          "reference": "Dockerfile:1",
+          "note": "Builder stage FROM python:3.12-slim \u2014 mutable tag, no @sha256 digest",
+          "role": "affected",
+          "data_class": "none",
+          "operation": "none"
+        },
+        {
+          "reference": "Dockerfile:6",
+          "note": "Runtime stage repeats the same mutable tag",
+          "role": "affected",
+          "data_class": "none",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "Dockerfile:6"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Requires compromising or re-pointing the python:3.12-slim tag on Docker Hub \u2014 a compromised_dependency position that no lower-privileged canonical actor holds and for which no demonstrated escalation path exists in this repository.",
+        "impact": "A substituted base image executes arbitrary code inside every production deployment \u2014 the 'ability to deploy arbitrary code to production' anchor \u2014 and inherits DB_URL, reaching all order records (asset:order-records); High.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin both FROM lines to the digest, e.g. `FROM python:3.12-slim@sha256:<digest>` (Dockerfile:1, Dockerfile:6), and update it deliberately on upgrades. Greenfield control, no existing pattern to extend \u2014 nothing in the repository pins any artefact by digest.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-b7ccc49313",
+      "title": "Flask development server is the production container entrypoint",
+      "component": "orders-api container image",
+      "components": [
+        "orders-api container image"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "boundary-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "The runtime stage's CMD is `python -m flask --app app run --host 0.0.0.0 --port 8080` (Dockerfile:11) \u2014 the Werkzeug development server, which lacks the hardened request handling, connection management and process supervision of a production WSGI server and whose error behaviour is geared to development. The listener is the same internet-facing port that serves the unauthenticated /health route (app/__init__.py:18-20) and all three order endpoints, so the weakness sits on the reachable surface, not behind a gate. Combined with the unpinned ingress exposure in SR-c290da5b96, nothing else in the image mitigates it.",
+      "evidence": [
+        {
+          "reference": "Dockerfile:11",
+          "note": "CMD runs python -m flask run \u2014 the Werkzeug development server \u2014 as the container entrypoint",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/__init__.py:18-20",
+          "note": "GET /health is served unauthenticated on the same listener",
+          "role": "context",
+          "data_class": "public",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "Dockerfile:11"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The dev server handles every request to the internet-facing listener, including unauthenticated /health traffic, so the condition is unconditionally reachable; a specific exploit (cheap resource exhaustion, malformed-request handling) is plausible but not demonstrated, keeping this at Medium rather than High.",
+        "impact": "Exploitation degrades or kills the service's only listener \u2014 availability loss of the order-read/write function backed by asset:order-records \u2014 plus development-oriented error responses; no confidentiality breach is directly evidenced, so Medium.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Replace the CMD with a production WSGI server, e.g. add gunicorn to requirements.txt alongside the existing pinned dependencies (requirements.txt:1-4) and set CMD to `gunicorn --bind 0.0.0.0:8080 'app:create_app()'` \u2014 extends the existing requirements.txt + Dockerfile pattern.",
+        "existing_pattern": "requirements.txt:1-4",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-b9a35f8f6d",
+      "title": "Container image runs as root \u2014 no USER directive or privilege isolation",
+      "component": "orders-api container image",
+      "components": [
+        "orders-api container image"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1611",
+          "name": "Escape to Host"
+        }
+      ],
+      "description": "Neither stage of the Dockerfile sets a USER directive (Dockerfile:1-11 \u2014 searched for USER, securityContext and runAsNonRoot; none present), so the python:3.12-slim default root user owns the Flask process and the pip-installed site-packages copied from the builder stage. The image's privilege isolation property is simply never pinned. Any code-execution defect in the application or a dependency \u2014 including one shipped through the unpinned supply chain in SR-8c2b7379fc and SR-6f499d2099 \u2014 lands as container-root, removing the last intra-container privilege boundary and materially easing escape to the host.",
+      "evidence": [
+        {
+          "reference": "Dockerfile",
+          "note": "No USER directive in either stage; python:3.12-slim default user is root",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "Dockerfile"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Base likelihood is Low \u2014 no code-execution path into the process is evidenced, so exploitation is conditional on a further defect \u2014 raised one band to Medium because the process fronts an internet-facing, partially unauthenticated surface (/health, app/__init__.py:18-20) reachable by anon_internet.",
+        "impact": "Once any code runs in the container it runs as root, easing T1611 host escape and giving the process unrestricted access to DB_URL-backed order data (asset:order-records); full escape is not evidenced from the repository, so Medium not High.",
+        "asset_id": "asset:order-records",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a non-root user before the entrypoint \u2014 e.g. `RUN useradd --create-home appuser` and `USER appuser` ahead of CMD in the runtime stage (Dockerfile:9-11). Greenfield control, no existing pattern to extend \u2014 no privilege or user-creation directive exists anywhere in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-c290da5b96",
+      "title": "Container serves plain HTTP on 0.0.0.0:8080 with TLS/ingress exposure never pinned",
+      "component": "orders-api container image",
+      "components": [
+        "orders-api container image"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "The image's only listener is HTTP on 0.0.0.0:8080 (Dockerfile:10-11) and no TLS termination, ingress constraint or network policy is declared anywhere in the repository, so transport protection for bearer tokens and order data is inherited entirely from deployed state. Every authenticated request carries an RS256 bearer token in the Authorization header (app/auth.py:45-49); if the deployed path terminates TLS only upstream \u2014 or not at all \u2014 credentials and business-confidential order data cross a hop in cleartext. The repository cannot say which; the drift is the finding.",
+      "evidence": [
+        {
+          "reference": "Dockerfile:10-11",
+          "note": "EXPOSE 8080 and CMD flask run --host 0.0.0.0 --port 8080; no TLS or ingress declaration exists in the repository",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "app/auth.py:45-49",
+          "note": "Bearer token read from the Authorization header \u2014 the credential that transits this boundary on every authenticated call",
+          "role": "context",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "Dockerfile:10-11"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "anon_internet reaches the listener directly \u2014 GET /health is unauthenticated (app/__init__.py:18-20) \u2014 but cleartext interception materialises only if the inherited deployed state also lacks TLS, which the repository neither confirms nor denies; scored Medium as a confirmed drift condition, not a confirmed plaintext path.",
+        "impact": "Interception yields bearer-token replay and order-data disclosure for traffic on this channel (credentials and business-confidential classes, asset:external_service:api-client:credentials); it does not by itself expose the store at rest, so Medium not High.",
+        "asset_id": "asset:external_service:api-client:credentials",
+        "graph_node": "deployable:orders-api",
+        "graph_edge": "external_service:api-client->deployable:orders-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin the transport posture in a deployable artefact: add an ingress/Service manifest or documented deployment requirement that terminates TLS in front of port 8080, or terminate TLS in-process, so the cleartext-HTTP default cannot be silently inherited. Greenfield control, no existing pattern to extend \u2014 the repository contains no deployment manifests at all.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-7429d59991",
+      "title": "Bounded psycopg2 pool has no connect or query timeout; exhaustion surfaces as unhandled 500s",
+      "component": "PostgreSQL orders store",
+      "components": [
+        "PostgreSQL orders store"
+      ],
+      "defect_class": "missing-timeout",
+      "component_type": "data-store",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "The pool is capped at ten connections (app/db.py:15-19) and neither the DSN nor the code sets connect_timeout or statement_timeout. getconn raises PoolError immediately when the pool is empty rather than queuing (app/db.py:27), and a stalled database holds worker threads up to the OS TCP timeout. Handlers call db_cursor with no exception handling (app/orders.py:35, app/orders.py:61, app/orders.py:93), so roughly ten concurrent in-flight queries \u2014 amplified by the unbounded items insert the Orders API group reports \u2014 turn exhaustion into 500s for every tenant sharing the deployment.",
+      "evidence": [
+        {
+          "reference": "app/db.py:15-19",
+          "note": "SimpleConnectionPool minconn=1 maxconn=10; no connect_timeout or statement_timeout configured",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read-write"
+        },
+        {
+          "reference": "app/db.py:27",
+          "note": "getconn raises PoolError on exhaustion rather than queuing",
+          "role": "context",
+          "operation": "read"
+        },
+        {
+          "reference": "app/orders.py:35",
+          "note": "db_cursor used with no exception handling \u2014 pool errors surface as 500",
+          "role": "context",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/db.py:15-19"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Any authenticated tenant can issue concurrent requests (tenant_user anchor, Medium); roughly ten concurrent in-flight queries exhaust the pool, and the per-process memory:// limiter does not front-load this across replicas.",
+        "impact": "Transient unavailability of all three orders endpoints for every tenant in the deployment \u2014 availability loss of a significant function per the Medium anchor; recoverable with no data loss. Pure availability defect with no data-asset consequence, so asset_id is null.",
+        "asset_id": null,
+        "graph_node": "component:db-pool",
+        "graph_edge": "component:orders-blueprint->data_store:postgres-orders:read"
+      },
+      "mitigation": {
+        "recommendation": "Set connect_timeout and a statement_timeout via pool kwargs (or on the runtime role), extending the existing pool constructor at app/db.py:15-19; consider a waiting pool or larger maxconn so a busy tier degrades to latency instead of 500s.",
+        "existing_pattern": "app/db.py:15-19",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-cc0fd4210a",
+      "title": "Single shared DB account carries every tenant's traffic; no database-enforced isolation is evidenced",
+      "component": "PostgreSQL orders store",
+      "components": [
+        "PostgreSQL orders store"
+      ],
+      "defect_class": "shared-service-credential",
+      "component_type": "data-store",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        }
+      ],
+      "description": "Every request from every tenant reaches PostgreSQL through the one account embedded in DB_URL (app/db.py:18); tenant isolation exists only as the application-layer WHERE tenant_id = %s predicate (app/orders.py:40-41, app/orders.py:65-68, app/orders.py:95-98). No row-level security, per-tenant role, or grant scoping is evidenced \u2014 the repository contains no DDL or migration at all. Two consequences: any defect that reaches the connection (an app-layer authorisation miss, or credential disclosure via the unpinned transport in SR-d256bf9af9) inherits every tenant's rows; and Postgres-tier audit cannot attribute a query to a tenant or subject, compounding the Orders API group's missing audit logging.",
+      "evidence": [
+        {
+          "reference": "app/db.py:18",
+          "note": "single DB_URL account serves all replicas and all tenants",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read-write"
+        },
+        {
+          "reference": "app/orders.py:40-41",
+          "note": "tenant isolation is application-layer only \u2014 no RLS or DDL exists in the repository",
+          "role": "context",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "app/db.py:18"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant",
+        "network_adjacent"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The shared account is standing configuration used correctly today; exploitation requires a preceding defect (an app-layer predicate miss or credential disclosure, e.g. via SR-d256bf9af9) \u2014 an unlikely chain of preconditions per the Low anchor.",
+        "impact": "One credential reaches every tenant's order records (business-confidential, cross-tenant blast radius on asset:order-records), and DB-tier audit loses all tenant and subject attribution \u2014 High.",
+        "asset_id": "asset:order-records",
+        "graph_node": "secret:db-url",
+        "graph_edge": "component:orders-blueprint->data_store:postgres-orders:write"
+      },
+      "mitigation": {
+        "recommendation": "Provision a least-privilege runtime role for DB_URL (SELECT/INSERT on orders only) and add a migration enabling Postgres row-level security keyed on a per-transaction GUC so the database enforces tenancy as a second layer. Greenfield control, no existing pattern to extend \u2014 no migration tooling or DB config exists in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-b62b81513c",
+      "title": "CI test job declares no timeout-minutes \u2014 a hung run burns runner time up to the 360-minute default",
+      "component": "GitHub Actions CI",
+      "components": [
+        "GitHub Actions CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "missing-timeout",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        }
+      ],
+      "description": "The 'test' job sets runs-on and steps but no timeout-minutes (.github/workflows/ci.yml:9-10) \u2014 searched 'timeout-minutes' and 'concurrency' across .github/, no match \u2014 so a test suite that hangs (including one introduced via a pull_request) holds the runner until GitHub's 360-minute default kills it. This is a minor availability/cost defect on a job that runs untrusted PR code, not a data-exposure path.",
+      "evidence": [
+        {
+          "reference": ".github/workflows/ci.yml:9-10",
+          "note": "job block declares runs-on and steps; no timeout-minutes or concurrency (searched across .github/, no match)",
+          "role": "affected",
+          "data_class": "public",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reachable by low_priv_employee: a same-repo pull request containing a hanging or non-terminating test triggers the job directly via the pull_request trigger (ci.yml:6).",
+        "impact": "Runner-time consumption capped by GitHub's 360-minute default \u2014 minor availability and cost effect on CI only; no data-asset consequence, so asset_id is null by design.",
+        "asset_id": null,
+        "graph_node": "component:github-actions-ci",
+        "graph_edge": "component:github-actions-ci->secret:ci-db-url:read"
+      },
+      "mitigation": {
+        "recommendation": "Add 'timeout-minutes' (e.g. 10-15) to the test job so a hung suite is killed promptly.",
+        "existing_pattern": null,
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "reachable_by": [
+        "low_priv_employee"
+      ],
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-dec39edbfc",
+      "title": "GitHub Actions referenced by mutable major tags rather than pinned commit SHAs",
+      "component": "GitHub Actions CI",
+      "components": [
+        "GitHub Actions CI"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Compromise Software Supply Chain"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        }
+      ],
+      "description": "Both third-party actions in the test job resolve mutable major tags on every run \u2014 actions/checkout@v4 (.github/workflows/ci.yml:12) and actions/setup-python@v5 (.github/workflows/ci.yml:14) \u2014 so a retagged release of either executes arbitrary code inside the runner with no integrity failure. The step-scoped env binding (.github/workflows/ci.yml:23-28) means a poisoned checkout/setup action does not directly see CI_* secrets, but it controls the checked-out content and toolchain that the secrets-bearing pytest step then executes against, and it can exfiltrate the runner's GITHUB_TOKEN/runtime credentials. The Dockerfile base image python:3.12-slim carries the same mutable-tag defect (Dockerfile:1 \u2014 context; remediated under the orders-api__container-image group). Sibling finding SR-7fd3af5b96 covers the secrets exposure of the same job.",
+      "evidence": [
+        {
+          "reference": ".github/workflows/ci.yml:12",
+          "note": "actions/checkout@v4 \u2014 mutable major tag, not a commit SHA",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": ".github/workflows/ci.yml:14",
+          "note": "actions/setup-python@v5 \u2014 mutable major tag, not a commit SHA",
+          "role": "affected",
+          "data_class": "credentials",
+          "operation": "read"
+        },
+        {
+          "reference": "Dockerfile:1",
+          "note": "FROM python:3.12-slim \u2014 mutable tag, no digest pin; remediated under the orders-api__container-image group",
+          "role": "counter-example",
+          "data_class": "credentials",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": ".github/workflows/ci.yml:12"
+      },
+      "inferred": false,
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Requires compromised_dependency: write access to the upstream actions/checkout or actions/setup-python repositories (or their release process) \u2014 privileges an attacker does not ordinarily hold, with no working path from a lower-privileged actor. No integrity control exists in path, but the precondition is compromise of a separate system, which anchors Low.",
+        "impact": "A retagged action executes arbitrary code in the runner on every triggered build: workspace tampering, exfiltration of the runner-scoped GITHUB_TOKEN/runtime credentials, and indirect reach into the CI_* secrets via the pytest step that runs on the checked-out tree. CI_* secrets are CI-scoped credentials treated as live-unknown \u2014 Medium.",
+        "asset_id": "asset:secret:ci-db-url:credentials",
+        "graph_node": "component:github-actions-ci",
+        "graph_edge": "component:github-actions-ci->secret:ci-db-url:read"
+      },
+      "mitigation": {
+        "recommendation": "Pin both actions to full-length commit SHAs (e.g. 'actions/checkout@<sha> # v4.x.x') \u2014 the same digest-pinning pattern the container-image group applies to 'FROM python:3.12-slim' at Dockerfile:1.",
+        "existing_pattern": null,
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    },
+    {
+      "id": "SR-137f553ad9",
+      "title": "Validate the limit query parameter \u2014 unguarded int() and no lower bound reach the LIMIT clause",
+      "component": "Orders API",
+      "components": [
+        "Orders API"
+      ],
+      "component_type": "api",
+      "defect_class": "input-validation-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A10:2025",
+          "name": "Mishandling of Exceptional Conditions"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        }
+      ],
+      "description": "GET /orders parses min(int(request.args.get('limit', 20)), 100) at app/orders.py:59. A non-numeric value raises ValueError and returns an unhandled 500; a negative value passes min() unchecked into the LIMIT %s parameter at app/orders.py:67, which PostgreSQL rejects at evaluation \u2014 a second unhandled-500 path. The upper bound is enforced but type and floor are unvalidated, so a caller-controlled exceptional condition produces a crash path on a reachable authenticated route.",
+      "evidence": [
+        {
+          "reference": "app/orders.py:59",
+          "note": "min(int(request.args.get('limit', 20)), 100) \u2014 ValueError unhandled; negative values pass the min() cap unchecked",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        },
+        {
+          "reference": "app/orders.py:67",
+          "note": "LIMIT %s receives the parameterised value \u2014 the clause errors on a negative input rather than being floored",
+          "role": "affected",
+          "data_class": "business-confidential",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "reachable_by": [
+        "tenant_user",
+        "other_tenant"
+      ],
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "The parameter is attacker-controlled on an authenticated route \u2014 a valid tenant token is required, placing this in the tenant_user/other_tenant band.",
+        "impact": "Outcome is an unhandled 500 on the caller's own list request \u2014 availability noise and minor information about error handling only. The tenant predicate still scopes the query and no data is returned on the failure path. No data-asset consequence, so asset_id is null deliberately.",
+        "asset_id": null,
+        "graph_node": "component:orders-blueprint",
+        "graph_edge": "component:orders-blueprint->data_store:postgres-orders:read"
+      },
+      "mitigation": {
+        "recommendation": "Guard the cast (try/except or a validated integer parser) and clamp limit to the 1..100 range at app/orders.py:59, extending the existing min() cap with a floor.",
+        "existing_pattern": "app/orders.py:59",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-18",
+      "last_seen": "2026-09-18"
+    }
+  ],
+  "findings_total": 18,
+  "attack_paths": [
+    {
+      "id": "AP-07924ad4fb",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-6f499d2099",
+          "description": "A poisoned or substituted PyPI artefact is installed into the production image by the hash-less pip install and its code executes at runtime inside the orders-api process.",
+          "evidence": [
+            "Dockerfile:4",
+            "requirements.txt:1-4"
+          ]
+        },
+        {
+          "finding_id": "SR-cc0fd4210a",
+          "description": "Code running in that process reads the DB_URL environment credential and connects to PostgreSQL as the single shared account; with no row-level security or per-tenant role, every tenant's order rows are reachable.",
+          "evidence": [
+            "app/db.py:18",
+            "app/orders.py:40-41"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every tenant's order records in the shared PostgreSQL store, plus the DB_URL credential itself; the running-as-root image posture (SR-b9a35f8f6d) additionally eases escape to the host.",
+        "affected_deployable_units": [
+          "deployable:orders-api"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-6f499d2099",
+        "recommendation": "A hash-pinned lockfile installed with --require-hashes stops a substituted artefact from entering the image at all \u2014 cheaper than retrofitting database-enforced tenancy."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-997b10242d",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-8c2b7379fc",
+          "description": "A re-pointed or compromised python:3.12-slim tag ships a poisoned base image into every build of the production image with no integrity failure.",
+          "evidence": [
+            "Dockerfile:1",
+            "Dockerfile:6"
+          ]
+        },
+        {
+          "finding_id": "SR-cc0fd4210a",
+          "description": "The substituted base executes as the container's process holding DB_URL, and the single shared account reaches every tenant's order rows because no database-enforced isolation exists.",
+          "evidence": [
+            "app/db.py:18"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every tenant's order records plus the DB_URL and JWT_PUBLIC_KEY environment credentials; execution is as container root because no USER directive exists.",
+        "affected_deployable_units": [
+          "deployable:orders-api"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-8c2b7379fc",
+        "recommendation": "Pinning both FROM lines to @sha256 digests is a two-line change that removes the entry step entirely."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-fa7143c196",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-c78a3376d1",
+          "description": "A poisoned or substituted PyPI artefact from the unpinned transitive closure is installed by the CI job's pip install and executes during the pytest step via plugin/conftest imports.",
+          "evidence": [
+            ".github/workflows/ci.yml:19",
+            "requirements-dev.txt:1-3"
+          ]
+        },
+        {
+          "finding_id": "SR-7fd3af5b96",
+          "description": "That pytest step is exactly the one carrying CI_DB_URL and CI_JWT_PUBLIC_KEY in its environment and an unscoped GITHUB_TOKEN, so the executing code can exfiltrate both secrets and act on the repository.",
+          "evidence": [
+            ".github/workflows/ci.yml:22-28"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:secret:ci-db-url:credentials",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Both CI_* GitHub Actions secrets (CI_DB_URL, CI_JWT_PUBLIC_KEY \u2014 scope unverifiable, treated as live-unknown) and whatever repository actions the default-scope GITHUB_TOKEN permits.",
+        "affected_deployable_units": [
+          "component:github-actions-ci"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-c78a3376d1",
+        "recommendation": "Installing with --require-hashes against a generated lockfile prevents poisoned package code from ever reaching the runner \u2014 one manifest change covering every triggered run."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-7bbe75515c",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-dec39edbfc",
+          "description": "A retagged actions/checkout@v4 or actions/setup-python@v5 release executes arbitrary code in the runner and controls the checked-out tree and toolchain the job operates on.",
+          "evidence": [
+            ".github/workflows/ci.yml:12",
+            ".github/workflows/ci.yml:14"
+          ]
+        },
+        {
+          "finding_id": "SR-7fd3af5b96",
+          "description": "The pytest step executes code from that checked-out tree with CI_DB_URL and CI_JWT_PUBLIC_KEY in its environment and an unscoped GITHUB_TOKEN, enabling secret exfiltration and repository actions.",
+          "evidence": [
+            ".github/workflows/ci.yml:22-28"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:secret:ci-db-url:credentials",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Both CI_* GitHub Actions secrets (treated as live-unknown) plus default-scope GITHUB_TOKEN repository actions on every triggered run.",
+        "affected_deployable_units": [
+          "component:github-actions-ci"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-dec39edbfc",
+        "recommendation": "Pinning the two actions to full commit SHAs removes the mutable-tag entry point \u2014 a two-line workflow edit."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-3ef45fdb53",
+      "actor": "network_adjacent",
+      "steps": [
+        {
+          "finding_id": "SR-d256bf9af9",
+          "description": "Because no sslmode is pinned, if the deployed DSN lacks TLS the DB_URL credential and returned order rows are readable to an actor with a network position between the application and PostgreSQL (Inferred, not confirmed \u2014 deployed state is outside repo evidence).",
+          "evidence": [
+            "app/db.py:18"
+          ]
+        },
+        {
+          "finding_id": "SR-cc0fd4210a",
+          "description": "The disclosed credential is the single shared database account, so replaying it against PostgreSQL yields every tenant's order rows \u2014 no row-level security or per-tenant role exists to bound the account.",
+          "evidence": [
+            "app/db.py:18",
+            "app/orders.py:40-41"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "All tenants' order records \u2014 the shared account destroys tenant attribution, so reads and writes cannot be scoped or audited per tenant.",
+        "affected_deployable_units": [
+          "deployable:orders-api",
+          "data_store:postgres-orders"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-d256bf9af9",
+        "recommendation": "Passing sslmode='require' through the pool constructor is a single-kwarg change that removes the credential-disclosure step, before any investment in row-level security."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [],
+  "review": {
+    "repo_path": "C:\\Users\\Estevan.Chaves\\AppData\\Local\\Temp\\sec-review-corpus-clean-repo-q98c63rn",
+    "repo_name": "sec-review-corpus-clean-repo-q98c63rn",
+    "plugin_version": "5.0.0",
+    "commit_sha": "cbaf849",
+    "branch": "main",
+    "session_id": "4b17634b",
+    "mode": "full",
+    "review_date": "2026-09-18"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-53f08d6ed7",
+    "SR-4cb183a13f",
+    "SR-080724aee9",
+    "SR-79774a96bb",
+    "SR-dbb608492c",
+    "SR-137f553ad9",
+    "SR-d256bf9af9",
+    "SR-cc0fd4210a",
+    "SR-7429d59991",
+    "SR-c290da5b96",
+    "SR-b7ccc49313",
+    "SR-b9a35f8f6d",
+    "SR-8c2b7379fc",
+    "SR-6f499d2099",
+    "SR-7fd3af5b96",
+    "SR-c78a3376d1",
+    "SR-dec39edbfc",
+    "SR-b62b81513c"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 18,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 18,
+    "ids_assigned": 18,
+    "id_collisions": 1,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 5,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "High": 2,
+    "Medium": 13,
+    "Low": 3
+  }
+}

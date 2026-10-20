@@ -1,0 +1,177 @@
+# Usage
+
+## Recommended session setup
+
+Before invoking the skill, start (or reconfigure) the session with the SWE
+model and Bypass permission mode:
+
+```bash
+devin --model swe --permission-mode bypass
+```
+
+or, equivalently, via environment variables — this also makes the banner's
+`Orchestrator:` detection line reliable, since a `--model` flag may not
+export `DEVIN_MODEL` into the session environment the plugin reads:
+
+```bash
+DEVIN_MODEL=swe DEVIN_PERMISSION_MODE=bypass devin
+```
+
+Inside an already-running session, the same two settings are:
+
+```
+/model swe
+/bypass          (aliases: /yolo, /dangerous — or cycle with Shift+Tab)
+```
+
+Why both matter:
+
+- **`swe` (SWE-2 family)** — the orchestrator skill declares `model: swe`,
+  but an explicit session model supersedes the declaration. A weak or
+  Adaptive-routed orchestrator has stalled on large parallel subagent
+  batches in the field; the banner reports what the session is actually
+  running so you can catch it early.
+- **Bypass mode** — a review issues hundreds of script and subagent calls;
+  Normal mode would prompt on every one. The plugin's own fail-closed
+  `PreToolUse` write guard still confines every write to the review roots
+  (`docs/guardrails.md`), so bypassing the CLI approval layer does not
+  widen what the run can touch — it only removes the prompts.
+  Admin-enforced deny rules still take priority over Bypass mode.
+
+## Commands
+
+```bash
+# Review the current repository
+/security-architecture-review:review
+
+# Review a specific repository
+/security-architecture-review:review /path/to/repo
+
+# Pause after the DFD step to confirm or correct it
+/security-architecture-review:review --interactive
+
+# Write outputs somewhere other than the target repository
+/security-architecture-review:review --out ~/reviews/acme /path/to/repo
+
+# Scope new findings to what changed — explicit basis ref, or the upstream merge-base
+/security-architecture-review:review --since main /path/to/repo
+/security-architecture-review:review --since
+
+# Combined
+/security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo
+
+# Walk this repository's pending findings and record triage decisions
+/security-architecture-review:triage
+
+# Record one decision non-interactively
+/security-architecture-review:triage --id SR-d422dc6f45 --decision accepted-risk --reason "Cache TTL is 5s and ids are GUIDs" --owner "J. Smith"
+```
+
+## Triage decisions
+
+`baseline.json` — the triage baseline at `<repo>/.devin/sec-review/baseline.json`
+— is user-owned. The `triage` skill appends decisions through
+`scripts/record_decision.py` (accept a risk, mark a false positive, or record a
+finding resolved — each with a reason and an accountable owner) and never
+overwrites a recorded decision: a duplicate id is refused with the existing
+decision stated. `accepted-risk` and `false-positive` render the finding
+`Accepted` on the next run — presented, never hidden.
+
+## Exporting findings
+
+Two bundled scripts consume `findings.json` and write files for a downstream
+pipeline. Neither touches the network (OUT-14): posting work items to Azure
+Boards or publishing a roll-up is the consumer's job.
+
+```bash
+# Azure Boards work-item create payloads — one `{"fields": {...}}` per
+# finding, POST-ready for .../wit/workitems/$Bug?api-version=7.1
+python plugin/scripts/export_workitems.py \
+    --findings .devin/sec-review/findings.json --out workitems.json
+
+# Narrow the export: explicit statuses, or a minimum risk rating
+python plugin/scripts/export_workitems.py --findings .devin/sec-review/findings.json \
+    --out workitems.json --status-filter New,Persisting --min-risk High
+
+# Cross-repo roll-up — explicit files, or discovery under a root
+python plugin/scripts/portfolio_rollup.py --dir ~/repos --out portfolio.json
+python plugin/scripts/portfolio_rollup.py --out portfolio.json \
+    repo-a/.devin/sec-review/findings.json repo-b/.devin/sec-review/findings.json
+```
+
+By default `Resolved` and `Accepted` findings are excluded from the export —
+they are already triaged. Each payload tags the work item with `SR-<id>` and
+carries the stable ID under `sec-review.FindingId`; a consumer should query
+existing work items by that tag before creating, so re-exports stay
+idempotent. `portfolio_rollup.py` emits per-repo counts by rating and status
+plus the sorted Critical/High ID list, with totals across the portfolio.
+
+## Flags
+
+| Flag | Effect |
+|---|---|
+| `--interactive` | Pause after the DFD step for confirmation or corrections, and again at final finding/attack-path triage. |
+| `--out <path>` | Write the report, work directory, and `findings.json` here instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repository regardless. |
+| `--since <ref>` | Diff-scoped review: new-finding derivation is scoped to the files changed since the merge-base of `<ref>` and `HEAD`. With no ref, the basis defaults to the merge-base against the upstream branch; a repo with no upstream must pass an explicit ref. Discovery and the DFD still describe the whole repository — only *new* findings are diff-scoped, and the run fails at preflight (rather than silently running full) when no basis resolves. No fetch is performed; only local refs are consulted. The report's Scope and Context records the basis ref, resolved SHA and the components excluded from new-finding derivation. |
+
+## Positional argument
+
+| Argument | Effect |
+|---|---|
+| `<repo-path>` | Repository to review. If omitted, the current working directory is used. |
+
+## Console output
+
+The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry.
+
+```
+Security Architecture Review — acme-api @ 4f2a1cd · session 9c1f0ab2
+Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
+
+Phase              Subagent                    Model
+Preflight          scripts/preflight.py        —
+Scout              scripts/scout_repo.py       —
+Discovery + DFD    discovery-subagent          gpt-5.6-luna-high
+Threat Model       threat-model-subagent       gpt-5.6-luna-high    (per component group)
+Verify groups      scripts/verify_threat_groups.py  —
+Check adjudication scripts/check_adjudication_coverage.py  —
+Aggregate          scripts/aggregate_threat_groups.py  — (non-destructive: no dedup/rewrite)
+Threat Model QA    threat-model-qa-subagent    gpt-5.6-terra-medium
+Findings state     scripts/findings_state.py   —
+Remap              scripts/remap_pending_ids.py  —
+Sort               scripts/sort_findings.py    —
+Report QA          report-qa-subagent          sonnet
+
+Threat model QA runs on `gpt-5.6-terra-medium` — the largest cost in this run. Even single-component
+repositories run one threat-model group; the orchestrator always verifies,
+non-destructively aggregates, and then consolidates the per-group outputs.
+
+✓ Preflight — guard self-test passed · 14 files · 3 services · 2 projects
+▸ Scout — scout_repo.py
+✓ Scout — 14 files categorised · repo-index.json and repo-facts.json written
+▸ Discovery + Data Flow — discovery-subagent (gpt-5.6-luna-high)
+✓ Discovery + Data Flow — 14 components · 9 entry points · 5 boundaries · 3 secret candidates (1 live) · 11 flows · 4 diagrams · 18 crossings
+▸ Threat Model — threat-model-subagent (gpt-5.6-luna-high)
+✓ Threat Model — 3 groups completed
+▸ Threat Model QA — threat-model-qa-subagent (gpt-5.6-terra-medium)
+✓ Threat Model QA — 24 findings · C2 H7 M11 L4 · 5 frameworks · 3 groups consolidated
+✓ Findings delta — 6 new · 16 persisting · 2 resolved · 1 accepted
+▸ Report QA — report-qa-subagent (sonnet)
+✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
+
+Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-9c1f0ab2.md
+Session: 9c1f0ab2 — quote this for a follow-up DFD correction or a comment on a
+specific finding.
+Models used: discovery gpt-5.6-luna-high · dfd gpt-5.6-luna-high · threat-model gpt-5.6-luna-high · threat-model-qa gpt-5.6-terra-medium · qa sonnet
+Run cost: run /session-stats to see the credits / ACUs this session consumed.
+```
+
+The banner shows models **as configured** in `agents/*.md`. Each subagent also reports the model that actually generated its response, and the close-out reconciles the two — if a session-level `--model` override superseded a profile, you are told.
+
+The **orchestrator** — the session running the skill — is expected to be a SWE-class model: `skills/review/SKILL.md` declares `model: swe`, and the banner's `Orchestrator:` line shows the detected `DEVIN_MODEL` value. If your session runs on `adaptive` routing or a low tier anyway, restart it as shown in the session-setup section above; a weak orchestrator has stalled on large parallel subagent batches in the field.
+
+## Why the plugin does not print your ACU cost
+
+`/session-stats` (alias `/stats`) is the accurate source, and only you can run it. The CLI exposes no quota or usage API to a skill: there is no `devin usage` command, the session store records context tokens rather than cost, and the transcripts that do carry per-step ACU are not reliably written. The orchestrator is therefore **forbidden from stating or estimating any ACU, credit, or currency figure** — a plugin built on refusing unevidenced claims should not attach a guessed number to its own output. Reasoning in `decisions.md`.
+
+The discovery, DFD, and per-group threat-model steps run on `gpt-5.6-luna-high`; threat-model QA consolidation runs on `gpt-5.6-terra-medium`. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.

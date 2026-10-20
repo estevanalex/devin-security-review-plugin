@@ -1,0 +1,1664 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-7b9f7f8eae",
+      "title": "api-gateway declares external ingress but ships only a ClusterIP Service - no Ingress, Gateway API, LoadBalancer or TLS resource exists in the repository",
+      "component": "api-gateway",
+      "components": [
+        "api-gateway"
+      ],
+      "defect_class": "unpinned-exposure-property",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent",
+        "low_priv_employee"
+      ],
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "The chart declares 'Ingress gateway routing external traffic to internal services' charts/api-gateway/Chart.yaml:3-3) yet the only declared posture is *service.type* ClusterIP on :8080 *(values.yaml*, charts/api-gateway/templates/service.yaml:8-12); a kind: enumeration across all 47 tracked files finds Deployment x9, Service x9, ConfigMap x1 and no Ingress/Gateway/LoadBalancer/NodePort or TLS resource. The external boundary is therefore unpinned: if a front exists it is deployed state whose routing scope, TLS termination and authentication posture are unaudited, and if none exists the declared purpose is false. Either way the edge trust zone has no repository-declared enforcing control, and a misconfigured front would expose all nine :8080 listeners - including admin-service - onto a network with no segmentation (sibling finding SR-05e3499b85).",
+      "evidence": [
+        {
+          "reference": "charts/api-gateway/values.yaml:6-8",
+          "note": "service.type: ClusterIP, port 8080 - the only declared exposure property; no Ingress, Gateway API, LoadBalancer or NodePort resource exists anywhere in the repo (kind: sweep over all tracked files)",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/api-gateway/templates/service.yaml:8-12",
+          "note": "Service renders the unpinned type verbatim; ClusterIP limits direct external reach but declares nothing about the front that is supposed to terminate external traffic",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/api-gateway/Chart.yaml:3-3",
+          "note": "Declared purpose: 'Ingress gateway routing external traffic to internal services' - the stated role has no corresponding resource",
+          "role": "context",
+          "data_class": "Unknown",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "charts/api-gateway/values.yaml:6-8"
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Medium - the repository-side defect is confirmed (the edge boundary control is simply not declared), but anonymous exploitation is conditional on a fronting component existing in deployed state; network_adjacent and low_priv_employee reach the listener directly on the flat pod network. The DFD classifies this boundary 'unpinned' (F-1), which per threat-actors rule 2 does not count as a working control.",
+        "impact": "High - if external reach materialises with no declared control, the declared edge fronts nine listeners carrying Financial and PII data classes (inferred), including the declared internal admin surface, with no authentication evidence anywhere in the repository; anchored to asset:order-payment-records.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:api-gateway",
+        "graph_edge": "external_service:external-callers->deployable:api-gateway:http"
+      },
+      "mitigation": {
+        "recommendation": "Declare the edge explicitly in the chart: add an Ingress or Gateway API resource pinning TLS termination and the exact set of routable backends (or document the external front and its controls), and if ClusterIP is genuinely the intended posture, correct the declared purpose in charts/api-gateway/Chart.yaml:3-3. Greenfield control, no existing pattern to extend - no Ingress/Gateway template exists in any chart.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "resolved ambiguous basename 'Chart.yaml' to 'charts/api-gateway/Chart.yaml'",
+        "could not resolve citation path 'service.type'",
+        "could not resolve citation path '(values.yaml'",
+        "resolved ambiguous basename 'service.yaml' to 'charts/api-gateway/templates/service.yaml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-738f9fcbd0",
+      "title": "The orders-service to PostgreSQL hop is declared by hostname only - no credential, TLS, or network isolation is pinned anywhere, and the store resolves into the shared 'default' namespace",
+      "component": "orders-service and postgres-default-ns",
+      "components": [
+        "orders-service",
+        "postgres-default-ns"
+      ],
+      "component_type": "data-store",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1213",
+          "name": "Data from Information Repositories"
+        }
+      ],
+      "description": "The system's only modelled data store is referenced exactly once: DB_HOST *'postgres.default**.svc.cluster*.local' in an unconditionally rendered ConfigMap charts/orders-service/templates/configmap.yaml:7-7). No credential, sslmode/TLS setting, schema, or database role exists anywhere in the repository (searched all 47 tracked files for DB_USER, DB_PASSWORD, connection string, sslmode, password, secretKeyRef, valueFrom: zero matches), and no NetworkPolicy object exists in any chart (kind: sweep), so the postgres listener in the shared 'default' namespace is resolvable and reachable by any pod in the cluster. Authentication, transport encryption, network isolation, and tenancy for the store are therefore entirely inherited deployed state: a trust-authenticated or plaintext hop cannot be detected from this repository, and a cluster-adjacent actor needs only a network position to attempt a direct connection carrying inferred Financial/PII data (asset:order-payment-records). Two aggravating facts sit beside this row: the ConfigMap that declares the hop is never consumed by the sibling Deployment charts/orders-service/templates/deployment.yaml:16-22; DFD F-10), so even the declared connectivity's delivery path is unaudited, and the store shares the 'default' namespace with whatever else is deployed there. The credential-literal and orphaned-ConfigMap defects on the orders-service side are covered by sibling findings SR-6b1d7f8fe2 and SR-7df4f88b26; this row consolidates the service-side and store-side instances of the boundary defect itself - same hop, same remediation.",
+      "evidence": [
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:7-7",
+          "note": "DB_HOST: postgres.default.svc.cluster.local - the sole reference to the data store; resolves into the shared 'default' namespace; no credential, TLS/sslmode, or schema exists in any tracked file",
+          "role": "affected",
+          "data_class": "Financial (inferred, not confirmed); PII (inferred, not confirmed)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "No env, envFrom, configMapKeyRef, or volume consumes the ConfigMap - even the declared hop's delivery is unevidenced (DFD F-10)",
+          "role": "context"
+        },
+        {
+          "reference": "skaffold.yaml:13-16",
+          "note": "skaffold deploys the orders-service chart verbatim with its committed values.yaml; no overlay, --set, or per-environment values file exists that could inject credentials or network policy at deploy time",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "charts/orders-service/templates/configmap.yaml:7"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "network_adjacent",
+        "compromised_dependency",
+        "ci_principal"
+      ],
+      "likelihood": "Medium",
+      "impact": "High",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by network_adjacent: cluster DNS resolves postgres.default.svc.cluster.local from any pod and no NetworkPolicy exists in any of the 46 tracked source files (kind: sweep), so an internal network position suffices to open a connection. compromised_dependency reaches the same listener because a substituted acme/*:1.0.0 image (mutable tag, no digest pin, pullPolicy IfNotPresent, charts/orders-service/values.yaml:2-5) executes inside the same flat pod network; ci_principal can schedule a connecting workload through the ambient skaffold deploy path (skaffold.yaml:6-44). All three actors require an internal-network or build/deploy position, which is the Medium band; no internet-facing path to the store is evidenced because the api-gateway front is itself unpinned (DFD F-1).",
+        "impact": "asset:order-payment-records - the system's only modelled data store, classified Financial and PII (both inferred, not confirmed: no schema exists). Unpinned authentication, undeclared transport encryption, and cluster-wide network reachability expose bulk read, write, and destruction of order, payment, and recipient records - matching the High anchors for bulk sensitive-data compromise and production-data destruction. If confirmation shows the store holds only non-regulated data, impact falls to Medium.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "data_store:postgres-default",
+        "graph_edge": "deployable:orders-service->data_store:postgres-default:write"
+      },
+      "mitigation": {
+        "recommendation": "Pin the hop's security properties where it is declared: carry the database credential in a Secret (not the ConfigMap), consume it via envFrom/secretKeyRef on the orders-service Deployment together with sslmode=require on the connection, and add a NetworkPolicy in the default namespace selecting the postgres pods that allows ingress on 5432 only from verified consumers. greenfield control, no existing pattern to extend - no Secret, secretKeyRef, env/envFrom wiring, or NetworkPolicy exists anywhere in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'postgres.default'",
+        "could not resolve citation path '.svc.cluster'",
+        "resolved ambiguous basename 'deployment.yaml' to 'charts/orders-service/templates/deployment.yaml' via sibling evidence paths"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-6a4c066490",
+      "title": "All nine workloads deploy *acme/**.0.0 by mutable tag with no digest pin, no imagePullSecrets, pullPolicy IfNotPresent, and a deploy-only pipeline with no build or verification stage",
+      "component": "acme-registry / all nine workloads",
+      "components": [
+        "api-gateway",
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service",
+        "skaffold-deploy",
+        "acme-registry"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Compromise Software Supply Chain"
+        }
+      ],
+      "description": "Every chart resolves its image as *acme/<name>*.0.0 - acme/ is a placeholder prefix carrying no registry host, so pull resolution depends on node runtime defaults - and skaffold.yaml:6-44 deploys all nine releases verbatim with no build, test, or verify stanza, so where these images are built or scanned is outside the repository. Nothing verifies the artefact between registry and node: no digest detects a re-tag, pullPolicy IfNotPresent will not re-pull on a warm node so a moved tag is adopted silently, and no imagePullSecrets constrains the pull identity (imagePullSecrets|digest|sha256 sweep over all chart files returned zero matches). Because the pull target is unpinned end-to-end, a dependency-confusion-style substitution is also plausible wherever acme/* actually resolves - Inferred, not confirmed, since the host is never declared. An actor able to publish or move the 1.0.0 tag lands arbitrary code in all nine pods at once - including api-gateway, the component declared to face external traffic - and on the flat, NetworkPolicy-free network (sibling SR-05e3499b85) a single poisoned pod reaches every sibling service, the admin surface, the postgres hop (SR-738f9fcbd0), and the credential-bearing ConfigMap (SR-6b1d7f8fe2); the ambient, unscoped deploy identity in sibling SR-444b3d4e1a applies the releases. This row consolidates the four per-group instances (gateway chart, eight service charts, deploy pipeline, registry dependency) of one defect: the same mutable reference is the defect in each.",
+      "evidence": [
+        {
+          "reference": "charts/api-gateway/values.yaml:2-5",
+          "note": "acme/api-gateway, tag 1.0.0, pullPolicy IfNotPresent; no digest or imagePullSecrets. Highest-exposure member: declared external entry point.",
+          "role": "affected",
+          "data_class": "Configuration (non-sensitive)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/auth-service/values.yaml:2-5",
+          "note": "acme/auth-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Credentials / secrets (issued tokens - inferred, not confirmed)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/orders-service/values.yaml:2-5",
+          "note": "acme/orders-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Financial, PII (inferred, not confirmed)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/payments-service/values.yaml:2-5",
+          "note": "acme/payments-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Financial (inferred, not confirmed)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/notifications-service/values.yaml:2-5",
+          "note": "acme/notifications-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "PII (inferred, not confirmed - notification recipients)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/inventory-service/values.yaml:2-5",
+          "note": "acme/inventory-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Unknown - no data class evidenced",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/reporting-service/values.yaml:2-5",
+          "note": "acme/reporting-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Unknown - no data class evidenced",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/admin-service/values.yaml:2-5",
+          "note": "acme/admin-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Unknown - declared admin surface",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/worker-service/values.yaml:2-5",
+          "note": "acme/worker-service:1.0.0, identical stanza",
+          "role": "affected",
+          "data_class": "Unknown - no data class evidenced",
+          "operation": "read"
+        },
+        {
+          "reference": "skaffold.yaml:6-44",
+          "note": "Deploy-only config applies all nine releases with values.yaml verbatim; no build stanza evidences image provenance or scanning.",
+          "role": "context",
+          "data_class": "Configuration (non-sensitive)",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 9,
+        "worst_member": "charts/api-gateway/values.yaml:2-5"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency",
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Requires an actor who can publish to or move the acme/*:1.0.0 tag (compromised_dependency or a ci_principal registry-write position). No working path from a lower-privileged actor is evidenced: the registry host is a placeholder so no anonymous-write or unauthenticated-pull position is demonstrated, and no interception path on the pull channel is declared. Anchored Low per the higher-privileged-actor band in risk-matrix.md.",
+        "impact": "A re-tagged or poisoned image executes arbitrary code inside all nine production pods simultaneously -- the RCE anchor under High impact. On the flat, NetworkPolicy-free network a single poisoned workload reaches every sibling service, admin-service, and the orders-service-config ConfigMap holding the Stripe credential, so the blast radius covers the Financial/PII-classified order-payment records anchored to this impact claim.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "external_service:acme-registry",
+        "graph_edge": "external_service:acme-registry->deployable:api-gateway:read"
+      },
+      "mitigation": {
+        "recommendation": "Pin each image by digest (repository@sha256: or an *image.digest* value), declare the real registry host in place of the acme/ placeholder, and set pullPolicy: Always or add imagePullSecrets -- one edit per chart's *values.yaml*.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'acme/*'",
+        "could not resolve citation path 'acme/<name>'",
+        "could not resolve citation path 'image.digest'",
+        "ambiguous citation 'values.yaml' dropped; candidates: charts/admin-service/values.yaml, charts/api-gateway/values.yaml, charts/auth-service/values.yaml, charts/inventory-service/values.yaml, charts/notifications-service/values.yaml, charts/orders-service/values.yaml, charts/payments-service/values.yaml, charts/reporting-service/values.yaml, charts/worker-service/values.yaml"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-0864066d47",
+      "title": "No TLS declared on any hop - all eight services expose plain HTTP :8080 and no TLS material or mesh configuration exists anywhere in the repository",
+      "component": "All eight in-group services",
+      "components": [
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service"
+      ],
+      "defect_class": "plaintext-transport",
+      "component_type": "infrastructure",
+      "inferred": true,
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "Every declared listener is HTTP/TCP on :8080 (each *service.yaml*) and a sweep of all 46 chart files found no TLS-related key, certificate, or service-mesh configuration anywhere. As declared, east-west traffic - including token issuance at auth-service and payment calls at payments-service - rides the flat pod network in cleartext. The orders-service to postgres hop's wire carries the same absence; the store-side boundary defect is sibling finding SR-738f9fcbd0. Inferred, not confirmed: the acme/* images could terminate TLS internally, or a cluster service mesh could encrypt pod traffic; neither is verifiable from this repository, so the finding is the absence of any declared transport protection rather than a proven plaintext wire. The ninth identical listener, `charts/api-gateway/templates/service.yaml:8-12` (api-gateway), shares this defect; its edge exposure is covered by sibling finding SR-7b9f7f8eae.",
+      "evidence": [
+        {
+          "reference": "charts/auth-service/templates/service.yaml:8-12",
+          "note": "Token-issuance traffic declared as TCP :8080 with no TLS material",
+          "role": "affected",
+          "data_class": "Credentials / secrets (inferred token material)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/payments-service/templates/service.yaml:8-12",
+          "note": "Payment traffic on the same plain-HTTP listener",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/orders-service/templates/service.yaml:8-12",
+          "note": "Order traffic; same declaration",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/notifications-service/templates/service.yaml:8-12",
+          "note": "Recipient contact data (inferred) on plain HTTP",
+          "role": "affected",
+          "data_class": "PII (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/admin-service/templates/service.yaml:8-12",
+          "note": "Administrative calls on plain HTTP",
+          "role": "affected",
+          "data_class": "Unknown (administrative functions)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/inventory-service/templates/service.yaml:8-12",
+          "note": "Same declaration",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/reporting-service/templates/service.yaml:8-12",
+          "note": "Same declaration",
+          "role": "affected",
+          "data_class": "Unknown (aggregate data)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/worker-service/templates/service.yaml:8-12",
+          "note": "Same declaration; listener's existence itself is sibling finding SR-db6078529e",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 8,
+        "worst_member": "charts/auth-service/templates/service.yaml:8-12"
+      },
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Observation or injection on the flat pod network requires an internal network position - the Medium anchor. The finding is inferred because TLS could be terminated inside the uninspectable images or by a mesh outside the repository; scored on what is declared (plain HTTP listeners, zero TLS material) rather than assumed protection.",
+        "impact": "Cleartext carriage of inferred credential material (token issuance), financial traffic (payments, orders), and PII (notification recipients) - internal-only interception of classified data, which is the Medium anchor. Bulk cross-tenant exposure would raise it to High but rests on classifications marked inferred.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:auth-service",
+        "graph_edge": "deployable:api-gateway->deployable:auth-service:http"
+      },
+      "mitigation": {
+        "recommendation": "Greenfield control, no existing pattern to extend: no TLS material exists anywhere in the repository. Either declare and terminate TLS in each workload (certificate delivery via Secret, extending the per-chart template pattern), or document and enforce a cluster service mesh requirement - the charts currently say nothing either way.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "ambiguous citation 'service.yaml' dropped; candidates: charts/admin-service/templates/service.yaml, charts/api-gateway/templates/service.yaml, charts/auth-service/templates/service.yaml, charts/inventory-service/templates/service.yaml, charts/notifications-service/templates/service.yaml, charts/orders-service/templates/service.yaml, charts/payments-service/templates/service.yaml, charts/reporting-service/templates/service.yaml, charts/worker-service/templates/service.yaml"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-05e3499b85",
+      "title": "No NetworkPolicy exists in any of the nine charts - every :8080 listener, including admin-service and the declared-edge api-gateway, is reachable from any pod on the flat cluster network",
+      "component": "All nine workloads",
+      "components": [
+        "api-gateway",
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service"
+      ],
+      "defect_class": "unpinned-exposure-property",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "A kind: sweep across all 47 tracked files found no NetworkPolicy, Ingress, Gateway, or egress rule in any of the nine charts. ClusterIP limits external reachability only; pod-to-pod traffic is unrestricted, so any scheduled pod - or any compromised workload, including one delivered through the unpinned *acme/**.0.0 image path in sibling finding SR-6a4c066490 - can invoke every listener. The worst member is admin-service, declared 'Internal administration and operations service' *(charts/admin-service/Chart.yaml*); auth-service's token-issuance surface is the next most sensitive. The api-gateway pod *(charts/api-gateway/templates/service.yaml*) is the ninth identical location, absorbed from the gateway group's instance of this defect; as the declared edge component it is also the pod whose compromise would be least contained, since it can reach every sibling :8080 listener and the Kubernetes API with no network-layer restriction. This row consolidates the per-group instances of one defect - same root cause, same fix. Unrestricted outbound egress to external services (the cluster-to-Stripe path) is the sibling boundary in SR-693850af30; the unneeded worker-service listener this flat network exposes is SR-db6078529e.",
+      "evidence": [
+        {
+          "reference": "charts/admin-service/templates/service.yaml:8-12",
+          "note": "Worst member: ClusterIP :8080 for a declared internal administration surface",
+          "role": "affected",
+          "data_class": "Unknown (administrative functions)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/auth-service/templates/service.yaml:8-12",
+          "note": "Token-issuance listener on the same flat network",
+          "role": "affected",
+          "data_class": "Credentials / secrets (inferred token material)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/orders-service/templates/service.yaml:8-12",
+          "note": "Order-management listener; only chart also holding a credential-bearing ConfigMap",
+          "role": "affected",
+          "data_class": "Financial (inferred); Credentials / secrets",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/payments-service/templates/service.yaml:8-12",
+          "note": "Payment processing listener",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/notifications-service/templates/service.yaml:8-12",
+          "note": "Notification delivery listener; recipient contact data implied by declared purpose",
+          "role": "affected",
+          "data_class": "PII (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/inventory-service/templates/service.yaml:8-12",
+          "note": "Inventory listener",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/reporting-service/templates/service.yaml:8-12",
+          "note": "Reporting/analytics listener",
+          "role": "affected",
+          "data_class": "Unknown (aggregate data)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/worker-service/templates/service.yaml:8-12",
+          "note": "Async worker that need not listen at all - see sibling finding SR-db6078529e",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 8,
+        "worst_member": "charts/admin-service/templates/service.yaml:8-12"
+      },
+      "reachable_by": [
+        "network_adjacent",
+        "low_priv_employee",
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Medium - reaching a listener or egressing from a pod requires an internal network position or a compromised workload, both of which are real paths here: any pod in the namespace reaches every :8080 (DFD F-3, verified at manifest level by the kind: sweep), low_priv_employee holds internal access, and the unpinned mutable image tag gives compromised_dependency a working path into a pod (sibling SR-6a4c066490). External reachability through the api-gateway front is conditional on the unpinned edge in sibling SR-7b9f7f8eae and is not credited either way.",
+        "impact": "Unrestricted pod-to-pod invocation of an administrative surface (admin-service) and token-issuance surface (auth-service), plus listeners whose inferred data classes include Financial and PII (asset:order-payment-records). Rated Medium rather than High because no in-image behaviour can be confirmed: if admin-service or auth-service answer without authentication the realised impact is High, and the finding text says so.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:admin-service",
+        "graph_edge": "external_service:acme-registry->deployable:admin-service:read"
+      },
+      "mitigation": {
+        "recommendation": "Add a values-driven *templates/networkpolicy.yaml* to each chart following the same per-chart template pattern already used for Service and Deployment *(charts/orders-service/templates/service.yaml* is the existing values-consumption idiom): default-deny ingress, then per-service allowlists (only api-gateway and declared callers reach each :8080; only orders-service reaches postgres). One shared umbrella chart or a namespace default-deny policy would cover all eight at once, but nothing of that shape exists to extend.",
+        "existing_pattern": "charts/orders-service/templates/service.yaml:8-12",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "ambiguous citation 'Chart.yaml' dropped; candidates: charts/admin-service/Chart.yaml, charts/api-gateway/Chart.yaml, charts/auth-service/Chart.yaml, charts/inventory-service/Chart.yaml, charts/notifications-service/Chart.yaml, charts/orders-service/Chart.yaml, charts/payments-service/Chart.yaml, charts/reporting-service/Chart.yaml, charts/worker-service/Chart.yaml",
+        "ambiguous citation 'service.yaml' dropped; candidates: charts/admin-service/templates/service.yaml, charts/api-gateway/templates/service.yaml, charts/auth-service/templates/service.yaml, charts/inventory-service/templates/service.yaml, charts/notifications-service/templates/service.yaml, charts/orders-service/templates/service.yaml, charts/payments-service/templates/service.yaml, charts/reporting-service/templates/service.yaml, charts/worker-service/templates/service.yaml",
+        "could not resolve citation path 'acme/*'",
+        "could not resolve citation path 'templates/networkpolicy.yaml'",
+        "ambiguous citation 'service.yaml' dropped; candidates: charts/admin-service/templates/service.yaml, charts/api-gateway/templates/service.yaml, charts/auth-service/templates/service.yaml, charts/inventory-service/templates/service.yaml, charts/notifications-service/templates/service.yaml, charts/orders-service/templates/service.yaml, charts/payments-service/templates/service.yaml, charts/reporting-service/templates/service.yaml, charts/worker-service/templates/service.yaml"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-8bf95b6dbc",
+      "title": "All nine workloads run under the namespace default ServiceAccount with the token automounted - one shared implicit identity, one blast radius, no per-service attribution",
+      "component": "All nine workloads",
+      "components": [
+        "api-gateway",
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service"
+      ],
+      "defect_class": "shared-service-credential",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A07:2025",
+          "name": "Authentication Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        }
+      ],
+      "description": "No chart declares serviceAccountName, a ServiceAccount resource, or automountServiceAccountToken (verified by sweep across all 47 tracked files); every pod therefore runs as the namespace default ServiceAccount with its token automounted (Kubernetes default behaviour). All nine workloads share one implicit identity: code execution in any single pod wields whatever the default SA can do - plausibly including configmaps/get on orders-service-config, the slot carrying the credential in sibling finding SR-6b1d7f8fe2 - and API-server audit events cannot be attributed to a service because every pod presents the same identity. The api-gateway pod spec *(charts/api-gateway/templates/deployment.yaml*) is the ninth identical instance, absorbed from the gateway group's report; as the declared edge component it is the pod an external payload would most plausibly reach first. The realistic delivery paths into a pod are the unrestricted :8080 listeners (sibling SR-05e3499b85) and the mutable-image supply path (sibling SR-6a4c066490).",
+      "evidence": [
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "Representative bare pod spec; serviceAccountName and automountServiceAccountToken absent; pod adjacent to the credential-bearing ConfigMap",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token; reachable ConfigMaps)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/admin-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec for the administrative workload",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/auth-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec for the token-issuance workload",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/payments-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec for the payment workload",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/notifications-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/inventory-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/reporting-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/worker-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Credentials / secrets (default SA token)",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 8,
+        "worst_member": "charts/orders-service/templates/deployment.yaml:16-22"
+      },
+      "reachable_by": [
+        "network_adjacent",
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Medium - wielding the shared identity requires code execution inside one of the nine pods, reachable by a network-adjacent actor through the unrestricted :8080 listeners in sibling finding SR-05e3499b85, or by a compromised dependency through the mutable image path in SR-6a4c066490. Both anchors sit at Medium (internal position, or a privileged actor with a partial path).",
+        "impact": "Whatever the default ServiceAccount is granted applies to every workload at once: the single-identity blast radius destroys per-service attribution in API audit logs and likely exposes the credential-bearing ConfigMap. Scoped Medium because the actual RBAC grant is undeclared - a read-only default SA narrows impact, a permissive one widens it toward High.",
+        "asset_id": "asset:stripe-api-credential",
+        "graph_node": "external_service:kubernetes-api",
+        "graph_edge": "deployable:orders-service->external_service:kubernetes-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a per-chart *templates/serviceaccount.yaml* plus serviceAccountName and automountServiceAccountToken: false in each pod spec, following the existing per-chart template and values pattern; grant each SA only the RBAC it needs (orders-service at most needs read on its own config, delivered as a Secret). Where a workload genuinely calls the Kubernetes API, scope the Role to that purpose.",
+        "existing_pattern": "charts/orders-service/templates/deployment.yaml:16-22",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "ambiguous citation 'deployment.yaml' dropped; candidates: charts/admin-service/templates/deployment.yaml, charts/api-gateway/templates/deployment.yaml, charts/auth-service/templates/deployment.yaml, charts/inventory-service/templates/deployment.yaml, charts/notifications-service/templates/deployment.yaml, charts/orders-service/templates/deployment.yaml, charts/payments-service/templates/deployment.yaml, charts/reporting-service/templates/deployment.yaml, charts/worker-service/templates/deployment.yaml",
+        "could not resolve citation path 'templates/serviceaccount.yaml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-9af838152c",
+      "title": "No resource requests/limits and no liveness/readiness probes on any of the nine Deployments - one pod can starve the node and failed pods go undetected",
+      "component": "All nine workloads",
+      "components": [
+        "api-gateway",
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service"
+      ],
+      "defect_class": "availability-other",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "Every Deployment's pod spec ends at name/image/pullPolicy/ports (each *deployment.yaml*): no *resources.requests* or limits and no livenessProbe/readinessProbe anywhere in the repository (sweep over all 47 tracked files); whether a namespace LimitRange or ResourceQuota compensates is deployed state the repository does not declare. Any single pod - leaking, abused through the unrestricted :8080 listeners in sibling finding SR-05e3499b85, or substituted through the unpinned image path in SR-6a4c066490 - can consume unbounded node resources and starve the co-located workloads, and without probes a hung or crashed container is not detected or restarted. The api-gateway pod *(charts/api-gateway/templates/deployment.yaml*) is the ninth identical instance, absorbed from the gateway group's report, and is the highest-exposure member for externally driven load: an unbounded edge pod reachable through the unpinned front in sibling finding SR-7b9f7f8eae can be turned into a resource sink by inbound flood traffic. payments-service remains the worst member for co-tenancy impact and drives the group's rating.",
+      "evidence": [
+        {
+          "reference": "charts/payments-service/templates/deployment.yaml:16-22",
+          "note": "Worst member: payment availability; no resources or probe fields",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/auth-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec; auth outage cascades to every caller",
+          "role": "affected",
+          "data_class": "Credentials / secrets (inferred token material)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/admin-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "Unknown (administrative functions)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/notifications-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "PII (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/inventory-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/reporting-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "Unknown (aggregate data)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/worker-service/templates/deployment.yaml:16-22",
+          "note": "Identical bare spec",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 8,
+        "worst_member": "charts/payments-service/templates/deployment.yaml:16-22"
+      },
+      "reachable_by": [
+        "network_adjacent",
+        "low_priv_employee",
+        "anon_internet"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Medium - exhaustion needs only a workload in the shared node/namespace that misbehaves, whether accidental (memory leak) or induced by a network-adjacent or low-privileged actor hammering the unrestricted :8080 listeners (sibling SR-05e3499b85). anon_internet reaches the api-gateway listener only if the unpinned external front exists (sibling SR-7b9f7f8eae), so the anonymous path is conditional and does not raise the band. No requests/limits or probes exist anywhere in the repository to interrupt the path, verified by the sweep over all chart files.",
+        "impact": "Availability loss of significant functions - payment and order processing plus the token-issuance dependency - for the duration of the starvation or until an operator notices; undetected-by-probe failure extends the window. Scoped Medium: recoverable, no data destruction is evidenced.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:payments-service",
+        "graph_edge": "external_service:acme-registry->deployable:payments-service:read"
+      },
+      "mitigation": {
+        "recommendation": "Extend each chart's *values.yaml* with a resources block and probe endpoints, rendered through the existing per-chart template pattern *(charts/orders-service/values.yaml* is the idiom); requests/limits plus liveness and readiness probes on :8080. A namespace LimitRange would cover all eight as a second layer but nothing of that shape exists to extend.",
+        "existing_pattern": "charts/orders-service/values.yaml:1-8",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "ambiguous citation 'deployment.yaml' dropped; candidates: charts/admin-service/templates/deployment.yaml, charts/api-gateway/templates/deployment.yaml, charts/auth-service/templates/deployment.yaml, charts/inventory-service/templates/deployment.yaml, charts/notifications-service/templates/deployment.yaml, charts/orders-service/templates/deployment.yaml, charts/payments-service/templates/deployment.yaml, charts/reporting-service/templates/deployment.yaml, charts/worker-service/templates/deployment.yaml",
+        "could not resolve citation path 'resources.requests'",
+        "ambiguous citation 'deployment.yaml' dropped; candidates: charts/admin-service/templates/deployment.yaml, charts/api-gateway/templates/deployment.yaml, charts/auth-service/templates/deployment.yaml, charts/inventory-service/templates/deployment.yaml, charts/notifications-service/templates/deployment.yaml, charts/orders-service/templates/deployment.yaml, charts/payments-service/templates/deployment.yaml, charts/reporting-service/templates/deployment.yaml, charts/worker-service/templates/deployment.yaml",
+        "ambiguous citation 'values.yaml' dropped; candidates: charts/admin-service/values.yaml, charts/api-gateway/values.yaml, charts/auth-service/values.yaml, charts/inventory-service/values.yaml, charts/notifications-service/values.yaml, charts/orders-service/values.yaml, charts/payments-service/values.yaml, charts/reporting-service/values.yaml, charts/worker-service/values.yaml",
+        "ambiguous citation 'values.yaml' dropped; candidates: charts/admin-service/values.yaml, charts/api-gateway/values.yaml, charts/auth-service/values.yaml, charts/inventory-service/values.yaml, charts/notifications-service/values.yaml, charts/orders-service/values.yaml, charts/payments-service/values.yaml, charts/reporting-service/values.yaml, charts/worker-service/values.yaml"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-6b1d7f8fe2",
+      "title": "STRIPE_API_KEY ships as a plaintext ConfigMap literal committed to git and deployed verbatim - the repository's only credential-delivery path, so any live key inherits the same exposure",
+      "component": "orders-service (deployed by skaffold-deploy; targets stripe-api)",
+      "components": [
+        "orders-service",
+        "skaffold-deploy",
+        "stripe-api"
+      ],
+      "defect_class": "committed-dead-or-placeholder-credential",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1552.001",
+          "name": "Credentials In Files"
+        }
+      ],
+      "description": "charts/orders-service/templates/configmap.yaml:6-6 emits STRIPE_API_KEY as a plaintext literal in a ConfigMap - not a Secret - and no secretKeyRef, external-secrets, or vault indirection exists anywhere in the repository (sweep over all 47 tracked files). The committed value *'sk_test_...EXAMPLE*' matches Stripe's documented example-key format and cannot authenticate (placeholder liveness, evidenced). The defect is the carriage, not today's value: skaffold.yaml:13-16 deploys the chart's values verbatim with no setValues, overlay, or injection hook, so whatever occupies the slot is the effective deployed value - the deploy path has no secret-delivery mechanism at all. Any real key substituted here is committed permanently to git, rendered into etcd in plaintext, and readable by any principal holding configmaps/get on the namespace (RBAC undeclared) or any pod presenting the shared default ServiceAccount token (sibling SR-8bf95b6dbc); the absent egress boundary (sibling SR-693850af30) then leaves nothing between a key read inside the cluster and *api.stripe*.com. The ConfigMap is additionally orphaned - the Deployment declares no consumer (sibling SR-7df4f88b26). This row consolidates the orders-service, deploy-pipeline, and external-dependency instances of the same defect.",
+      "evidence": [
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:6-6",
+          "note": "STRIPE_API_KEY literal in ConfigMap data; sk_test prefix plus EXAMPLE suffix is Stripe's documented non-functional example format",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:1-7",
+          "note": "Kind is ConfigMap, not Secret; emitted unconditionally",
+          "role": "context"
+        },
+        {
+          "reference": "skaffold.yaml:13-16",
+          "note": "helm release deploys the chart's values verbatim - the committed literal is the effective deployed value",
+          "role": "context"
+        },
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "No env/envFrom/secretKeyRef consumes the ConfigMap - credential additionally orphaned",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "charts/orders-service/templates/configmap.yaml:6"
+      },
+      "reachable_by": [
+        "low_priv_employee",
+        "network_adjacent",
+        "ci_principal"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Medium - reachable by low_priv_employee (the literal is committed in tracked content, so repository read access suffices), by network_adjacent through any pod able to call the API server under the shared default ServiceAccount (sibling SR-8bf95b6dbc leaves the default SA's configmaps/get unpinned), and by ci_principal whose deploy renders the value verbatim. No evidenced control interrupts any of the three paths; nothing indicates the repository is public, so the anon_internet High band is not claimed.",
+        "impact": "Medium - the committed value is an evidenced test-mode placeholder, which alone would anchor Low under the secrets-liveness floor. The rating rests on the channel: this ConfigMap is the repository's only delivery mechanism for the Stripe credential, it is deployed verbatim, and any live key substituted into the slot inherits identical plaintext, version-controlled, cluster-readable exposure - disclosing the Stripe account credential (asset:stripe-api-credential) and the financial operations it authorises. Scored Medium, not High, because the currently evidenced value is not a live production credential.",
+        "asset_id": "asset:stripe-api-credential",
+        "graph_node": "data_store:configmap-orders-service-config",
+        "graph_edge": "external_service:kubernetes-api->data_store:configmap-orders-service-config:deploy"
+      },
+      "mitigation": {
+        "recommendation": "Move the credential to a Secret consumed via secretKeyRef (or external-secrets indirection) and remove the literal from git - extending the existing orders-service config template rather than adding new machinery; then rotate any real key that ever occupied the slot. Wire the consumption path at the same time, since the current Deployment never reads the ConfigMap (sibling finding SR-7df4f88b26).",
+        "existing_pattern": "charts/orders-service/templates/configmap.yaml:1-7",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "could not resolve citation path 'sk_test_...EXAMPLE'",
+        "could not resolve citation path 'api.stripe'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-444b3d4e1a",
+      "title": "Deploy path runs under ambient operator/CI identity with no declared RBAC scope, no environment separation, and no review gate",
+      "component": "skaffold-deploy",
+      "components": [
+        "skaffold-deploy"
+      ],
+      "component_type": "ci-cd",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1610",
+          "name": "Deploy Container"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        }
+      ],
+      "description": "skaffold.yaml contains only *deploy.helm*.releases *(skaffold.yaml*): whoever invokes skaffold deploy applies all nine Helm releases \u2014 including the orders-service release that renders the STRIPE_API_KEY-bearing ConfigMap *(skaffold.yaml*, charts/orders-service/templates/configmap.yaml:5-7) \u2014 to whatever cluster the ambient kubeconfig targets. The repository declares no deployer identity, no Role/RoleBinding bounding the deploy grant, no profiles: separating environments, and no approval or verification stage; the DFD classified the deploy boundary unpinned (F-7). This is a drift finding: the repository configures the deploy but never pins which principal may run it or what that principal may change, so grant breadth and API-audit attribution are inherited from deployed state. A mis-targeted context or an over-broad deploy credential can rewrite every workload and the credential-bearing ConfigMap in one invocation.",
+      "evidence": [
+        {
+          "reference": "skaffold.yaml:6-44",
+          "note": "Entire deployable surface: nine helm releases applied by ambient identity; no profiles, no RBAC manifest, no review/verify stage anywhere in the repo (kind: sweep returned only Deployment/Service/ConfigMap)",
+          "role": "affected",
+          "data_class": "Executable artefacts; Credentials / secrets",
+          "operation": "write"
+        },
+        {
+          "reference": "skaffold.yaml:13-16",
+          "note": "orders-service release \u2014 its chart renders the ConfigMap carrying the STRIPE_API_KEY literal, so the deploy grant reaches credential-bearing cluster state",
+          "role": "context",
+          "data_class": "Credentials / secrets",
+          "operation": "write"
+        },
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:5-7",
+          "note": "Plaintext STRIPE_API_KEY literal and DB_HOST written into cluster state by the deploy",
+          "role": "context",
+          "data_class": "Credentials / secrets",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "skaffold.yaml:6-44"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Low \u2014 reaching the defect requires holding deploy credentials for the cluster (ci_principal); no repository evidence shows a lower-privileged actor acquiring that position. The defect is confirmed as drift (the grant scope is never pinned), not as a demonstrated over-grant.",
+        "impact": "High \u2014 the deploy invocation can install or modify all nine workloads and write the credential-bearing ConfigMap; unconstrained, that is arbitrary-code deployment to production plus write access to credential material (asset:stripe-api-credential). Anchored to asset:external_service:kubernetes-api, the control-plane surface the grant exercises.",
+        "asset_id": "asset:external_service:kubernetes-api",
+        "graph_node": "external_service:skaffold-deploy",
+        "graph_edge": "external_service:skaffold-deploy->external_service:kubernetes-api:deploy"
+      },
+      "mitigation": {
+        "recommendation": "Declare the deployer identity and bind it to a scoped Role/RoleBinding (release names and the orders-service-config ConfigMap) in the repository, and add skaffold profiles: separating target environments so a single ambient-context invocation cannot reach production. Greenfield control, no existing pattern to extend \u2014 no RBAC or profile construct exists anywhere in the repo.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'deploy.helm'",
+        "could not resolve citation path '(skaffold.yaml'",
+        "could not resolve citation path '(skaffold.yaml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-693850af30",
+      "title": "No egress control on the cluster-to-Stripe path -- any pod can open arbitrary outbound connections, including to *api.stripe*.com",
+      "component": "stripe-api",
+      "components": [
+        "stripe-api",
+        "orders-service"
+      ],
+      "component_type": "api",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1567",
+          "name": "Exfiltration Over Web Service"
+        }
+      ],
+      "description": "orders-service declares a live external dependency on the Stripe API via STRIPE_API_KEY charts/orders-service/templates/configmap.yaml:6-6), yet no chart in the repository declares an egress NetworkPolicy, egress gateway, or DNS restriction - a kind:/egress sweep over all nine charts returned only Service, Deployment and ConfigMap kinds. The boundary is absent, not merely unpinned: any workload scheduled into the namespace - including a compromised sibling pod or a poisoned acme/* image (sibling SR-6a4c066490) - can exfiltrate inferred Financial/PII data to an attacker host, or present the ConfigMap-readable Stripe key (sibling SR-6b1d7f8fe2) to the real Stripe API under the cluster's egress identity. These conditions form one extraction path with the shared-identity and credential findings - flat credential store, absent egress control, and an unverifiable image supply chain - confirmed in the Attack Paths section. Peer sweep: no other chart declares an external dependency, so orders-service is the only evidenced egress consumer; the absence itself applies namespace-wide.",
+      "evidence": [
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:6-6",
+          "note": "STRIPE_API_KEY declares the outbound Stripe dependency whose egress path is unrestricted; no egress NetworkPolicy, gateway, or DNS restriction exists in any chart (kind:/egress sweep over all nine charts: only Service, Deployment, ConfigMap kinds found).",
+          "role": "affected",
+          "data_class": "Credentials / secrets; Financial (inferred, not confirmed)",
+          "operation": "read"
+        },
+        {
+          "reference": "skaffold.yaml:6-44",
+          "note": "All nine releases deploy from these charts alone; none carries an egress policy, so the absence is deploy-effective, not overlay-dependent.",
+          "role": "context",
+          "data_class": "Configuration (non-sensitive)",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": null
+      },
+      "inferred": false,
+      "reachable_by": [
+        "network_adjacent",
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Exploiting the absent egress boundary requires code execution in a namespace pod (network_adjacent) or a poisoned workload (compromised_dependency via the sibling supply-chain finding) -- an internal position, not an anonymous one, so Medium per the actor anchors. No control exists in path to interrupt the outbound connection once that position is held.",
+        "impact": "Completes the extraction path for the group's other findings: permits use of a read Stripe credential against the live API and unrestricted exfiltration of the inferred Financial/PII order-payment records. Scored Medium because the condition is an enabler whose consequence depends on a sibling defect, not a standalone data disclosure.",
+        "asset_id": "asset:stripe-api-credential",
+        "graph_node": "external_service:stripe-api",
+        "graph_edge": "deployable:orders-service->external_service:stripe-api:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a default-deny egress NetworkPolicy plus a per-chart allowlist permitting only declared destinations (orders-service to *api.stripe*.com on TCP 443); no other workload in the repo declares an external dependency, so all other egress can default to deny.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'api.stripe'",
+        "could not resolve citation path 'api.stripe'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-db6078529e",
+      "title": "Declared asynchronous worker-service ships a ClusterIP Service listening on :8080 - an HTTP surface its stated role does not require",
+      "component": "worker-service",
+      "components": [
+        "worker-service"
+      ],
+      "defect_class": "unauthenticated-entry-point",
+      "component_type": "infrastructure",
+      "inferred": true,
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        }
+      ],
+      "description": "worker-service is declared an 'Asynchronous background job processing service' charts/worker-service/Chart.yaml:3-3), yet it ships a ClusterIP Service on :8080 and a containerPort 8080 charts/worker-service/templates/service.yaml:8-12, charts/worker-service/templates/deployment.yaml:21-22). No queue, broker, topic, or cron intake is declared anywhere, so the declared role needs no HTTP listener - but one exists and, with no NetworkPolicy in any chart (sibling finding SR-05e3499b85), every pod in the cluster can invoke whatever it serves. Inferred, not confirmed: whether the acme/worker-service image actually binds 8080 cannot be verified (image contents are uninspectable); the finding is that the chart creates an unconstrained entry point the design does not call for.",
+      "evidence": [
+        {
+          "reference": "charts/worker-service/templates/service.yaml:8-12",
+          "note": "ClusterIP :8080 to targetPort 8080 on a workload declared not to need one",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/worker-service/Chart.yaml:3-3",
+          "note": "Declared role: asynchronous background job processing - no HTTP surface implied",
+          "role": "context"
+        },
+        {
+          "reference": "charts/worker-service/templates/deployment.yaml:21-22",
+          "note": "containerPort 8080 declared on the pod spec",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "charts/worker-service/templates/service.yaml:8-12"
+      },
+      "reachable_by": [
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Any pod can reach the listener - the flat-network sibling finding establishes no working control in path - so reachability is the network_adjacent Medium anchor. Retained as inferred because whether the image binds the port is unverifiable; if it does not listen, the finding downgrades to dead configuration.",
+        "impact": "An unauthenticated, unneeded HTTP surface on a background processor: whatever job-control, health-detail, or debugging endpoints the image exposes become callable cluster-wide. Impact held at Medium because the served content is unevidenced; a task-trigger or admin endpoint would warrant High.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:worker-service",
+        "graph_edge": "external_service:acme-registry->deployable:worker-service:read"
+      },
+      "mitigation": {
+        "recommendation": "If the image serves no HTTP API, delete charts/worker-service/templates/service.yaml and the containerPort from the Deployment - the smallest change consistent with the declared async role. If it does serve a control or health surface, keep the Service but constrain it with the NetworkPolicy allowlist in sibling finding SR-05e3499b85 and require authentication in the listener.",
+        "existing_pattern": "charts/worker-service/Chart.yaml:3",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "resolved ambiguous basename 'Chart.yaml' to 'charts/worker-service/Chart.yaml'",
+        "resolved ambiguous basename 'service.yaml' to 'charts/worker-service/templates/service.yaml'",
+        "resolved ambiguous basename 'deployment.yaml' to 'charts/worker-service/templates/deployment.yaml'",
+        "resolved ambiguous basename 'service.yaml' to 'charts/worker-service/templates/service.yaml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-c8b4377b19",
+      "title": "No securityContext on any of the nine pods - run-as user, readOnlyRootFilesystem, allowPrivilegeEscalation, capabilities and seccomp all inherit image and cluster defaults",
+      "component": "All nine workloads",
+      "components": [
+        "api-gateway",
+        "auth-service",
+        "orders-service",
+        "payments-service",
+        "notifications-service",
+        "inventory-service",
+        "reporting-service",
+        "admin-service",
+        "worker-service"
+      ],
+      "defect_class": "unpinned-exposure-property",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1611",
+          "name": "Escape to Host"
+        }
+      ],
+      "description": "All nine Deployment pod specs are bare - name, image, pullPolicy, ports only (each *deployment.yaml*) - with no pod- or container-level securityContext anywhere in the repository (sweep over all 47 tracked files). Containers therefore run as the image-default user (frequently root) with default capabilities, a writable root filesystem, and the default seccomp profile; whether a Pod Security Standards or admission policy constrains them is deployed state the repository does not declare. The api-gateway pod spec *(charts/api-gateway/templates/deployment.yaml*) is the ninth identical instance, absorbed from the gateway group's report, and the most consequential: the declared edge component is the first container a hostile payload reaches. Any code-execution primitive inside a container - reached through the unrestricted listeners in sibling finding SR-05e3499b85 or delivered by the unpinned image in SR-6a4c066490 - faces no declared container-level barrier to privilege escalation or host escape.",
+      "evidence": [
+        {
+          "reference": "charts/payments-service/templates/deployment.yaml:16-22",
+          "note": "Representative bare pod spec; securityContext absent at pod and container level",
+          "role": "affected",
+          "data_class": "Financial (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec; pod sits beside the credential-bearing ConfigMap",
+          "role": "affected",
+          "data_class": "Financial (inferred); Credentials / secrets",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/auth-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Credentials / secrets (inferred token material)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/admin-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Unknown (administrative functions)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/notifications-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "PII (inferred)",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/inventory-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        },
+        {
+          "reference": "charts/reporting-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Unknown (aggregate data)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/worker-service/templates/deployment.yaml:16-22",
+          "note": "Identical spec",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read-write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 8,
+        "worst_member": "charts/payments-service/templates/deployment.yaml:16-22"
+      },
+      "reachable_by": [
+        "compromised_dependency",
+        "network_adjacent"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Exploiting the missing pod hardening requires a first-stage code-execution primitive inside a container - a precondition supplied only by a separate defect or a compromised image. That is the Low anchor: an unlikely chain of preconditions with no demonstrated direct path for a lower-privileged actor.",
+        "impact": "Once execution exists, the unconstrained pod spec materially eases container escape and host/node-level privilege escalation (T1611 conditions) - a Medium integrity/availability consequence beyond the originating pod rather than a direct data exposure.",
+        "asset_id": "asset:order-payment-records",
+        "graph_node": "deployable:payments-service",
+        "graph_edge": "external_service:acme-registry->deployable:payments-service:read"
+      },
+      "mitigation": {
+        "recommendation": "Add pod- and container-level securityContext (runAsNonRoot with an explicit runAsUser, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, *capabilities.drop*: ALL, seccompProfile RuntimeDefault) via the existing values-driven template pattern in each chart; document any workload that genuinely needs more.",
+        "existing_pattern": "charts/orders-service/templates/deployment.yaml:16-22",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "ambiguous citation 'deployment.yaml' dropped; candidates: charts/admin-service/templates/deployment.yaml, charts/api-gateway/templates/deployment.yaml, charts/auth-service/templates/deployment.yaml, charts/inventory-service/templates/deployment.yaml, charts/notifications-service/templates/deployment.yaml, charts/orders-service/templates/deployment.yaml, charts/payments-service/templates/deployment.yaml, charts/reporting-service/templates/deployment.yaml, charts/worker-service/templates/deployment.yaml",
+        "ambiguous citation 'deployment.yaml' dropped; candidates: charts/admin-service/templates/deployment.yaml, charts/api-gateway/templates/deployment.yaml, charts/auth-service/templates/deployment.yaml, charts/inventory-service/templates/deployment.yaml, charts/notifications-service/templates/deployment.yaml, charts/orders-service/templates/deployment.yaml, charts/payments-service/templates/deployment.yaml, charts/reporting-service/templates/deployment.yaml, charts/worker-service/templates/deployment.yaml",
+        "could not resolve citation path 'capabilities.drop'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-7df4f88b26",
+      "title": "ConfigMap orders-service-config is rendered and deployed but never consumed - the real delivery path for STRIPE_API_KEY and DB_HOST is outside the repository and unaudited",
+      "component": "orders-service",
+      "components": [
+        "orders-service"
+      ],
+      "defect_class": "architectural-drift",
+      "component_type": "infrastructure",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "The orders-service chart unconditionally renders a ConfigMap carrying STRIPE_API_KEY and DB_HOST charts/orders-service/templates/configmap.yaml:1-7), and skaffold.yaml:13-16 deploys it - yet the sibling Deployment declares no env, envFrom, configMapKeyRef, or volume that consumes it charts/orders-service/templates/deployment.yaml:16-22). The shipped configuration is dead code. Whatever actually delivers these settings to the workload - an operator inject, a different chart, runtime injection - lives outside this repository and cannot be audited here; operators reading the chart may reasonably believe the committed literal is live configuration. Code is authoritative over the implied intent, and the drift hides the real credential path from review (sibling finding SR-6b1d7f8fe2 covers the literal itself).",
+      "evidence": [
+        {
+          "reference": "charts/orders-service/templates/configmap.yaml:1-7",
+          "note": "ConfigMap emitted unconditionally with STRIPE_API_KEY and DB_HOST",
+          "role": "affected",
+          "data_class": "Credentials / secrets; Configuration (non-sensitive)",
+          "operation": "read"
+        },
+        {
+          "reference": "charts/orders-service/templates/deployment.yaml:16-22",
+          "note": "No env, envFrom, configMapKeyRef, or volume references the ConfigMap - the drift half of the defect",
+          "role": "context"
+        },
+        {
+          "reference": "skaffold.yaml:13-16",
+          "note": "The dead ConfigMap is deployed verbatim by the helm release",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "charts/orders-service/templates/configmap.yaml:1-7"
+      },
+      "reachable_by": [
+        "low_priv_employee",
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "The drift is exploitable only by an actor who can influence the unobserved delivery path or act on the false premise that the ConfigMap is live - an insider/operator or the CI deployer position. That is a privileged starting point with no demonstrated lower-actor path: Low.",
+        "impact": "The consequence is unaudited configuration and credential delivery plus operator decisions made on dead configuration - integrity and auditability loss without a demonstrated data-compromise path. Low, and paired with the placeholder liveness of the committed literal in the sibling finding.",
+        "asset_id": "asset:stripe-api-credential",
+        "graph_node": "data_store:configmap-orders-service-config",
+        "graph_edge": "external_service:kubernetes-api->data_store:configmap-orders-service-config:deploy"
+      },
+      "mitigation": {
+        "recommendation": "Either wire the ConfigMap into the Deployment via envFrom (or, better, the Secret/secretKeyRef pattern in sibling finding SR-6b1d7f8fe2), or delete the template and document the actual delivery mechanism in the chart - whichever matches how the workload really receives its configuration.",
+        "existing_pattern": "charts/orders-service/templates/configmap.yaml:1-7",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "resolved ambiguous basename 'deployment.yaml' to 'charts/orders-service/templates/deployment.yaml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    }
+  ],
+  "findings_total": 13,
+  "attack_paths": [
+    {
+      "id": "AP-64aaae984e",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-6a4c066490",
+          "description": "Publishes or re-tags acme/*:1.0.0 at the undeclared registry; no digest pin and pullPolicy IfNotPresent mean the poisoned image executes inside all nine pods on the next cold-node pull.",
+          "evidence": [
+            "charts/api-gateway/values.yaml:2-5",
+            "skaffold.yaml:6-44"
+          ]
+        },
+        {
+          "finding_id": "SR-05e3499b85",
+          "description": "On the flat pod network - no NetworkPolicy exists in any chart - the poisoned pod can dial postgres.default.svc.cluster.local:5432; nothing segments the path.",
+          "evidence": [
+            "charts/admin-service/templates/service.yaml:8-12"
+          ]
+        },
+        {
+          "finding_id": "SR-738f9fcbd0",
+          "description": "The store boundary declares no credential, TLS, or network isolation, so the connection attempt reaches the listener holding inferred Financial/PII records.",
+          "evidence": [
+            "charts/orders-service/templates/configmap.yaml:7"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-payment-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "One poisoned tag lands arbitrary code in every workload simultaneously: all nine deployables plus the system's only modelled data store (order, payment, and notification-recipient records, Financial/PII inferred) are in scope, and through the shared default ServiceAccount the same position extends to whatever namespace RBAC grants the common identity.",
+        "affected_deployable_units": [
+          "deployable:api-gateway",
+          "deployable:auth-service",
+          "deployable:orders-service",
+          "deployable:payments-service",
+          "deployable:notifications-service",
+          "deployable:inventory-service",
+          "deployable:reporting-service",
+          "deployable:admin-service",
+          "deployable:worker-service"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-6a4c066490",
+        "recommendation": "Pinning image digests (repository@sha256) in the nine values.yaml files is the only step fix that prevents the actor's code from executing at all: a default-deny NetworkPolicy still leaves a poisoned orders-service pod on its declared path to the database, and hardening the DB boundary alone leaves the poisoned workload free against the other eight listeners."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-42bd0b0707",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-6a4c066490",
+          "description": "Publishes or re-tags acme/*:1.0.0 so the poisoned image executes inside a pod - the code-execution entry step, evidenced by the mutable tag and absent digest verification.",
+          "evidence": [
+            "charts/orders-service/values.yaml:2-5"
+          ]
+        },
+        {
+          "finding_id": "SR-8bf95b6dbc",
+          "description": "The poisoned pod presents the automounted default-ServiceAccount token against the Kubernetes API; no Role/RoleBinding is declared, so nothing evidenced prevents configmaps/get on orders-service-config.",
+          "evidence": [
+            "charts/orders-service/templates/deployment.yaml:16-22"
+          ]
+        },
+        {
+          "finding_id": "SR-6b1d7f8fe2",
+          "description": "Reads the STRIPE_API_KEY slot from the plaintext ConfigMap - a placeholder today, but the carriage ships any live key the same way, so the step yields whatever credential the slot holds.",
+          "evidence": [
+            "charts/orders-service/templates/configmap.yaml:6"
+          ]
+        },
+        {
+          "finding_id": "SR-693850af30",
+          "description": "No egress NetworkPolicy or DNS restriction exists, so the pod can reach api.stripe.com to use the key, or an attacker-controlled host to exfiltrate it.",
+          "evidence": [
+            "skaffold.yaml:6-44"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:stripe-api-credential",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Compromise of the Stripe account credential and the financial operations it authorises; the same foothold also exposes every sibling :8080 listener and any data exfiltrated over the open egress path. Today's committed value is a test-mode placeholder - the chain demonstrates that any live key placed in this slot is extractable end-to-end.",
+        "affected_deployable_units": [
+          "deployable:orders-service"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-6b1d7f8fe2",
+        "recommendation": "Moving the key into a Secret delivered outside the chart and rotating it removes the terminal prize: the earlier steps then yield code execution but no committed credential to steal, and the same S-effort fix also closes the direct repo-read path available to low_priv_employee without any chain at all."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-989adc5345",
+      "actor": "network_adjacent",
+      "steps": [
+        {
+          "finding_id": "SR-05e3499b85",
+          "description": "A network position inside the flat pod network can resolve and dial any cluster address - including postgres.default.svc.cluster.local:5432 - because no NetworkPolicy exists in any chart.",
+          "evidence": [
+            "charts/admin-service/templates/service.yaml:8-12"
+          ]
+        },
+        {
+          "finding_id": "SR-738f9fcbd0",
+          "description": "The store boundary declares no credential, TLS, or isolation, so the connection attempt reaches the postgres listener carrying inferred Financial/PII order-payment records.",
+          "evidence": [
+            "charts/orders-service/templates/configmap.yaml:7"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:order-payment-records",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Bulk read, write, or destruction of the Financial/PII-classified store if the undeclared postgres posture permits the connection - and every workload scheduled into the shared 'default' namespace holds the same network position, so the exposure is not limited to a single compromised service.",
+        "affected_deployable_units": [
+          "deployable:api-gateway",
+          "deployable:auth-service",
+          "deployable:orders-service",
+          "deployable:payments-service",
+          "deployable:notifications-service",
+          "deployable:inventory-service",
+          "deployable:reporting-service",
+          "deployable:worker-service",
+          "deployable:admin-service"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-05e3499b85",
+        "recommendation": "A default-deny NetworkPolicy with an allowlist permitting tcp/5432 only from declared consumer pods breaks the hop without depending on the external postgres's own posture - the one fix the repository can make unilaterally, since the store's authentication is inherited deployed state."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [
+    {
+      "title": "No NetworkPolicy restrains traffic to or from the api-gateway pod - its :8080 listener and its outbound path are open to every workload on the flat cluster network",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "api-gateway runs under the namespace default ServiceAccount with its token automounted - one implicit identity shared by all nine workloads",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "api-gateway pod spec declares no securityContext - run-as user, readOnlyRootFilesystem, allowPrivilegeEscalation, capabilities and seccomp all inherit image and cluster defaults",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "api-gateway pulls acme/api-gateway:1.0.0 by mutable tag with no digest pin, pullPolicy IfNotPresent, no imagePullSecrets and an undeclared registry location",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "api-gateway Deployment declares no resource requests/limits and no liveness/readiness probes - an unbounded edge pod can starve node resources and failures go undetected",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "orders-service to PostgreSQL boundary is pinned by hostname only - no credentials, TLS, or isolation declared, and the database resolves into the shared 'default' namespace",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Every workload pulls acme/<name>:1.0.0 - a mutable tag with no digest pin, pullPolicy IfNotPresent, an undeclared registry, and no imagePullSecrets or build provenance",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Deploy pipeline ships all nine workloads as mutable acme/*:1.0.0 tags with no digest pin, no imagePullSecrets, and no in-repo build or verification stage",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Deploy path has no secret-delivery mechanism: the Stripe credential ships as a verbatim plaintext ConfigMap value",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Stripe API key committed as a plaintext ConfigMap literal and deployed verbatim, readable by any principal holding configmaps/get",
+      "reason": "Rejected by QA decisions"
+    }
+  ],
+  "review": {
+    "repo_path": "C:\\Users\\Estevan.Chaves\\AppData\\Local\\Temp\\tmp.0OxzUetkif\\k8s-microservices",
+    "repo_name": "k8s-microservices",
+    "plugin_version": "4.21.0",
+    "commit_sha": "146a023",
+    "branch": "main",
+    "session_id": "42553ab5",
+    "mode": "full",
+    "review_date": "2026-09-16"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-7b9f7f8eae",
+    "SR-738f9fcbd0",
+    "SR-6a4c066490",
+    "SR-0864066d47",
+    "SR-05e3499b85",
+    "SR-9af838152c",
+    "SR-8bf95b6dbc",
+    "SR-6b1d7f8fe2",
+    "SR-444b3d4e1a",
+    "SR-693850af30",
+    "SR-db6078529e",
+    "SR-c8b4377b19",
+    "SR-7df4f88b26"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 13,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 13,
+    "ids_assigned": 13,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 3,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "High": 2,
+    "Medium": 9,
+    "Low": 2
+  }
+}

@@ -1,0 +1,887 @@
+#!/usr/bin/env python3
+"""Findings state and delta tracking for the security architecture review (OUT-3).
+
+Assigns stable content-hash IDs, applies user-owned baseline decisions, and
+computes delta status against the previous run.
+
+Usage
+-----
+    findings_state.py --findings <path> [--baseline <path>] [--previous <path>]
+                      --out <path> [--review-date YYYY-MM-DD]
+                      [--update-baseline] [--diff-scope <path>]
+
+Exit codes
+----------
+0   success
+1   input error (unreadable or malformed findings file)
+
+Design notes
+------------
+IDs are content hashes, not counters. A positional `SR-001` shifts whenever the
+register is reordered or a finding is inserted, which makes cross-run tracking
+and baseline suppression impossible. The hash is taken over
+`defect_class|evidence-anchor` (schema 3.0). `component` was dropped from the
+basis because component naming drifts run to run ('Orders API' -> 'Orders
+router') while the defect class and the file-level anchor stay stable --
+evaluation measured ID stability at ~7% (5/72) under the v2 basis. Free-text
+`title` and the re-derivable `categories[]` (STRIDE/OWASP/MITRE mappings) are
+deliberately excluded too: the QA subagent rewrites `title` for clarity, and
+framework mappings are expected to be refined across runs, so hashing either
+would move the ID under the same underlying defect and orphan a baseline
+decision keyed to the old one. `defect_class` -- a closed vocabulary from
+`references/defect-classes.md` -- is the deliberately stable identity field; a
+finding without a valid one cannot be given a stable ID at all, so that is a
+hard failure rather than a silent fallback.
+
+The baseline is USER-OWNED. This script reads it, and only appends when asked
+with --update-baseline. It never rewrites or deletes a human decision: a triage
+decision represents accountability that a tool has no standing to overwrite.
+
+Accepted findings are never dropped from the output. Suppression changes how a
+finding is presented, not whether it appears -- hiding triaged risk from a reader
+who did not make the triage decision would be misleading.
+
+After finding IDs are finalised, a second, separate pass assigns stable `AP-`
+IDs for any top-level `attack_paths[]` entries, using the same
+salt-and-rehash collision discipline. An attack path's hash basis is the
+ordered list of its steps' finding IDs (resolved to their FINAL `SR-` value,
+never the `SR-PENDING-*` placeholder they arrive with) plus `actor` plus
+`terminal_asset_id`. An absent or empty `attack_paths` is a legitimate outcome,
+not an error, and skips the pass entirely. `pending-to-stable-id.json` gains a
+new `attack_path_id_map` top-level key alongside the existing flat finding-ID
+map, so `remap_pending_ids.py` can rewrite both placeholder families from the
+one file.
+
+Standard library only. No third-party dependencies.
+"""
+
+import argparse
+import datetime as _dt
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+
+ID_RE = re.compile(r"^SR-[0-9a-f]{10}$")
+PENDING_RE = re.compile(r"^SR-PENDING", re.IGNORECASE)
+AP_ID_RE = re.compile(r"^AP-[0-9a-f]{10}$")
+AP_PENDING_RE = re.compile(r"^AP-PENDING", re.IGNORECASE)
+DEFECT_CLASS_ROW_RE = re.compile(r"^\| `([a-z0-9-]+)`", re.MULTILINE)
+DEFECT_CLASSES_PATH = Path(__file__).parent.parent / "references" / "defect-classes.md"
+
+VALID_DECISIONS = ("accepted-risk", "false-positive", "resolved")
+
+_defect_classes_cache = None
+
+
+def _load_defect_classes() -> set:
+    """Parse the closed vocabulary of defect_class values from the reference doc.
+
+    This is deliberately not hardcoded here: the schema's enum is already one copy
+    of the vocabulary, and a third copy in this script would be a third place to
+    keep in sync every time a class is added or deprecated. Reading the reference
+    file at runtime keeps the doc and the schema as the only two sources of truth.
+    """
+    global _defect_classes_cache
+    if _defect_classes_cache is not None:
+        return _defect_classes_cache
+    if not DEFECT_CLASSES_PATH.is_file():
+        die(
+            f"defect class vocabulary not found: {DEFECT_CLASSES_PATH} -- cannot "
+            "validate defect_class, and an unvalidated defect_class would defeat "
+            "the whole point of a closed vocabulary (stable IDs across runs)."
+        )
+    text = DEFECT_CLASSES_PATH.read_text(encoding="utf-8")
+    classes = set(DEFECT_CLASS_ROW_RE.findall(text))
+    if not classes:
+        die(
+            f"defect class vocabulary at {DEFECT_CLASSES_PATH} parsed to zero "
+            "entries -- the table format may have changed. Refusing to validate "
+            "against an empty vocabulary rather than silently accepting anything."
+        )
+    _defect_classes_cache = classes
+    return classes
+
+
+def die(msg: str) -> "None":
+    print(f"[findings_state] ERROR: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def warn(msg: str) -> None:
+    print(f"[findings_state] WARNING: {msg}", file=sys.stderr)
+
+
+def load_json(path: Path, what: str, required: bool):
+    if not path or not path.is_file():
+        if required:
+            die(f"{what} not found: {path}")
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        if required:
+            die(f"{what} could not be parsed ({path}): {exc}")
+        warn(f"{what} could not be parsed ({path}): {exc} -- treating as absent")
+        return None
+
+
+def _in_diff_scope(finding: dict, changed: "set | None") -> bool:
+    """True unless every evidence anchor resolves to a file outside the
+    changed-file set recorded in diff-scope.json.
+
+    A finding with no usable anchor is conservatively in scope: absence of a
+    locatable anchor is not proof it sits outside the diff, and silently
+    dropping it would under-report.
+    """
+    if changed is None:
+        return True
+    refs = []
+    for ev in finding.get("evidence") or []:
+        ref = ev.get("reference") if isinstance(ev, dict) else ev
+        ref = str(ref or "").split("#", 1)[0].strip().replace("\\", "/")
+        ref = re.sub(r":\d+(-\d+)?$", "", ref)
+        if ref:
+            refs.append(ref)
+    if not refs:
+        return True
+    return any(r in changed for r in refs)
+
+
+def _first_evidence(finding: dict) -> str:
+    """The primary evidence anchor, normalised for hashing.
+
+    Line numbers are deliberately stripped: unrelated edits shift line numbers
+    constantly, and an ID that changes when a file grows by one line would make
+    every re-run report everything as New.
+    """
+    evidence = finding.get("evidence") or []
+    if not isinstance(evidence, list) or not evidence:
+        return ""
+    first = evidence[0]
+    ref = first.get("reference", "") if isinstance(first, dict) else str(first)
+    ref = ref.strip().replace("\\", "/")
+    # 'src/api/orders.ts:118' -> 'src/api/orders.ts'
+    # 'appsettings.json#Conn.Default' is kept whole (config keys are stable)
+    if "#" not in ref:
+        ref = re.sub(r":\d+(-\d+)?$", "", ref)
+    return ref
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _fingerprint(finding: dict) -> str:
+    """Stable, content-derived signature for change detection."""
+    parts = [
+        _normalise(finding.get("title", "")),
+        _normalise(finding.get("component", "")),
+        _normalise(finding.get("description", "")),
+        _normalise(finding.get("risk_rating", "")),
+        _normalise(finding.get("likelihood", "")),
+        _normalise(finding.get("impact", "")),
+        json.dumps(
+            finding.get("evidence"), sort_keys=True, default=str, separators=(",", ":")
+        ),
+        json.dumps(
+            finding.get("categories"), sort_keys=True, default=str, separators=(",", ":")
+        ),
+    ]
+    return _normalise("|".join(parts))
+
+
+def _id_basis(finding: dict) -> str:
+    """The normalised `defect_class|file-anchor` string an ID hashes (v3 basis).
+
+    `component` no longer participates: component naming drifts between runs
+    while defect_class and the file-level anchor stay stable, and the drift was
+    the dominant measured cause of ID churn. Distinct findings that share a
+    defect class and anchor are disambiguated by deterministic salts in main().
+
+    Exposed separately from compute_id() so the collision handler can re-salt this
+    exact basis on collision, rather than mutating a digest's characters (see the
+    ID-assignment loop in main()).
+
+    `defect_class` must be present and drawn from the closed vocabulary. There is
+    no fallback here: hashing a missing/empty/invented defect_class would produce
+    an ID that looks stable but is not grounded in anything reviewable, which
+    defeats the entire point of the stable-ID basis. A finding missing this field is a
+    problem to surface immediately, not to paper over with an empty string.
+    """
+    defect_class = _normalise(finding.get("defect_class", ""))
+    valid_classes = _load_defect_classes()
+    if not defect_class or defect_class not in valid_classes:
+        die(
+            f"finding '{finding.get('title', '<untitled>')[:60]}' has "
+            f"defect_class={finding.get('defect_class')!r}, which is not in the "
+            f"closed vocabulary at {DEFECT_CLASSES_PATH}. IDs are derived from "
+            "defect_class + evidence anchor (OUT-3); "
+            "without a valid defect_class the ID cannot be stable, and a silent "
+            "fallback would defeat the whole point of this identity scheme. Use "
+            "the family's '-other' member if nothing else fits."
+        )
+    return "|".join(
+        (
+            defect_class,
+            _normalise(_first_evidence(finding)),
+        )
+    )
+
+
+def compute_id(finding: dict) -> str:
+    basis = _id_basis(finding)
+    digest = hashlib.sha256(basis.encode("utf-8")).hexdigest()[:10]
+    return f"SR-{digest}"
+
+
+def _attack_path_id_basis(attack_path: dict, resolved_step_finding_ids: list) -> str:
+    """The normalised basis string an attack-path `AP-` ID hashes.
+
+    Composed from the ordered list of (already-remapped-to-final) step finding
+    IDs joined with '|', plus `actor`, plus `terminal_asset_id`,
+    plus `terminal_data_class`. The last is included because `terminal_asset_id`
+    is null for a chain whose destination has no arch-graph.json `assets[]`
+    entry (a data_store node with no confirmed asset record) -- without also
+    hashing `terminal_data_class`, two distinct chains sharing the same actor
+    and step finding IDs but different terminal data classes would collide on
+    an identical basis (both normalise the null terminal_asset_id to the same
+    empty string). Callers must resolve each step's `finding_id` to its FINAL
+    `SR-` value (via the same pending-to-stable lookup built while assigning
+    finding IDs) before calling this -- hashing a still-pending
+    `SR-PENDING-*` placeholder would make the attack-path ID depend on a
+    value that is about to change, which defeats the entire purpose of a
+    stable, reproducible identity.
+    """
+    parts = [
+        "|".join(_normalise(fid) for fid in resolved_step_finding_ids),
+        _normalise(attack_path.get("actor", "")),
+        _normalise(attack_path.get("terminal_asset_id", "")),
+        _normalise(attack_path.get("terminal_data_class", "")),
+    ]
+    return "|".join(parts)
+
+
+def compute_attack_path_id(attack_path: dict, resolved_step_finding_ids: list) -> str:
+    basis = _attack_path_id_basis(attack_path, resolved_step_finding_ids)
+    digest = hashlib.sha256(basis.encode("utf-8")).hexdigest()[:10]
+    return f"AP-{digest}"
+
+
+def index_baseline(baseline) -> dict:
+    """Map finding id -> decision record, ignoring malformed entries."""
+    if not baseline:
+        return {}
+    entries = baseline.get("decisions") if isinstance(baseline, dict) else None
+    if not isinstance(entries, list):
+        warn("baseline has no 'decisions' array -- ignoring")
+        return {}
+
+    out = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        fid = entry.get("id")
+        decision = entry.get("decision")
+        if not fid:
+            continue
+        if decision not in VALID_DECISIONS:
+            warn(
+                f"baseline entry {fid} has unrecognised decision "
+                f"'{decision}' -- ignoring it (valid: {', '.join(VALID_DECISIONS)})"
+            )
+            continue
+        out[fid] = entry
+        # aliases[] carries historical IDs for this same finding, e.g. after a
+        # v1->v2 ID-basis migration or a manual merge of duplicate reports. Index
+        # the same decision record under each alias too, so a finding whose
+        # freshly-computed ID matches an alias (not the current primary `id`)
+        # still finds its baseline decision instead of resurfacing as New.
+        aliases = entry.get("aliases", [])
+        if not isinstance(aliases, list):
+            warn(f"baseline entry {fid} has non-list 'aliases' -- ignoring aliases")
+            aliases = []
+        for alias in aliases:
+            if not isinstance(alias, str):
+                warn(
+                    f"baseline entry {fid} has a non-string alias {alias!r} -- "
+                    "skipping that alias"
+                )
+                continue
+            out[alias] = entry
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--findings", required=True, help="this run's findings.json")
+    ap.add_argument("--baseline", help="user-owned baseline of triage decisions")
+    ap.add_argument("--previous", help="previous run's findings.json")
+    ap.add_argument("--out", required=True, help="output path for the delta file")
+    ap.add_argument("--review-date", help="YYYY-MM-DD (default: today)")
+    ap.add_argument(
+        "--preflight",
+        help="preflight JSON to source review metadata (plugin_version, commit_sha, repo_path, mode)",
+    )
+    ap.add_argument(
+        "--diff-scope",
+        help="diff-scope.json from a --since run; scopes New-finding "
+             "derivation to the changed-file set and carries unassessed "
+             "previous findings forward instead of resolving them",
+    )
+    ap.add_argument(
+        "--update-baseline",
+        action="store_true",
+        help="append newly-seen IDs to the baseline as untriaged stubs. "
+             "Never modifies or removes an existing decision.",
+    )
+    args = ap.parse_args()
+
+    review_date = args.review_date or _dt.date.today().isoformat()
+
+    findings_path = Path(args.findings)
+    data = load_json(findings_path, "findings file", required=True)
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        die("findings file must be an object with a 'findings' array")
+
+    findings = data["findings"]
+    baseline_path = Path(args.baseline) if args.baseline else None
+    baseline = load_json(baseline_path, "baseline", required=False) if baseline_path else None
+    decisions = index_baseline(baseline)
+
+    preflight = (
+        load_json(Path(args.preflight), "preflight", required=False)
+        if args.preflight
+        else None
+    )
+
+    diff_scope = (
+        load_json(Path(args.diff_scope), "diff scope", required=False)
+        if args.diff_scope
+        else None
+    )
+    changed_files = None
+    if isinstance(diff_scope, dict) and isinstance(
+        diff_scope.get("changed_files"), list
+    ):
+        changed_files = {
+            str(x).strip().replace("\\", "/")
+            for x in diff_scope["changed_files"]
+            if str(x).strip()
+        }
+
+    # ---- populate review metadata from preflight (authoritative) ----------------
+    if isinstance(preflight, dict):
+        review = data.setdefault("review", {})
+        if preflight.get("repo_path"):
+            review["repo_path"] = preflight["repo_path"]
+            review["repo_name"] = Path(preflight["repo_path"]).name
+        if preflight.get("plugin_version"):
+            review["plugin_version"] = preflight["plugin_version"]
+        if preflight.get("head_sha"):
+            review["commit_sha"] = preflight["head_sha"]
+        if preflight.get("head_branch"):
+            review["branch"] = preflight["head_branch"]
+        if preflight.get("session_id"):
+            review["session_id"] = preflight["session_id"]
+        if preflight.get("mode"):
+            review["mode"] = preflight["mode"]
+
+    previous = None
+    previous_missing = False
+    if args.previous:
+        previous_path = Path(args.previous).expanduser().resolve()
+        if previous_path == findings_path.expanduser().resolve():
+            warn("--previous is the same file as --findings; treating as first run")
+        elif not previous_path.is_file():
+            # Distinct from "no --previous was given at all" (a genuine first
+            # run): here the caller believed a previous run existed and named
+            # its path, but the file is not there. Silently falling through to
+            # "first run" is exactly the failure mode that let a real run ship
+            # 13 findings against a prior 68 with a clean "0 resolved, 0
+            # persisting" delta -- indistinguishable from an intentional first
+            # run unless this is surfaced. Warn now and carry the flag into
+            # delta_summary so the report's Appendix can disclose it rather
+            # than silently presenting an unqualified delta.
+            previous_missing = True
+            warn(
+                f"--previous was given ({previous_path}) but the file does not exist -- "
+                "treating this as a first run, but if a previous run's findings.json should "
+                "have been there, every finding delta below (New/Persisting/Resolved) is "
+                "unreliable, not just 'no comparison available'"
+            )
+        else:
+            previous = load_json(previous_path, "previous findings", required=False)
+    prev_by_id = {}
+    if isinstance(previous, dict) and isinstance(previous.get("findings"), list):
+        for f in previous["findings"]:
+            if isinstance(f, dict) and f.get("id"):
+                prev_by_id[f["id"]] = f
+    is_rerun = bool(prev_by_id)
+
+    # ---- assign stable IDs ------------------------------------------------
+    # This script is the SOLE authority for finding IDs. It always recomputes rather
+    # than trusting a supplied one.
+    #
+    # The threat-model subagent has no `exec`, so it cannot compute SHA-256. Asking it
+    # for a "stable content-hash ID" invited a plausible-looking but invented value --
+    # `SR-` plus ten hex characters passes the schema pattern, was previously preserved
+    # verbatim, and is not reproducible. That silently breaks delta tracking and
+    # baseline matching: accepted risks resurface as New and resolved findings never
+    # match. Recomputing is idempotent for a correct ID, so there is no cost to always
+    # doing it, and it removes the whole class.
+    assigned, collisions, overridden, seen = 0, 0, 0, {}
+    pending_to_stable: dict[str, str] = {}
+    bases = {}
+    for finding in findings:
+        if not isinstance(finding, dict):
+            die("every entry in 'findings' must be an object")
+        bases[id(finding)] = _id_basis(finding)
+    basis_groups = {}
+    for finding in findings:
+        basis_groups.setdefault(bases[id(finding)], []).append(finding)
+    salts = {}
+    for basis, group in basis_groups.items():
+        if len(group) < 2:
+            continue
+        group.sort(
+            key=lambda f: (
+                _normalise(f.get("component", "")),
+                _normalise(f.get("title", "")),
+            )
+        )
+        for index, member in enumerate(group):
+            salts[id(member)] = index
+    for finding in findings:
+        supplied = str(finding.get("id", "") or "")
+        basis = bases[id(finding)]
+        salt = salts.get(id(finding), 0)
+        if salt:
+            digest = hashlib.sha256(
+                f"{basis}|{salt}".encode("utf-8")
+            ).hexdigest()[:10]
+            fid = f"SR-{digest}"
+            collisions += 1
+            warn(
+                f"ID collision on "
+                f"SR-{hashlib.sha256(basis.encode('utf-8')).hexdigest()[:10]} "
+                f"('{finding.get('title', '')[:60]}') -- reassigned to {fid}"
+            )
+        else:
+            fid = compute_id(finding)
+        if supplied != fid:
+            if PENDING_RE.match(supplied):
+                pending_to_stable[supplied] = fid
+            finding["id"] = fid
+            assigned += 1
+            # A well-formed but wrong ID means something upstream invented one.
+            # Surface it: silence here is how an unreproducible ID would have shipped.
+            if supplied and not PENDING_RE.match(supplied) and ID_RE.match(supplied):
+                overridden += 1
+                warn(
+                    f"supplied id '{supplied}' is well-formed but does not match the "
+                    f"content hash for '{finding.get('title', '')[:60]}' -- replaced "
+                    f"with {fid}. The threat-model step must emit SR-PENDING-<n>, not "
+                    f"a computed-looking id: it has no exec and cannot hash."
+                )
+        # Two findings hashing identically are the same issue by our definition;
+        # disambiguate rather than silently dropping one.
+        if fid in seen:
+            collisions += 1
+            base = fid
+            suffix = 1
+            # Re-hash a salted basis rather than mutating the digest's characters:
+            # substituting a literal decimal suffix into the last hex position only
+            # stays valid hex for suffix 1-9. A tenth collision on the same basis --
+            # now more likely, since dropping title made the basis coarser -- would
+            # splice in "10" and produce an 11-character id that fails the schema's
+            # ^SR-[0-9a-f]{10}$ pattern. Salting the basis before re-hashing always
+            # yields a valid 10-hex-character digest, however many collisions occur.
+            while finding["id"] in seen:
+                digest = hashlib.sha256(
+                    f"{basis}|{suffix}".encode("utf-8")
+                ).hexdigest()[:10]
+                finding["id"] = f"SR-{digest}"
+                suffix += 1
+            warn(
+                f"ID collision on {base} ('{finding.get('title', '')[:60]}') "
+                f"-- reassigned to {finding['id']}"
+            )
+            # The map entry was written before collision resolution; without
+            # this update the pending placeholder would remap to the ID the
+            # *other* finding kept, producing a duplicate in the register.
+            if supplied in pending_to_stable:
+                pending_to_stable[supplied] = finding["id"]
+        seen[finding["id"]] = True
+
+    # ---- assign stable attack-path IDs -------------------------------------
+    # A NEW, SEPARATE pass, run only after finding IDs above are fully final:
+    # an attack path's ID basis includes its steps' finding IDs, which arrive
+    # as SR-PENDING-* placeholders (mirroring top-level findings) and must be
+    # resolved to their final SR- value before hashing. Missing/empty
+    # attack_paths is a legitimate outcome, not an error -- skip
+    # the whole pass rather than fabricating anything.
+    attack_paths = data.get("attack_paths")
+    attack_path_pending_to_stable: dict[str, str] = {}
+    ap_assigned, ap_collisions, ap_seen = 0, 0, {}
+    if isinstance(attack_paths, list) and attack_paths:
+        for attack_path in attack_paths:
+            if not isinstance(attack_path, dict):
+                die("every entry in 'attack_paths' must be an object")
+            steps = attack_path.get("steps")
+            if not isinstance(steps, list):
+                die(f"attack_path {attack_path.get('id', '<unknown>')} has no 'steps' array")
+            resolved_step_finding_ids = []
+            for step in steps:
+                if not isinstance(step, dict):
+                    die("every entry in an attack_path's 'steps' must be an object")
+                step_fid = str(step.get("finding_id", "") or "")
+                # Resolve a still-pending placeholder to the FINAL finding ID
+                # assigned above; an already-final SR- id (e.g. on a re-run
+                # that recomputes from a previously-finalised findings.json)
+                # passes through unchanged.
+                resolved = pending_to_stable.get(step_fid, step_fid)
+                step["finding_id"] = resolved
+                resolved_step_finding_ids.append(resolved)
+
+            # cheapest_break.step_finding_id cites the same finding the step
+            # does -- remap it through the same pending-to-stable lookup or the
+            # report keeps a dangling SR-PENDING-* reference.
+            cheapest = attack_path.get("cheapest_break")
+            if isinstance(cheapest, dict):
+                cb_fid = str(cheapest.get("step_finding_id", "") or "")
+                if cb_fid:
+                    cheapest["step_finding_id"] = pending_to_stable.get(cb_fid, cb_fid)
+
+            supplied_ap_id = str(attack_path.get("id", "") or "")
+            ap_id = compute_attack_path_id(attack_path, resolved_step_finding_ids)
+            if supplied_ap_id != ap_id:
+                if AP_PENDING_RE.match(supplied_ap_id):
+                    attack_path_pending_to_stable[supplied_ap_id] = ap_id
+                attack_path["id"] = ap_id
+                ap_assigned += 1
+                if supplied_ap_id and not AP_PENDING_RE.match(supplied_ap_id) and AP_ID_RE.match(supplied_ap_id):
+                    warn(
+                        f"supplied attack_path id '{supplied_ap_id}' is well-formed but "
+                        f"does not match the content hash -- replaced with {ap_id}. The "
+                        "threat-model QA subagent must emit AP-PENDING-*, not a "
+                        "computed-looking id: it has no exec and cannot hash."
+                    )
+
+            if ap_id in ap_seen:
+                ap_collisions += 1
+                base_ap_id = ap_id
+                basis = _attack_path_id_basis(attack_path, resolved_step_finding_ids)
+                suffix = 1
+                while attack_path["id"] in ap_seen:
+                    digest = hashlib.sha256(f"{basis}|{suffix}".encode("utf-8")).hexdigest()[:10]
+                    attack_path["id"] = f"AP-{digest}"
+                    suffix += 1
+                warn(
+                    f"attack_path ID collision on {base_ap_id} -- reassigned to "
+                    f"{attack_path['id']}"
+                )
+                if supplied_ap_id in attack_path_pending_to_stable:
+                    attack_path_pending_to_stable[supplied_ap_id] = attack_path["id"]
+            ap_seen[attack_path["id"]] = True
+
+    # ---- apply baseline and compute delta status --------------------------
+    counts = {"New": 0, "Persisting": 0, "Resolved": 0, "Accepted": 0}
+    changed_findings = []
+    for finding in findings:
+        fid = finding["id"]
+        prev = prev_by_id.get(fid)
+        if not is_rerun or not prev or _fingerprint(finding) != _fingerprint(prev):
+            changed_findings.append(fid)
+
+        decision = decisions.get(fid)
+        if decision and decision.get("decision") in ("accepted-risk", "false-positive"):
+            finding["status"] = "Accepted"
+            finding["baseline"] = {
+                "decision": decision.get("decision"),
+                "owner": decision.get("owner"),
+                "reason": decision.get("reason"),
+                "date": decision.get("date"),
+                "review_by": decision.get("review_by"),
+            }
+        elif prev:
+            finding["status"] = "Persisting"
+        else:
+            finding["status"] = "New"
+
+        finding["first_seen"] = (
+            prev.get("first_seen") if prev and prev.get("first_seen") else review_date
+        )
+        finding["last_seen"] = review_date
+        counts[finding["status"]] += 1
+
+    # ---- diff scope (--since): New derivation is scoped to the diff --------
+    # A candidate anchored entirely outside the changed-file set is not
+    # emitted as New this run (OUT-18); Persisting/Accepted statuses from the
+    # baseline and previous run are unaffected.
+    excluded_outside_diff = []
+    if changed_files is not None:
+        kept = []
+        for finding in findings:
+            if finding["status"] == "New" and not _in_diff_scope(
+                finding, changed_files
+            ):
+                excluded_outside_diff.append(finding)
+                counts["New"] -= 1
+            else:
+                kept.append(finding)
+        findings = kept
+        if excluded_outside_diff:
+            dropped_ids = {f["id"] for f in excluded_outside_diff}
+            changed_findings = [
+                fid for fid in changed_findings if fid not in dropped_ids
+            ]
+            warn(
+                f"{len(excluded_outside_diff)} candidate finding(s) anchored "
+                "entirely outside the diff scope were not emitted as New: "
+                + ", ".join(f["id"] for f in excluded_outside_diff)
+            )
+
+    # ---- resolved: present previously, absent now -------------------------
+    current_ids = {f["id"] for f in findings}
+    resolved = []
+    carried_forward = []
+    for fid, prev in prev_by_id.items():
+        if fid in current_ids:
+            continue
+        if prev.get("status") == "Resolved":
+            continue  # already reported resolved in an earlier run
+        if changed_files is not None and not _in_diff_scope(
+            prev, changed_files
+        ):
+            # Outside the diff the finding was not re-assessed this run, so
+            # 'Resolved' would claim a verification that never happened --
+            # carry it forward under its previous standing (baseline
+            # decisions still apply).
+            carried = dict(prev)
+            decision = decisions.get(fid)
+            if decision and decision.get("decision") in (
+                "accepted-risk",
+                "false-positive",
+            ):
+                carried["status"] = "Accepted"
+                carried["baseline"] = {
+                    "decision": decision.get("decision"),
+                    "owner": decision.get("owner"),
+                    "reason": decision.get("reason"),
+                    "date": decision.get("date"),
+                    "review_by": decision.get("review_by"),
+                }
+            else:
+                carried["status"] = "Persisting"
+            carried["last_seen"] = review_date
+            findings.append(carried)
+            counts[carried["status"]] += 1
+            carried_forward.append(fid)
+            continue
+        entry = dict(prev)
+        entry["status"] = "Resolved"
+        entry["resolved_on"] = review_date
+        resolved.append(entry)
+        counts["Resolved"] += 1
+
+    # ---- sort findings by risk, highest first -----------------------------
+    RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
+
+    def _risk_rank(f: dict) -> int:
+        r = re.sub(r"\*+", "", str(f.get("risk_rating", "") or "")).strip()
+        return RISK_ORDER.get(r, 99)
+
+    findings.sort(key=_risk_rank)
+
+    # ---- write output -----------------------------------------------------
+    data["schema_version"] = data.get("schema_version", "3.0")
+    review = data.get("review") if isinstance(data.get("review"), dict) else {}
+    review["review_date"] = review_date
+    data["review"] = review
+    data["findings"] = findings
+    data["resolved_findings"] = resolved
+    data["changed_findings"] = changed_findings
+    if isinstance(attack_paths, list):
+        data["attack_paths"] = attack_paths
+    data["delta_summary"] = {
+        "is_rerun": is_rerun,
+        "previous_missing": previous_missing,
+        "new": counts["New"],
+        "persisting": counts["Persisting"],
+        "resolved": counts["Resolved"],
+        "accepted": counts["Accepted"],
+        "changed": len(changed_findings),
+        "ids_assigned": assigned,
+        "id_collisions": collisions,
+        # Non-zero means something upstream invented a computed-looking ID. The
+        # orchestrator must report it: it indicates the threat-model step is not
+        # following the SR-PENDING contract, and IDs would not be reproducible.
+        "ids_overridden": overridden,
+        "baseline_decisions_applied": sum(
+            1 for f in findings if f.get("status") == "Accepted"
+        ),
+        "attack_path_ids_assigned": ap_assigned,
+        "attack_path_id_collisions": ap_collisions,
+    }
+
+    by_rating = {}
+    for f in findings:
+        if f.get("status") == "Accepted":
+            continue
+        by_rating[f.get("risk_rating", "Unrated")] = (
+            by_rating.get(f.get("risk_rating", "Unrated"), 0) + 1
+        )
+    data["rating_summary"] = by_rating
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+    # ---- record diff-scope disclosures -------------------------------------
+    # diff-scope.json is the diff run's disclosure artefact; the excluded
+    # candidates and carried-forward IDs are recorded here rather than in
+    # findings.json, which gains no fields.
+    if changed_files is not None and args.diff_scope:
+        diff_doc = dict(diff_scope)
+        diff_doc["new_findings_excluded"] = [
+            {"id": f["id"], "title": f.get("title")}
+            for f in excluded_outside_diff
+        ]
+        diff_doc["carried_forward_ids"] = carried_forward
+        try:
+            Path(args.diff_scope).write_text(
+                json.dumps(diff_doc, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            warn(f"could not record diff-scope disclosures in "
+                 f"{args.diff_scope}: {exc}")
+
+    # ---- write supporting artefacts ----------------------------------------
+    work_dir = out_path.parent
+    if pending_to_stable or attack_path_pending_to_stable:
+        map_path = work_dir / "pending-to-stable-id.json"
+        # Same file as always for the finding-ID map (flat, at the top level,
+        # for backward compatibility with existing consumers); the attack-path
+        # map is nested under a new top-level key rather than a second file,
+        # per the "sole authority" contract -- remap_pending_ids.py
+        # reads both from this one file.
+        combined_map = dict(pending_to_stable)
+        if attack_path_pending_to_stable:
+            combined_map["attack_path_id_map"] = attack_path_pending_to_stable
+        map_path.write_text(json.dumps(combined_map, indent=2) + "\n", encoding="utf-8")
+
+    tm_manifest_path = work_dir / "threat-model-manifest.json"
+    if tm_manifest_path.is_file() and pending_to_stable:
+        try:
+            tm_text = tm_manifest_path.read_text(encoding="utf-8")
+            # Replace pending IDs longest-first so a shorter ID never partially
+            # overwrites a longer one (e.g. SR-PENDING-abc inside SR-PENDING-abcdef).
+            ordered = sorted(
+                pending_to_stable.items(),
+                key=lambda kv: len(kv[0]),
+                reverse=True,
+            )
+            for pending, stable in ordered:
+                tm_text = re.sub(
+                    rf"\b{re.escape(pending)}\b", stable, tm_text, flags=re.IGNORECASE
+                )
+            tm_manifest = json.loads(tm_text)
+            tm_manifest["findings_total"] = len(findings)
+            tm_manifest["by_rating"] = " · ".join(
+                f"{r} {by_rating.get(r, 0)}"
+                for r in ("Critical", "High", "Medium", "Low")
+                if by_rating.get(r, 0) > 0
+            )
+            tm_manifest_path.write_text(json.dumps(tm_manifest, indent=2) + "\n", encoding="utf-8")
+        except (OSError, json.JSONDecodeError) as exc:
+            warn(f"could not update threat-model-manifest.json: {exc}")
+
+    # ---- optionally append untriaged stubs to the baseline ----------------
+    if args.update_baseline and baseline_path:
+        if not isinstance(baseline, dict):
+            baseline = {
+                "schema_version": "1.0",
+                "note": (
+                    "User-owned triage decisions for security review findings. "
+                    "Set 'decision' to accepted-risk, false-positive, or resolved, "
+                    "and fill in owner and reason. The plugin never overwrites or "
+                    "deletes entries here."
+                ),
+                "decisions": [],
+            }
+        existing = {
+            d.get("id") for d in baseline.get("decisions", []) if isinstance(d, dict)
+        }
+        added = 0
+        for f in findings:
+            if f["id"] in existing:
+                continue
+            baseline.setdefault("decisions", []).append(
+                {
+                    "id": f["id"],
+                    "title": f.get("title"),
+                    "risk_rating": f.get("risk_rating"),
+                    "decision": None,
+                    "owner": None,
+                    "reason": None,
+                    "date": None,
+                    "review_by": None,
+                    "first_seen": review_date,
+                }
+            )
+            added += 1
+        baseline_path.parent.mkdir(parents=True, exist_ok=True)
+        baseline_path.write_text(json.dumps(baseline, indent=2) + "\n", encoding="utf-8")
+        print(f"baseline: {added} new untriaged entries appended")
+
+    # ---- summary for the orchestrator -------------------------------------
+    print(f"review date : {review_date}")
+    print(f"findings    : {len(findings)} active, {len(resolved)} resolved")
+    print(
+        f"ids assigned: {assigned}"
+        + (f" ({collisions} collisions)" if collisions else "")
+        + (f" ({overridden} invented ids overridden)" if overridden else "")
+    )
+    if isinstance(attack_paths, list) and attack_paths:
+        print(
+            f"attack paths: {len(attack_paths)}, {ap_assigned} id(s) assigned"
+            + (f" ({ap_collisions} collisions)" if ap_collisions else "")
+        )
+    if previous_missing:
+        rerun_note = "   (--previous was given but the file is missing -- delta below is UNRELIABLE, not a genuine first run)"
+    elif is_rerun:
+        rerun_note = ""
+    else:
+        rerun_note = "   (first run -- no previous findings to compare)"
+    print(
+        "delta       : "
+        f"New {counts['New']} | Persisting {counts['Persisting']} | "
+        f"Resolved {counts['Resolved']} | Accepted {counts['Accepted']}"
+        + rerun_note
+    )
+    if by_rating:
+        print(
+            "ratings     : "
+            + " | ".join(
+                f"{k} {by_rating[k]}"
+                for k in ("Critical", "High", "Medium", "Low", "Unrated")
+                if k in by_rating
+            )
+        )
+    unrated = by_rating.get("Unrated", 0)
+    if unrated:
+        warn(f"{unrated} finding(s) have no risk_rating -- OUT-7 requires every finding be scored")
+    if changed_files is not None:
+        print(
+            f"diff scope  : {len(changed_files)} changed file(s); "
+            f"{len(excluded_outside_diff)} out-of-scope candidate(s) not "
+            f"emitted as New; {len(carried_forward)} previous finding(s) "
+            "carried forward (outside diff)"
+        )
+    print(f"written     : {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

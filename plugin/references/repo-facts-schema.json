@@ -1,0 +1,276 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/repo-facts-schema.json",
+  "title": "Repository Facts",
+  "description": "Deterministic, read-only security-fact extraction, written to <work_dir>/repo-facts.json by scripts/scout_repo.py's build_index() (the 'facts' dict literal). This is the security-relevant evidence base the Discovery, DFD and threat-model subagents reason from -- secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, MFE boundaries, runtime security settings, API contracts, high-risk code patterns, large/binary files, and AI/agentic signals. Properties below are listed in the same order they are assigned in scripts/scout_repo.py's 'facts = {...}' literal (plus the few keys appended afterwards, in assignment order), so this file can be diffed against the source by eye when either changes. additionalProperties is false at the top level so an unexpected new top-level key is at least detectable even though not every category's internal shape is enumerated in full depth below -- see the 'Ranked-candidate categories' note for the common shape shared by six of these categories, and per-property descriptions for how much of the rest is spelled out.",
+  "type": "object",
+  "required": [
+    "repo_path", "file_count", "content_scan_coverage", "secret_candidates",
+    "package_source_credentials", "unpinned_dependency_manifests",
+    "iac_exposure_keys", "mfe_boundaries", "runtime_security_settings",
+    "api_contracts", "high_risk_code_patterns", "large_or_binary_files",
+    "sensitive_material_files", "route_and_handler_files",
+    "auth_and_middleware_files", "test_and_fixture_files",
+    "rest_and_http_test_files", "generated_and_build_output",
+    "gitignored_but_tracked", "ai_agentic_signals", "ai_agentic_detected"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "repo_path": {
+      "type": "string",
+      "description": "Absolute, resolved path of the reviewed repository, mirrors repo-index.json's 'repo_path'."
+    },
+    "file_count": {
+      "type": "integer",
+      "description": "Total git-tracked file count. Mirrors repo-index.json's 'file_count' -- always the full, unbounded count, never narrowed by --mode."
+    },
+    "content_scan_coverage": {
+      "type": "object",
+      "description": "States exactly what the two expensive all-file content scans below (secret_candidates, high_risk_code_patterns) did and did not cover, so a reader never has to assume full coverage (the plugin's 'Honesty about coverage' rules). Every OTHER category in this file is always computed from the complete, unbounded file list regardless of --mode -- this object describes the bound applied to only those two scans.",
+      "required": ["mode", "scanned_files", "total_files", "truncated", "selection_basis"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["full", "sampled"],
+          "description": "The --mode the CLI was invoked with. 'full' (default) never narrows; 'sampled' narrows only when the repository actually exceeds --max-content-scan-files."
+        },
+        "scanned_files": {
+          "type": "integer",
+          "description": "Number of files actually passed to extract_secret_candidates() and extract_high_risk_code_patterns(). Equal to total_files unless truncated is true."
+        },
+        "total_files": {
+          "type": "integer",
+          "description": "Total tracked file count considered for the content-scan bound (equal to file_count). Independent of whether truncation actually occurred."
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "True if mode is 'sampled' AND total_files exceeds --max-content-scan-files, OR if an explicit --content-scan-cap was passed and total_files exceeds it. False in a full-mode run with no --content-scan-cap, and false in a sampled/capped run where the repository does not exceed the applicable cap -- both are a no-op below the cap, never a forced narrowing."
+        },
+        "cap_sources_considered": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["mode=sampled", "--content-scan-cap"] },
+          "description": "Which cap(s) were in play for this run: 'mode=sampled' when --mode sampled applied --max-content-scan-files, '--content-scan-cap' when that independent flag was passed (orthogonal to --mode -- see build_index()'s docstring). Empty when neither applied (an unbounded full-mode run)."
+        },
+        "cap_source_applied": {
+          "type": ["string", "null"],
+          "enum": ["mode=sampled", "--content-scan-cap", null],
+          "description": "Which cap actually bound the scan (the smaller of the candidates in cap_sources_considered), or null when truncated is false. Lets a reader distinguish 'sampled mode narrowed this' from 'an explicit --content-scan-cap narrowed this' when both could have applied."
+        },
+        "selection_basis": {
+          "type": "string",
+          "description": "Human-readable statement of how the scanned subset was chosen when truncated is true ('changed files, then security-relevant categories, then alphabetical, up to the cap from <cap_source_applied>' -- see _prioritise_files_for_content_scan() in scripts/scout_repo.py), or a fixed 'every tracked file scanned; no bound applied' statement when truncated is false. Always non-empty; never omitted."
+        }
+      }
+    },
+    "secret_candidates": {
+      "type": "array",
+      "description": "Ranked-candidate category (see 'Ranked-candidate categories' note below). Lines matching a high/medium-confidence secret/credential regex (SECRET_PATTERNS in scripts/scout_repo.py: AWS/GitHub/GitLab/OpenAI/Anthropic/Google/Slack/Stripe/SendGrid/npm/Docker Hub tokens, PEM private-key blocks, generic 'password/secret/api_key =' assignments, bearer/basic auth headers, credentialed connection strings, JWTs, Azure account keys/SAS, etc.), excluding lockfiles, generated build output, .http/.rest/.postman collections, and SQL/schema files (SKIP_CONTENT_SCAN_CATEGORIES). This is the plugin's single most security-critical extraction function -- a false negative here is a missed real secret.",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "type", "confidence", "likely_reference", "snippet"],
+        "additionalProperties": true,
+        "description": "additionalProperties is true here (unlike most nested objects in this schema) because ranking adds 'source' and 'rank_score' in place -- see the ranked-candidate note.",
+        "properties": {
+          "file": { "type": "string", "description": "Repo-relative path containing the match." },
+          "line": { "type": "integer", "description": "1-based line number of the match." },
+          "type": {
+            "type": "string",
+            "description": "Which SECRET_PATTERNS entry matched, e.g. 'aws_access_key_id', 'github_pat', 'private_key_block', 'generic_secret_assignment', 'connection_string_with_password', 'jwt_token'. Not a closed enum in this schema -- see SECRET_PATTERNS in scripts/scout_repo.py for the current, evolving list."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["high", "medium"],
+            "description": "Pre-ranking confidence tier baked into SECRET_PATTERNS itself (independent of, and the input to, the ranking-added 'confidence' field of the same name -- see the ranked-candidate note; for this category the two coincide since ranking reads this exact field as its base signal)."
+          },
+          "likely_reference": {
+            "type": "boolean",
+            "description": "True if the matching line also contains an environment-variable/vault/secret-manager reference pattern (REFERENCE_SIGNALS, e.g. 'os.environ', 'process.env', 'KeyVault', 'arn:aws:secretsmanager') alongside the secret-shaped text -- a strong signal the match is a reference to a secret's *location*, not the secret's literal value. Not filtered out; left for the reader to weigh, since a reference can still be worth flagging (e.g. a bare env-var name pattern that also happens to look like a token)."
+          },
+          "snippet": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The matching line, stripped and truncated to 200 characters. This is the raw, un-redacted line -- unlike extract_package_source_credentials()'s masked value_preview, this category does not mask the matched value."
+          }
+        }
+      }
+    },
+    "package_source_credentials": {
+      "type": "array",
+      "description": "Ranked-candidate category. Declared package/artefact-feed credentials found in NuGet.config, .npmrc, pip.conf, .pypirc, Maven settings.xml, composer.json and package.json publish/registry blocks (see extract_package_source_credentials() in scripts/scout_repo.py). Values are masked via _mask_value() (first/last 4 characters kept) before being written, never stored in full.",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "credential_kind", "value_preview"],
+        "additionalProperties": true,
+        "description": "Each item is built by extract_package_source_credentials() with its own 'source' field describing WHERE the credential was declared (e.g. 'NuGet packageSourceCredentials', 'npmrc registry config', 'pip.conf index-url', '.pypirc', 'Maven settings.xml server <id>', 'composer.json repository', 'package.json publish/registry'). The ranking annotation rank_candidates() adds is named 'rank_source' (see the ranked-candidate note), not 'source' -- this category's own, more specific 'source' field is therefore preserved and not overwritten. (An earlier version of rank_candidates() used the key 'source' for its own annotation and silently destroyed this field's value for every item in this category; fixed by renaming the ranking annotation to 'rank_source', which cannot collide with any category-specific field.)",
+        "properties": {
+          "file": { "type": "string", "description": "Repo-relative path of the config file declaring the credential." },
+          "line": { "type": "integer", "description": "1-based line number, or 0 where the source format has no natural line anchor (e.g. a composer.json http-basic block keyed by host)." },
+          "source": { "type": "string", "description": "Which config mechanism declared this credential, e.g. 'NuGet packageSourceCredentials', 'npmrc registry config', 'pip.conf index-url', '.pypirc', 'Maven settings.xml server <id>', 'composer.json repository', 'package.json publish/registry'. Category-specific -- unrelated to the shared 'rank_source' ranking annotation." },
+          "credential_kind": { "type": "string", "description": "Format-specific label for what kind of credential this is, e.g. 'username', 'password', 'clearTextPassword', '_authToken', 'url_with_credentials', 'registry_url', 'index_url'." },
+          "value_preview": { "type": "string", "description": "Masked preview of the credential value (_mask_value(): first 4 + '...' + last 4 characters, or all-asterisks if too short to preview safely). Never the raw value." }
+        }
+      }
+    },
+    "unpinned_dependency_manifests": {
+      "type": "array",
+      "description": "Ranked-candidate category. Manifest files (package.json, requirements.txt, *.csproj, go.mod, Cargo.toml, composer.json, Gemfile, pom.xml) that lack a corresponding lockfile, requirements hash pins, or .NET central package management (see _manifest_is_unpinned() in scripts/scout_repo.py).",
+      "items": {
+        "type": "object",
+        "required": ["file", "ecosystem", "reason"],
+        "additionalProperties": true,
+        "properties": {
+          "file": { "type": "string", "description": "Repo-relative path of the unpinned manifest." },
+          "ecosystem": { "type": "string", "description": "The manifest 'shape' this was matched against, e.g. 'package.json', 'requirements.txt', '*.csproj', 'go.mod', 'Cargo.toml', 'composer.json', 'Gemfile', 'pom.xml' -- a fixed label from UNPINNED_LOCKFILE_MAP's keys, not the resolved package ecosystem name." },
+          "reason": { "type": "string", "description": "Why this manifest was judged unpinned, e.g. 'no lockfile and no hashes', or 'expected one of [...]' naming the lockfile candidates that were not found." }
+        }
+      }
+    },
+    "iac_exposure_keys": {
+      "type": "array",
+      "description": "Ranked-candidate category. Lines in IaC (*.tf, *.tfvars, *.bicep, Pulumi, ARM templates) and CI/CD files matching a commonly-misconfigured public-exposure pattern (IAC_EXPOSURE_PATTERNS in scripts/scout_repo.py: public_access, allow_insecure, anonymous_auth, ingress, cors_wide, network_open).",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "pattern", "context"],
+        "additionalProperties": true,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "pattern": { "type": "string", "enum": ["public_access", "allow_insecure", "anonymous_auth", "ingress", "cors_wide", "network_open"], "description": "Which IAC_EXPOSURE_PATTERNS key matched." },
+          "context": { "type": "string", "maxLength": 200, "description": "The matching line, stripped and truncated." }
+        }
+      }
+    },
+    "mfe_boundaries": {
+      "type": "object",
+      "description": "NOT a ranked-candidate category (not in RANKED_CANDIDATE_CATEGORIES) -- structural micro-frontend/Open-Components/module-federation detail, not a list of security findings, so it carries no confidence/rank_source/rank_score annotations. Produced by extract_mfe_boundaries() in scripts/scout_repo.py.",
+      "required": ["mfe_modules", "shared_frontend_runtimes"],
+      "additionalProperties": false,
+      "properties": {
+        "mfe_modules": {
+          "type": "array",
+          "description": "Packages with an OC ('oc' key in package.json) or module-federation signal. Each item is the structured detail object from extract_mfe_package_details(): {path, name, oc, module_federation, scripts, shared_runtime[, detected_by]} -- see scripts/scout_repo.py for the exact sub-shape; deliberately not enumerated field-by-field here as this is a structural convenience view, not a security-critical extraction.",
+          "items": { "type": "object" }
+        },
+        "shared_frontend_runtimes": {
+          "type": "array",
+          "description": "Packages detected as a shared frontend runtime/common library (is_shared_frontend_runtime()), same detail-object shape as mfe_modules.",
+          "items": { "type": "object" }
+        }
+      }
+    },
+    "runtime_security_settings": {
+      "type": "array",
+      "description": "Ranked-candidate category. Security-relevant lines from runtime/framework config files (next.config.*, vite/webpack/rspack.config.*, tsconfig, nginx.conf, Caddyfile, etc.) matching RUNTIME_SECURITY_PATTERNS in scripts/scout_repo.py (headers, cors, https_tls, proxy, dev_server, dangerous_defaults).",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "setting", "value_preview"],
+        "additionalProperties": true,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "setting": { "type": "string", "enum": ["headers", "cors", "https_tls", "proxy", "dev_server", "dangerous_defaults"], "description": "Which RUNTIME_SECURITY_PATTERNS key matched." },
+          "value_preview": { "type": "string", "maxLength": 200, "description": "The matching line, stripped and truncated. Despite the name, this is unmasked -- runtime config lines are not treated as credential-bearing the way package_source_credentials' value_preview is." }
+        }
+      }
+    },
+    "api_contracts": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- an inventory of API contract files, not a list of security findings. Produced by extract_api_contracts().",
+      "items": {
+        "type": "object",
+        "required": ["file", "kind", "surface_count"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "kind": { "type": "string", "enum": ["protobuf", "graphql", "openapi", "wsdl", "avro/thrift", "unknown"] },
+          "surface_count": { "type": ["integer", "null"], "description": "For kind='openapi' only: a rough count of top-level keys under the document's 'paths' object, parsed best-effort. Null for every other kind, and null if the OpenAPI file could not be parsed as JSON." }
+        }
+      }
+    },
+    "high_risk_code_patterns": {
+      "type": "array",
+      "description": "Ranked-candidate category. Source lines (.cs/.ts/.js/.tsx/.jsx/.py/.go/.java/.kt/.rs) matching HIGH_RISK_CODE_PATTERNS in scripts/scout_repo.py: eval_exec, type_from_input, insecure_deserialisation, disabled_validation, sql_concat. One of the two content scans bounded by --mode sampled (see content_scan_coverage).",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "pattern", "context"],
+        "additionalProperties": true,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "pattern": { "type": "string", "enum": ["eval_exec", "type_from_input", "insecure_deserialisation", "disabled_validation", "sql_concat"], "description": "Which HIGH_RISK_CODE_PATTERNS key matched." },
+          "context": { "type": "string", "maxLength": 200, "description": "The matching line, stripped and truncated." }
+        }
+      }
+    },
+    "large_or_binary_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category. Every tracked file that is binary (extract_large_and_binary_files()'s is_binary() heuristic) or exceeds 1,000,000 bytes.",
+      "items": {
+        "type": "object",
+        "required": ["file", "size_bytes", "binary"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "size_bytes": { "type": "integer" },
+          "binary": { "type": "boolean" }
+        }
+      }
+    },
+    "sensitive_material_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- a plain list of repo-relative paths (not objects) matching the 'sensitive_material_files' CATEGORY_PATTERNS bucket (.env*, .htpasswd, .netrc, private key files, cloud credential files, *.pem/*.key/*.pfx/*.jks, *.tfstate, *.tfvars, etc.). Passed through unchanged from index['categories']['sensitive_material_files'] (the untruncated full list, not the SAMPLE_SIZE-capped copy in repo-index.json).",
+      "items": { "type": "string" }
+    },
+    "route_and_handler_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list, full/untruncated, for the 'route_and_handler_files' category (entry points for DFD tracing: controllers, routes/, handlers/, pages/api/, api/, Next.js app-router route files).",
+      "items": { "type": "string" }
+    },
+    "auth_and_middleware_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list, full/untruncated, for the 'auth_and_middleware_files' category (auth/guard/policy/middleware-named files and auth/, middleware/, security/ directories).",
+      "items": { "type": "string" }
+    },
+    "test_and_fixture_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list, full/untruncated, for the 'test_and_fixture_files' category. Test/mock/fixture files can carry hardcoded tokens and PII, which is why they are surfaced here even though this file's other extractors already treat test paths as lower-priority (see _has_test_marker() in the ranking note).",
+      "items": { "type": "string" }
+    },
+    "rest_and_http_test_files": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list, full/untruncated, for the 'rest_and_http_test_files' category (.http/.rest/.postman_collection.json/.bruno files). Note these are excluded from secret/high-risk content scanning (SKIP_CONTENT_SCAN_CATEGORIES) because HTTP test collections are dominated by false-positive credential-shaped placeholder text.",
+      "items": { "type": "string" }
+    },
+    "generated_and_build_output": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list, full/untruncated, for the 'generated_and_build_output' category (dist/, build/, out/, .next/, bin/, obj/, *.min.js, *.bundle.js, coverage/, generated/, .svelte-kit/). Also excluded from secret/high-risk content scanning.",
+      "items": { "type": "string" }
+    },
+    "gitignored_but_tracked": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- plain path list. Paths from 'sensitive_material_files' that 'git check-ignore' reports as matching a .gitignore pattern despite being tracked (a common way a secret-shaped file ends up committed by accident: it was added before the ignore rule existed). Empty if there are no sensitive_material_files, or if none of them match an ignore rule.",
+      "items": { "type": "string" }
+    },
+    "ai_agentic_signals": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category (deliberately -- these are technology-fingerprint signals for framework applicability, not security findings needing prioritisation). Deterministic layer-1 counterpart to Discovery's prose AI/ML-and-agentic fingerprint vocabulary (references/discovery/technology-fingerprints.md). Produced by extract_ai_agentic_signals(): Python/Node manifest dependencies (primary signal), a bounded sample of source-level import statements (secondary, corroborating signal, capped at 300 files), and literal 'mcpServers' JSON-config detection.",
+      "items": {
+        "type": "object",
+        "required": ["signal_type", "value", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "signal_type": { "type": "string", "enum": ["python-dependency", "node-dependency", "source-import", "mcp-config"] },
+          "value": { "type": "string", "description": "The matched package/import family name (e.g. 'langchain', 'langgraph', 'openai', 'mcp') or, for signal_type='mcp-config', the literal string 'mcpServers'." },
+          "evidence": { "type": "string", "description": "Repo-relative path where the signal was found." }
+        }
+      }
+    },
+    "ai_agentic_detected": {
+      "type": "boolean",
+      "description": "bool(ai_agentic_signals) -- true iff ai_agentic_signals is non-empty. Intended for a later orchestrator step to force the OWASP LLM/Agentic Top-10 framework families into applicable_frameworks even if Discovery's own judgement misses the same dependency."
+    }
+  },
+
+  "$comment": "Ranked-candidate categories: the six categories named in RANKED_CANDIDATE_CATEGORIES (scripts/scout_repo.py) -- secret_candidates, unpinned_dependency_manifests, iac_exposure_keys, package_source_credentials, high_risk_code_patterns, runtime_security_settings -- are passed through rank_candidates() after extraction, which mutates each dict item IN PLACE to add three common fields on top of whatever category-specific fields extraction produced: 'confidence' (string; an existing per-category confidence value is kept, otherwise defaults to \"medium\"), 'rank_source' (string; currently always the literal \"scout_repo\" from this script), and 'rank_score' (number, 0.0-1.0 inclusive, rounded to 4 decimal places; higher means more worth a reviewer's attention first -- test-path candidates are scored down, candidates under an internet-facing/deployable-unit source root are scored up). The annotation is deliberately named 'rank_source', not 'source': package_source_credentials items already carry their own 'source' field with a different, category-specific meaning (which config mechanism declared the credential), and an earlier version of this ranking pass used the key 'source' for both, silently destroying the category's own value on every item -- renaming the ranking annotation removed the collision permanently rather than requiring every category's own fields to avoid a reserved name. If ranking raises for a specific candidate (rank_candidates() wraps each item in its own try/except and 'continue's past the failure -- 'ranking is best-effort context, not a security control'), that one candidate is left WITHOUT confidence/rank_source/rank_score altogether (the keys are simply absent, not null) while every other candidate in the same category is still ranked normally; this is a rare, best-effort degradation path, not a documented field with a fixed shape, which is why 'confidence'/'rank_source'/'rank_score' are not listed in each category's 'required' array above. Lists are re-sorted by rank_score descending in place; ranking never drops or truncates a candidate."
+}

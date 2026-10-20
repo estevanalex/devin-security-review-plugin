@@ -1,0 +1,45 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/portfolio-schema.json",
+  "title": "Security Review Portfolio Roll-Up",
+  "description": "Cross-repo aggregation of findings.json files emitted by scripts/portfolio_rollup.py (roadmap Q18, backlog-level scope). Deterministic: repos sorted by (repo_name, session), counts keyed on the canonical rating/status orders, IDs sorted; generated_at is the only volatile field.",
+  "type": "object",
+  "required": ["generated_at", "repos", "totals"],
+  "additionalProperties": false,
+  "properties": {
+    "generated_at": { "type": "string", "description": "UTC ISO-8601 timestamp of the roll-up run." },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["repo_name", "session", "generated", "findings", "counts_by_rating", "counts_by_status", "critical_high_ids"],
+        "additionalProperties": false,
+        "properties": {
+          "repo_name": { "type": "string", "description": "review.repo_name, falling back to the repo_path basename." },
+          "session": { "type": "string", "description": "review.session_id of the run that produced this findings.json." },
+          "generated": { "type": "string", "description": "review.review_date." },
+          "findings": { "type": "integer", "minimum": 0 },
+          "counts_by_rating": { "type": "object", "description": "risk_rating -> count; canonical order Critical, High, Medium, Low then extras." },
+          "counts_by_status": { "type": "object", "description": "status -> count; canonical order New, Persisting, Resolved, Accepted then extras." },
+          "critical_high_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Sorted IDs of findings rated Critical or High."
+          }
+        }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["repos", "findings", "counts_by_rating", "counts_by_status", "critical_high"],
+      "additionalProperties": false,
+      "properties": {
+        "repos": { "type": "integer", "minimum": 0 },
+        "findings": { "type": "integer", "minimum": 0 },
+        "counts_by_rating": { "type": "object" },
+        "counts_by_status": { "type": "object" },
+        "critical_high": { "type": "integer", "minimum": 0, "description": "Total Critical/High findings across all repos." }
+      }
+    }
+  }
+}

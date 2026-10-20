@@ -1,0 +1,6 @@
+apiVersion: v2
+name: admin-service
+description: Internal administration and operations service
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

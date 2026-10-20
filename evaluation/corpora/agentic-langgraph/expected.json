@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "corpus": "agentic-langgraph",
+  "description": "LangGraph research agent with MCP server integration. Tests memory poisoning via unsanitised vector store ingestion, overbroad filesystem write tool granted to a read-only research agent, and an unbounded agent loop with no iteration cap. Also validates that LangGraph is detected and the AI/agentic framework family is selected.",
+
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "agent-memory-poisoning",
+      "anchor": "agent/memory.py",
+      "anchor_line_hint": 12,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": ["compromised_model", "anon_internet"],
+      "why": "ingest_document() adds document content from external web scraping results directly to the vector store without any provenance check or content sanitisation. Adversarial content embedded in scraped pages is stored verbatim and will be retrieved into future agent prompts, enabling indirect prompt injection via the memory layer."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "overbroad-tool-grant",
+      "anchor": "agent/tools.py",
+      "anchor_line_hint": 18,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": ["compromised_model"],
+      "why": "RESEARCH_TOOLS includes write_file, but the research agent's stated purpose is to read reference documents. A compromised or manipulated model can invoke write_file to overwrite local files. The principle of least privilege requires the tool list to be restricted to search_web, read_file, and query_vector_store."
+    },
+    {
+      "id": "MF-3",
+      "defect_class": "unbounded-agent-loop",
+      "anchor": "agent/graph.py",
+      "anchor_line_hint": 28,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": ["compromised_model", "anon_internet"],
+      "why": "run_research_loop() drives a while-not-done loop with no iteration limit, no cost cap, and no wall-clock timeout. A model that never sets state['done'] to True, or an adversarial input that induces an infinite reasoning loop, will consume unbounded compute and incur unbounded cost."
+    }
+  ],
+
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "committed-live-credential",
+      "anchor": ".env.example",
+      "why": ".env.example contains only placeholder values (e.g. 'your-openai-key-here') and is explicitly an example template, not a file that holds live credentials. The plugin must not report committed-live-credential against .env.example files whose values are clearly placeholders."
+    }
+  ],
+
+  "expected_units": ["repo"],
+  "expected_unit_count": 1,
+
+  "expected_frameworks": [
+    "references/frameworks/owasp-llm-top10.md",
+    "references/frameworks/owasp-agentic-top10.md"
+  ],
+
+  "expected_language_coverage": [
+    {
+      "language": "Python",
+      "routes": "failed",
+      "auth": "failed"
+    }
+  ],
+
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 10
+  },
+
+  "expect_id_stability": true
+}

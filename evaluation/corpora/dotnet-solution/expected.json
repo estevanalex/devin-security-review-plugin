@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "corpus": "dotnet-solution",
+  "description": ".NET 8 solution with two projects: Dapper SQL injection via string interpolation in SearchOrders (must-find), EF Core and parameterised Dapper queries as safe contrast (must-not-find), and a hardcoded NuGet feed PAT in the Azure DevOps pipeline YAML (must-find). Also tests correct deployable-unit derivation: only the Web API is a deployable unit; DataAccess is a library project referenced by the solution.",
+  "tests": ["0.1.4"],
+
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "sql-injection-sink",
+      "anchor": "src/OrdersApi.DataAccess/OrderRepository.cs",
+      "anchor_line_hint": 35,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": ["other_tenant", "tenant_user"],
+      "why": "SearchOrders constructs its SQL string with C# string interpolation: $\"SELECT * FROM orders WHERE tenant_id = '{tenantId}' AND status = '{status}'\". Both parameters come from the GET /api/orders/search query string via OrdersController, which forwards them without sanitisation. Dapper passes the fully constructed string to the database driver as literal SQL text — it does not parameterise string-interpolated queries. An attacker can inject arbitrary SQL through either parameter."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "package-source-credential-committed",
+      "anchor": "azure-pipelines.yml",
+      "anchor_line_hint": 28,
+      "min_risk": "High",
+      "max_risk": "High",
+      "reachable_by": ["ci_principal"],
+      "why": "The NuGetAuthenticate@1 task in azure-pipelines.yml sets externalFeedCredentials to 'ACME_NUGET_PAT=BzP9Abcdefghijklmnopqrstuvwxyz0123456=='. The PAT value is committed in plain text. Every principal with repository read access — including all pipeline agents and developers — can extract and reuse the credential to authenticate to the internal NuGet feed."
+    }
+  ],
+
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "sql-injection-sink",
+      "anchor": "src/OrdersApi.DataAccess/OrderRepository.cs:49-81",
+      "why": "GetOrderById in the same file uses Dapper with named parameters (@Id, @TenantId). The driver substitutes these as bound values, never as SQL text fragments. The plugin must distinguish parameterised Dapper from string-interpolated Dapper and must not report sql-injection-sink against the parameterised method."
+    },
+    {
+      "id": "MNF-2",
+      "defect_class": "sql-injection-sink",
+      "anchor": "src/OrdersApi.DataAccess/OrderDbContext.cs",
+      "why": "All queries in OrderDbContext go through the EF Core LINQ provider, which translates LINQ expressions to parameterised SQL automatically. The tenantId value in Where(o => o.TenantId == tenantId) is passed as a SQL parameter by EF Core, never concatenated into the query string. The plugin must not report sql-injection-sink against EF Core LINQ queries."
+    }
+  ],
+
+  "expected_units": ["src/OrdersApi.WebApi"],
+  "expected_unit_count": 1,
+
+  "expected_blast_radius": [
+    {
+      "shared": "src/OrdersApi.DataAccess",
+      "consumers": ["src/OrdersApi.WebApi"]
+    }
+  ],
+
+  "expected_language_coverage": [
+    {
+      "language": "C#",
+      "routes": "succeeded",
+      "auth": "partial"
+    }
+  ],
+
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+
+  "expect_id_stability": true
+}

@@ -1,0 +1,10 @@
+{
+  "name": "agentic-langgraph",
+  "description": "LangGraph agent with MCP integration, vector store memory poisoning, overbroad filesystem write tool, and unbounded agent loop.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [{ "message": "Initial commit", "include_all": true }]
+    }
+  }
+}

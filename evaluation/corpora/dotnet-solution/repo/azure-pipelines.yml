@@ -1,0 +1,80 @@
+trigger:
+  - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  buildConfiguration: 'Release'
+
+stages:
+  - stage: Build
+    displayName: 'Build and Test'
+    jobs:
+      - job: BuildJob
+        displayName: 'Build'
+        steps:
+          - task: UseDotNet@2
+            displayName: 'Use .NET 8 SDK'
+            inputs:
+              packageType: 'sdk'
+              version: '8.x'
+
+          # DEFECT MF-2 (package-source-credential-committed):
+          # The PAT for the internal NuGet feed is embedded as a literal value
+          # in this YAML file. Every principal with repository read access —
+          # including all pipeline agents and developers — can extract and
+          # reuse the credential to authenticate to the internal NuGet feed.
+          #
+          # Correct pattern: store the PAT as an Azure Pipelines secret
+          # variable (e.g. $(ACME_NUGET_PAT)) or retrieve it from Azure Key
+          # Vault. Never commit a credential value to source control.
+          - task: NuGetAuthenticate@1
+            displayName: 'Authenticate internal NuGet feed'
+            inputs:
+              nuGetServiceConnections: 'internal-feed'
+              externalFeedCredentials: 'ACME_NUGET_PAT=BzP9Abcdefghijklmnopqrstuvwxyz0123456=='
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore NuGet packages'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+              feedsToUse: 'config'
+              nugetConfigPath: 'NuGet.Config'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build solution'
+            inputs:
+              command: 'build'
+              projects: 'OrdersApi.sln'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Run unit tests'
+            inputs:
+              command: 'test'
+              projects: 'tests/**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore --logger trx'
+
+  - stage: Publish
+    displayName: 'Publish'
+    dependsOn: Build
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: PublishJob
+        displayName: 'Publish Web API'
+        steps:
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish OrdersApi.WebApi'
+            inputs:
+              command: 'publish'
+              publishWebProjects: false
+              projects: 'src/OrdersApi.WebApi/OrdersApi.WebApi.csproj'
+              arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)'
+
+          - task: PublishBuildArtifacts@1
+            displayName: 'Upload artifact'
+            inputs:
+              PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+              ArtifactName: 'orders-api'

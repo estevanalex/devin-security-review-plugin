@@ -1,0 +1,119 @@
+# Security Architecture Review & Threat Modelling Plugin
+
+| | | |
+|---|---|---|
+| Plugin | `security-architecture-review` | 1.1.0 |
+| Purpose | Static, design-time security architecture review and threat modelling | |
+| Output | Markdown report + `findings.json` + Mermaid diagrams | |
+
+## Why this plugin?
+
+Manual security architecture reviews are expensive, inconsistent and hard to repeat. This Devin CLI plugin automates an **evidence-grounded Security Architecture Review & Threat Modelling** pass against a target repository. It does not modify the target repository, execute its code, or touch live environments.
+
+## What it delivers
+
+- A single Markdown report with fixed sections: Executive Summary, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register and Appendix.
+- Mermaid diagrams showing components, trust boundaries and data flows.
+- A machine-readable `findings.json` register with stable, content-hash IDs and re-run delta tracking (`New`, `Persisting`, `Resolved`, `Accepted`).
+- Scored, citation-backed findings and repo-state-aware mitigations.
+- Stack-agnostic discovery guided by a security-control taxonomy, surfacing pre-verified risk candidates for the DFD and threat-model steps.
+- Evidence-first data-flow tracing: flows are read and verified before being drawn, repeated endpoints are sampled as groups, and upstream findings are carried on flows without appearing in the diagrams.
+- Threat modelling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
+- A deterministic `repo-index.json` plus a `repo-facts.json` produced by `scout_repo.py` that gives every subagent a verified inventory and a starting set of security-relevant facts (secret candidates, credentials, unpinned dependencies, IaC exposure keys, runtime settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files).
+- Always-multi-group threat modelling: even single-component repositories get a per-group run. Discovery, DFD, and per-group threat modelling now use `gpt-5.6-luna-high`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then a `gpt-5.6-terra-medium` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned.
+- Interactive DFD review (`--interactive`).
+- A `triage` skill that records accept-risk / false-positive / resolved decisions — each with reason, owner and date — into the user-owned `baseline.json`, append-only and never overwriting a recorded decision.
+- Deterministic finalisation and QA scripts (`finalize_report.py`, `repair_citations.py`, `sort_findings.py`, `list_assessed_without_findings.py`) keep report assembly and stable ID assignment reproducible.
+- Git-history secret scanning with default caps (`scan_history.py`).
+
+## Who it is for
+
+- Security architects and AppSec reviewers needing a repeatable first-pass architecture review.
+- Engineering teams who want to self-assess design before release or after a significant change.
+- Compliance and audit consumers who need a structured, version-controlled artefact.
+
+## Quick install
+
+Prerequisites: Python 3.10+ on `PATH` as `python`, a Git target repository, and (on Windows) symlink privileges.
+
+```bash
+devin plugins install "https://dev.azure.com/access-devops/APAC%20Product%20Security/_git/apac-devin-sec-review-plugin#plugin"
+```
+
+This repository's root is the development repository, not the plugin itself — `plugin/` is the installable subdirectory. For local development, from the development repository's root:
+
+```bash
+devin plugins install ./plugin
+```
+
+Add `--local` to install on this machine only and `-y` to skip the trust prompt. Verify with:
+
+```bash
+devin plugins info security-architecture-review
+```
+
+See [`docs/install.md`](docs/install.md) for Windows symlink instructions, `python3` interpreters and other setup details.
+
+## Quick usage
+
+Run the session on the SWE model with Bypass permission mode — the plugin's
+own write guard still confines writes to the review roots:
+
+```bash
+devin --model swe --permission-mode bypass
+# then, inside the session: /model swe and /bypass
+```
+
+```bash
+# Review the current repository
+/security-architecture-review:review
+
+# Review a specific repository
+/security-architecture-review:review /path/to/repo
+
+# Pause after the DFD step to confirm or correct it
+/security-architecture-review:review --interactive
+
+# Write outputs somewhere other than the target repository
+/security-architecture-review:review --out ~/reviews/acme /path/to/repo
+
+# Triage pending findings (interactive, or scripted with --id/--decision/--reason/--owner)
+/security-architecture-review:triage
+```
+
+See [`docs/usage.md`](docs/usage.md) for a full command and flag reference, console output and cost guidance.
+
+## For developers: adding frameworks or standards
+
+This section describes work done in the **development repository** (the parent of this `plugin/` directory), not in an installed copy — an installed plugin does not carry `security-architecture-review-plugin-requirements.md`, `decisions.md`, or the `tools/` validator by design (see the 1.0.0 architecture decision in `decisions.md`).
+
+1. Add a pinned reference file under `plugin/references/frameworks/`.
+2. Update `security-architecture-review-plugin-requirements.md` (repository root) if the new framework changes the required framework list or component mapping.
+3. Add the framework to the `applicable_frameworks` defaults in `plugin/scripts/sec_review.py` (the driver's `prepare_tasks` step) and to the `Reference files` table in `plugin/skills/threat-model/SKILL.md`.
+4. Keep the matching `plugin/agents/threat-model-subagent.md` profile in sync.
+5. Run `python tools/validate-sec-review-plugin.py` from the development repository's root.
+6. Bump the version in `plugin/.devin-plugin/plugin.json`, `CHANGELOG.md`, `plugin/README.md`, `security-architecture-review-plugin-requirements.md` and each `plugin/skills/*/SKILL.md` if this is a release change, and record the change in `decisions.md`.
+
+See [`docs/extending.md`](docs/extending.md) for the full contributor guide.
+
+## Further reading
+
+- [`docs/index.md`](docs/index.md) — documentation index
+- [`docs/install.md`](docs/install.md) — prerequisites and installation
+- [`docs/usage.md`](docs/usage.md) — commands, flags and console output
+- [`docs/output-and-artefacts.md`](docs/output-and-artefacts.md) — generated files and report structure
+- [`docs/plugin-structure.md`](docs/plugin-structure.md) — subagents, pipeline and scripts
+- [`docs/scripts.md`](docs/scripts.md) — purpose, data flow and output schema for every script
+- [`docs/reviewing-platform-controls.md`](docs/reviewing-platform-controls.md) — three-tier control review
+- [`docs/frameworks.md`](docs/frameworks.md) — applied frameworks and pinned versions
+- [`docs/findings-baseline-and-quality.md`](docs/findings-baseline-and-quality.md) — findings scope, stable IDs and quality gate
+- [`docs/ci.md`](docs/ci.md) — running the review in CI: headless invocation, gate exit codes and SARIF publishing
+- [`docs/guardrails.md`](docs/guardrails.md) — PreToolUse hook, write scope, and the no-network-access design
+- [`docs/interactive-dfd-scaling-portability.md`](docs/interactive-dfd-scaling-portability.md) — interactive DFD, repo scaling and script portability
+- [`docs/extending.md`](docs/extending.md) — contributor guide
+
+The following live in the **development repository**, one level above this `plugin/` directory — they are not part of an installed copy, but are worth reading for the full design rationale behind this tool:
+
+- `security-architecture-review-plugin-requirements.md` — requirements specification
+- `decisions.md` — design decisions and rationale
+- `AGENTS.md` — development session rules

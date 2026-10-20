@@ -1,0 +1,12 @@
+{
+  "name": "mono-node-ts",
+  "description": "npm workspace monorepo: two deployable services, three shared libraries, one unconsumed library. Blast-radius defect, reachable + unreachable vulnerable dependency, test-file fixture token.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

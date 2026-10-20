@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Verify per-component-group threat-model outputs are present and complete.
+
+Usage
+-----
+    verify_threat_groups.py --work-dir <path> [--merged-section <path>]
+
+Reads `<work_dir>/component-groups.json` and checks that every group has a
+non-empty `threat-model-summary.md`, `threat-model-manifest.json`, and
+`findings.json` under `<work_dir>/threat-groups/<name>/`.
+
+When aggregation has run, also verifies that `findings-aggregated.json`
+contains every per-group finding without deduplication or content loss (a
+finding-count reconciliation, not a Markdown-heading search).
+
+Retired: the `#### <Component>` heading search this script used to perform
+against `threat-model-aggregated.md` and the merged `threat-model-summary.md`.
+There is no `### Threat Narrative by Component` section and no aggregated
+narrative document any more (see decision in `decisions.md`) — component
+coverage is now proven downstream, mechanically, by
+`scripts/list_assessed_without_findings.py` matching `findings.json`'s
+`components[]`/`component` fields against `component-groups.json`, which this
+script has no reason to duplicate at an earlier, less authoritative stage. A
+component with zero findings is a legitimate, expected outcome now, not
+something to flag here.
+
+When `--merged-section` is provided (i.e. after the threat-model QA subagent's
+consolidation has produced the final `<work_dir>/findings.json`), this script
+instead flags any finding whose `components[]` names a component that does
+not exist in `component-groups.json` at all -- a hallucinated or misspelled
+name would otherwise be silently invisible to the Step 5 coverage
+computation, undercounting or overcounting "assessed, no findings" without
+any error surfacing.
+
+Exit codes
+----------
+0   all checks passed
+1   one or more groups or components are missing
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+
+CANONICAL_ACTOR_IDS = {
+    "anon_internet",
+    "tenant_user",
+    "other_tenant",
+    "low_priv_employee",
+    "ci_principal",
+    "compromised_dependency",
+    "compromised_model",
+    "network_adjacent",
+}
+
+RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
+
+REGISTER_HEADER = ("| ID | Status | Component | Category | Defect Class | "
+                   "Actor | Finding | Narrative | Evidence | L | I | Risk | "
+                   "Mitigation | Effort |")
+
+
+def _has_heading(text: str, pattern: str) -> bool:
+    return bool(re.search(pattern, text, re.IGNORECASE | re.MULTILINE))
+
+
+def _count_table_rows(text: str) -> int:
+    """Count non-header, non-empty rows of the FIRST Markdown table in text.
+
+    Stops at the end of that first table: a section like '### Active
+    Findings' may legitimately contain a second table (e.g. an Affected
+    locations breakdown), whose rows are not findings and must not inflate
+    the count.
+    """
+    rows = 0
+    in_table = False
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            if in_table:
+                break
+            continue
+        if not in_table:
+            # First pipe-delimited line is the header; skip it.
+            in_table = True
+            continue
+        if re.match(r"^\|[-:\s|]+\|$", line.strip()):
+            # Separator line; skip.
+            continue
+        if line.strip().strip("|"):
+            rows += 1
+    return rows
+
+
+def verify_aggregation_no_loss(
+    work_dir: Path,
+    per_group_findings: dict[str, int],
+    errors: list[str],
+) -> None:
+    """Verify that aggregate_threat_groups.py did not drop or duplicate any finding.
+
+    Checks ``findings-aggregated.json`` against the sum of per-group ``findings.json``
+    counts. Component-coverage completeness is verified later, mechanically,
+    against `findings.json`'s `components[]`/`component` fields by
+    `scripts/list_assessed_without_findings.py` -- not here, and not by a
+    Markdown heading search (see this module's docstring).
+    """
+    aggregated_findings_path = work_dir / "findings-aggregated.json"
+    if aggregated_findings_path.is_file():
+        try:
+            data = json.loads(aggregated_findings_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            errors.append(f"cannot parse {aggregated_findings_path}: {exc}")
+            data = None
+
+        if isinstance(data, dict):
+            findings = data.get("findings")
+            if isinstance(findings, list):
+                expected = sum(per_group_findings.values())
+                if len(findings) != expected:
+                    errors.append(
+                        f"{aggregated_findings_path} has {len(findings)} findings but "
+                        f"per-group files sum to {expected}"
+                    )
+                merge_stats = data.get("merge_stats")
+                if isinstance(merge_stats, dict):
+                    if merge_stats.get("deduplicated_findings") != 0:
+                        errors.append(
+                            f"{aggregated_findings_path} merge_stats reports "
+                            f"deduplicated_findings={merge_stats.get('deduplicated_findings')}, expected 0"
+                        )
+            else:
+                errors.append(f"{aggregated_findings_path} has no 'findings' list")
+
+
+def _cell(text) -> str:
+    """Sanitise a value for a Markdown table cell (escape pipes, one line)."""
+    s = str(text or "").replace("\n", " ").strip()
+    return s.replace("|", "&#124;")
+
+
+def _register_row(finding: dict) -> str:
+    """Render one findings.json entry as an Active Findings register row."""
+    categories = ", ".join(
+        str(c.get("id")) for c in finding.get("categories") or []
+        if isinstance(c, dict) and c.get("id"))
+    actors = ", ".join(finding.get("reachable_by") or [])
+    refs = [str(e.get("reference")) for e in finding.get("evidence") or []
+            if isinstance(e, dict) and e.get("reference")]
+    evidence = ", ".join(f"`{r}`" for r in refs[:3])
+    if len(refs) > 3:
+        evidence += f" and {len(refs) - 3} further"
+    risk = str(finding.get("risk_rating") or "")
+    risk_cell = f"**{risk}**" if risk in ("Critical", "High") else risk
+    mitigation = finding.get("mitigation")
+    if isinstance(mitigation, dict):
+        mitigation = mitigation.get("recommendation") or ""
+    cells = [
+        str(finding.get("id") or ""),
+        "New",
+        _cell(finding.get("component")),
+        _cell(categories),
+        _cell(finding.get("defect_class")),
+        _cell(actors),
+        f"**{_cell(finding.get('title'))}**",
+        _cell(finding.get("description")),
+        evidence,
+        _cell(finding.get("likelihood")),
+        _cell(finding.get("impact")),
+        risk_cell,
+        _cell(mitigation),
+        _cell(finding.get("effort")),
+    ]
+    return "| " + " | ".join(cells) + " |"
+
+
+def _rebuild_active_table(summary_path: Path, findings: list) -> bool:
+    """Rewrite the Active Findings register from findings.json.
+
+    Called when the subagent left the table empty (0 rows) while findings.json
+    is non-empty -- a summary contradicting its own register. Returns True when
+    the file was rewritten.
+    """
+    text = summary_path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    heading = None
+    for i, line in enumerate(lines):
+        if re.match(r"^###\s+Active\s+Findings\s*$", line.strip(),
+                    re.IGNORECASE):
+            heading = i
+            break
+    if heading is None:
+        return False
+    # Section body runs until the next heading or EOF.
+    end = len(lines)
+    for i in range(heading + 1, len(lines)):
+        if re.match(r"^#{2,3}\s", lines[i]):
+            end = i
+            break
+    ordered = sorted(
+        findings,
+        key=lambda f: (RISK_ORDER.get(str(f.get("risk_rating")), 99),
+                       str(f.get("component") or "").lower(),
+                       str(f.get("id") or "").lower()))
+    table = [REGISTER_HEADER,
+             "|" + "|".join("---" for _ in range(14)) + "|"]
+    table += [_register_row(f) for f in ordered]
+    # Replace the existing (empty) table in place so the register stays
+    # above the affected-locations material that follows it; if the section
+    # has no table at all, insert one directly under the heading.
+    start = None
+    for i in range(heading + 1, end):
+        if lines[i].strip().startswith("|"):
+            start = i
+            break
+    if start is None:
+        new_lines = lines[:heading + 1] + [""] + table + lines[heading + 1:]
+    else:
+        tbl_end = start
+        while tbl_end < end and lines[tbl_end].strip().startswith("|"):
+            tbl_end += 1
+        new_lines = lines[:start] + table + lines[tbl_end:]
+    summary_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    return True
+
+
+def verify_group_summary(summary_path: Path, errors: list[str]) -> None:
+    text = summary_path.read_text(encoding="utf-8")
+
+    if not _has_heading(text, r"^##\s+Threat\s+Model\s*$"):
+        errors.append(f"{summary_path} missing '## Threat Model' heading")
+
+    if not _has_heading(text, r"^##\s+Findings\s+Register\s*$"):
+        errors.append(f"{summary_path} missing '## Findings Register' heading")
+
+    if not _has_heading(text, r"^###\s+Active\s+Findings\s*$"):
+        errors.append(f"{summary_path} missing '### Active Findings' table")
+
+
+def _check_finding_fields(findings: list, findings_path: Path,
+                          result: dict) -> None:
+    """Every finding must have required fields and stable evidence."""
+    for i, finding in enumerate(findings):
+        if not isinstance(finding, dict):
+            result["ok"] = False
+            result["findings_errors"].append(f"{findings_path}[{i}] is not an object")
+            continue
+        for key in ("title", "component", "risk_rating", "likelihood", "impact", "evidence", "reachable_by"):
+            if key not in finding:
+                result["ok"] = False
+                result["findings_errors"].append(
+                    f"{findings_path}[{i}] missing '{key}'"
+                )
+        evidence = finding.get("evidence")
+        if isinstance(evidence, list):
+            if not evidence:
+                result["ok"] = False
+                result["findings_errors"].append(
+                    f"{findings_path}[{i}] has empty evidence"
+                )
+            else:
+                for j, ev in enumerate(evidence):
+                    if not isinstance(ev, dict):
+                        result["ok"] = False
+                        result["findings_errors"].append(
+                            f"{findings_path}[{i}] evidence[{j}] is not an object"
+                        )
+                    elif not ev.get("reference"):
+                        result["ok"] = False
+                        result["findings_errors"].append(
+                            f"{findings_path}[{i}] evidence[{j}] has no reference"
+                        )
+        reachable_by = finding.get("reachable_by")
+        if not isinstance(reachable_by, list):
+            if "reachable_by" in finding:
+                # Key present but not a list (null, string, etc.) --
+                # the isinstance guard must not wave it through.
+                result["ok"] = False
+                result["findings_errors"].append(
+                    f"{findings_path}[{i}] reachable_by is not a list"
+                )
+        elif not reachable_by:
+            result["ok"] = False
+            result["findings_errors"].append(
+                f"{findings_path}[{i}] has empty reachable_by"
+            )
+        else:
+            for actor in reachable_by:
+                if actor not in CANONICAL_ACTOR_IDS:
+                    result["ok"] = False
+                    result["findings_errors"].append(
+                        f"{findings_path}[{i}] has unknown actor {actor!r}"
+                    )
+
+
+def verify(work_dir: Path, merged_section: Path | None) -> dict:
+    groups_file = work_dir / "component-groups.json"
+    result = {
+        "ok": True,
+        "group_count": 0,
+        "missing_groups": [],
+        "empty_files": [],
+        "missing_components": [],
+        "manifest_errors": [],
+        "summary_errors": [],
+        "findings_errors": [],
+        "aggregate_errors": [],
+        "repaired": [],
+    }
+
+    if not groups_file.is_file():
+        result["ok"] = False
+        result["missing_groups"].append(str(groups_file))
+        return result
+
+    try:
+        groups = json.loads(groups_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        result["ok"] = False
+        result["missing_groups"].append(f"cannot parse {groups_file}: {exc}")
+        return result
+
+    if not isinstance(groups, dict):
+        result["ok"] = False
+        result["missing_groups"].append(f"{groups_file} is not a JSON object")
+        return result
+
+    result["group_count"] = len(groups)
+    threat_groups_dir = work_dir / "threat-groups"
+    required_files = ("threat-model-summary.md", "threat-model-manifest.json", "findings.json")
+    per_group_findings: dict[str, int] = {}
+
+    for name in groups:
+        group_dir = threat_groups_dir / name
+        if not group_dir.is_dir():
+            result["ok"] = False
+            result["missing_groups"].append(name)
+            continue
+        for filename in required_files:
+            path = group_dir / filename
+            if not path.is_file() or not path.stat().st_size:
+                result["ok"] = False
+                result["empty_files"].append(str(path.relative_to(work_dir)))
+
+        # If the files exist, perform deeper checks. In merged mode
+        # (--merged-section, the post-consolidation checkpoint) the group's
+        # own artefacts are frozen provenance already covered by the earlier
+        # verify_groups pass -- the consolidated findings.json is what flows
+        # downstream and what this pass fields-checks instead.
+        summary_path = group_dir / "threat-model-summary.md"
+        manifest_path = group_dir / "threat-model-manifest.json"
+        findings_path = group_dir / "findings.json"
+
+        if merged_section:
+            continue
+
+        if summary_path.is_file() and summary_path.stat().st_size:
+            verify_group_summary(summary_path, result["summary_errors"])
+
+        manifest = None
+        if manifest_path.is_file() and manifest_path.stat().st_size:
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError) as exc:
+                result["ok"] = False
+                result["manifest_errors"].append(f"cannot parse {manifest_path}: {exc}")
+                manifest = None
+
+        if isinstance(manifest, dict):
+            for key in ("section_file", "manifest_file", "findings_file", "findings_total"):
+                if key not in manifest or manifest.get(key) is None or (key != "findings_total" and not manifest.get(key)):
+                    result["ok"] = False
+                    result["manifest_errors"].append(f"{manifest_path} missing '{key}'")
+
+            findings = None
+            if findings_path.is_file() and findings_path.stat().st_size:
+                try:
+                    findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+                    findings = findings_data.get("findings") if isinstance(findings_data, dict) else None
+                except (json.JSONDecodeError, OSError) as exc:
+                    result["ok"] = False
+                    result["findings_errors"].append(f"cannot parse {findings_path}: {exc}")
+
+            # candidates_processed is subagent-counted and drifts; reconcile
+            # it deterministically from the parts (confirmed + rejected +
+            # unverified) so downstream aggregation never sees a split sum.
+            parts = [manifest.get(k) for k in
+                     ("candidates_confirmed", "candidates_rejected", "candidates_unverified")]
+            if all(isinstance(v, int) for v in parts):
+                computed = sum(parts)
+                if manifest.get("candidates_processed") != computed:
+                    print(f"[verify_threat_groups] {manifest_path}: "
+                          f"candidates_processed "
+                          f"{manifest.get('candidates_processed')} != "
+                          f"{computed} (confirmed+rejected+unverified) -- "
+                          "rewriting to the computed sum", file=sys.stderr)
+                    manifest["candidates_processed"] = computed
+                    try:
+                        manifest_path.write_text(
+                            json.dumps(manifest, indent=2) + "\n",
+                            encoding="utf-8")
+                    except OSError as exc:
+                        result["manifest_errors"].append(
+                            f"cannot rewrite {manifest_path}: {exc}")
+
+            if isinstance(findings, list):
+                per_group_findings[name] = len(findings)
+
+                if manifest.get("findings_total") != len(findings):
+                    result["ok"] = False
+                    result["manifest_errors"].append(
+                        f"{manifest_path} findings_total ({manifest.get('findings_total')}) "
+                        f"does not match {findings_path} length ({len(findings)})"
+                    )
+
+                register_text = ""
+                if summary_path.is_file() and summary_path.stat().st_size:
+                    register_text = summary_path.read_text(encoding="utf-8")
+                    # Find the Active Findings table and count its rows.
+                    active_match = re.search(
+                        r"###\s+Active\s+Findings\s*\n(.*?)(?=\n##|\n###\s|\Z)",
+                        register_text,
+                        re.IGNORECASE | re.DOTALL,
+                    )
+                    if active_match:
+                        table_body = active_match.group(1)
+                        table_rows = _count_table_rows(table_body)
+                        # The manifest row count should match the table (header + separator are excluded).
+                        if table_rows != len(findings):
+                            if table_rows == 0 and findings and \
+                                    _rebuild_active_table(summary_path, findings):
+                                result["repaired"].append(
+                                    f"{summary_path}: Active Findings table "
+                                    f"rebuilt from {findings_path} "
+                                    f"({len(findings)} rows)")
+                                print(f"[verify_threat_groups] rebuilt empty "
+                                      f"Active Findings table in {summary_path} "
+                                      f"({len(findings)} rows)", file=sys.stderr)
+                            else:
+                                result["ok"] = False
+                                result["findings_errors"].append(
+                                    f"{summary_path} Active Findings table has {table_rows} rows but "
+                                    f"{findings_path} has {len(findings)} findings"
+                                )
+                    else:
+                        result["ok"] = False
+                        result["summary_errors"].append(f"{summary_path} has no Active Findings table")
+
+                # Check graph-annotations sidecar is present and not empty.
+                sidecar_path = group_dir / "graph-annotations.json"
+                sidecar_actors: list[str] = []
+                if sidecar_path.is_file() and sidecar_path.stat().st_size:
+                    try:
+                        sidecar = json.loads(sidecar_path.read_text(encoding="utf-8"))
+                    except (json.JSONDecodeError, OSError) as exc:
+                        result["findings_errors"].append(f"cannot parse {sidecar_path}: {exc}")
+                        sidecar = None
+                    if isinstance(sidecar, dict):
+                        controls = sidecar.get("controls") or []
+                        actors = sidecar.get("actors") or []
+                        sidecar_actors = [
+                            a.get("id") if isinstance(a, dict) else a
+                            for a in actors
+                        ]
+                        sidecar_actors = [a for a in sidecar_actors
+                                          if a in CANONICAL_ACTOR_IDS]
+                        if not controls and not actors:
+                            # Not a hard failure, but keep a warning so the orchestrator can surface it.
+                            result["findings_errors"].append(
+                                f"{sidecar_path} has empty controls[] and actors[]"
+                            )
+                else:
+                    # Not a hard failure: older subagents or small groups may omit the sidecar.
+                    result["findings_errors"].append(f"{sidecar_path} missing or empty")
+
+                # reachable_by backfill: subagents regularly omit it on some
+                # findings. The group's positioned actors are the honest,
+                # bounded fill (the actors the subagent placed on this group's
+                # boundary); without them the check below still errors.
+                if sidecar_actors:
+                    changed = False
+                    for i, finding in enumerate(findings):
+                        if not isinstance(finding, dict):
+                            continue
+                        rb = finding.get("reachable_by")
+                        if not isinstance(rb, list) or not rb:
+                            finding["reachable_by"] = list(sidecar_actors)
+                            changed = True
+                            result["repaired"].append(
+                                f"{findings_path}[{i}]: reachable_by filled "
+                                "from graph-annotations actors")
+                    if changed:
+                        try:
+                            findings_path.write_text(
+                                json.dumps(findings_data, indent=2) + "\n",
+                                encoding="utf-8")
+                            print(f"[verify_threat_groups] backfilled "
+                                  f"reachable_by in {findings_path} from "
+                                  f"{sidecar_path}", file=sys.stderr)
+                        except OSError as exc:
+                            result["findings_errors"].append(
+                                f"cannot rewrite {findings_path}: {exc}")
+
+                _check_finding_fields(findings, findings_path, result)
+
+    # Aggregation no-loss is a pre-consolidation concern (verified at
+    # verify_groups; nothing rewrites those files before this pass) -- skip
+    # it in merged mode where per-group findings are never parsed.
+    if not merged_section:
+        aggregate_errors: list[str] = []
+        verify_aggregation_no_loss(work_dir, per_group_findings, aggregate_errors)
+        if aggregate_errors:
+            result["ok"] = False
+            result["aggregate_errors"].extend(aggregate_errors)
+
+    if merged_section:
+        if not merged_section.is_file():
+            result["ok"] = False
+            result["missing_components"].append(f"merged section missing: {merged_section}")
+
+        for name in ("findings.json", "threat-model-manifest.json"):
+            p = work_dir / name
+            if not p.is_file() or not p.stat().st_size:
+                result["ok"] = False
+                result["empty_files"].append(str(p.relative_to(work_dir)))
+
+        # Not "every component has a finding" -- a clean component is a valid,
+        # expected outcome now (see this module's docstring). Instead, catch the
+        # failure mode that actually matters at this checkpoint: a finding
+        # naming a component that does not exist in component-groups.json at
+        # all, which would silently corrupt the Step 5 coverage computation
+        # (scripts/list_assessed_without_findings.py) -- that script has no way
+        # to tell "phantom component" apart from "component genuinely has no
+        # finding" on its own, so a hallucinated or misspelled name is caught
+        # here, while the register still has per-group provenance to trace it to.
+        known_components: set[str] = set()
+        for components in groups.values():
+            if isinstance(components, list):
+                known_components.update(c for c in components if isinstance(c, str))
+
+        findings_path = work_dir / "findings.json"
+        if findings_path.is_file() and findings_path.stat().st_size:
+            try:
+                findings_data = json.loads(findings_path.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError) as exc:
+                result["ok"] = False
+                result["findings_errors"].append(f"cannot parse {findings_path}: {exc}")
+                findings_data = None
+            if isinstance(findings_data, dict):
+                # Field-check the consolidated register itself -- this is the
+                # artefact that flows downstream, so it carries the per-finding
+                # requirements in merged mode (group files keep their own,
+                # provenance, coverage from the earlier verify_groups pass).
+                consolidated = findings_data.get("findings")
+                if isinstance(consolidated, list):
+                    _check_finding_fields(consolidated, findings_path, result)
+                if known_components:
+                    for finding in (consolidated or []):
+                        if not isinstance(finding, dict):
+                            continue
+                        fid = finding.get("id", "<no id>")
+                        for name in finding.get("components") or []:
+                            if isinstance(name, str) and name not in known_components:
+                                result["ok"] = False
+                                result["findings_errors"].append(
+                                    f"{findings_path}: finding {fid} 'components[]' names "
+                                    f"'{name}', which is not in component-groups.json -- "
+                                    "this component will be silently invisible to "
+                                    "scripts/list_assessed_without_findings.py's coverage computation"
+                                )
+
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--work-dir", required=True, help="review work directory")
+    ap.add_argument("--merged-section", help="merged threat-model-summary.md path")
+    args = ap.parse_args(argv)
+
+    work_dir = Path(args.work_dir).expanduser().resolve()
+    merged = Path(args.merged_section).expanduser().resolve() if args.merged_section else None
+    result = verify(work_dir, merged)
+    print(json.dumps(result, indent=2))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

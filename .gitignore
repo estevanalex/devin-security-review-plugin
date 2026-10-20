@@ -1,0 +1,12 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Temporary files created during local validation/commits
+*.tmp
+
+# macOS metadata
+.DS_Store
+.commitmsg.txt
+.prbody.txt

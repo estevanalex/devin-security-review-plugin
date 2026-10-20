@@ -1,0 +1,1791 @@
+#!/usr/bin/env python3
+"""Structural validation of an assembled security review report (OUT-17).
+
+Usage
+-----
+    validate_report.py --report <path> [--findings <path>] [--strict]
+                         [--repo <path>]
+                         [--discovery-manifest <path>]
+                         [--threat-model-manifest <path>]
+                         [--arch-graph <path>] [--review-plan <path>]
+
+Exit codes
+----------
+0   passed (warnings may still be present)
+1   failed  -- at least one error
+2   could not run (report unreadable)
+
+Scope
+-----
+Deterministic, mechanical checks only: section presence and order, Mermaid fence
+and subgraph balance, findings table shape, ID uniqueness, register/JSON
+agreement, universal scoring, citation coverage, and — when the manifests are
+supplied — upstream manifest consistency. Manifest checks cover
+`security_finding_candidates` shape, `flows[]`/`flows_total` agreement, threat-model
+candidate counts (`candidates_processed`/`confirmed`/`rejected`/`unverified`),
+`flows_used` bounds, `findings_total` against `findings.json`, and `summary_pointers`
+that name headings actually present in the report.
+
+Phase 9 adds integrity checks that were previously either unchecked or only
+"checkable in principle": framework/technique IDs against the bundled corpus,
+`defect_class` against the closed vocabulary, `rationale.asset_id` against
+`arch-graph.json`, `reachable_by` against the canonical eight actors,
+`attack_paths[]` referential integrity, cited line ranges (folding in
+`validate_citations.py`'s prose-scanning logic), `arch-graph.json` graph
+integrity (dangling edges, unanalysed planned units), and CVE fabrication
+(a cited CVE is always an error -- the dependency-advisory subsystem that
+could verify one was removed). All of the checks that require an
+optional input (`--arch-graph`, `--review-plan`) degrade to a warning,
+explaining the gap, when that input is not supplied -- but never downgrade
+a genuine violation detected once the input *is* present.
+
+What this cannot check is whether a citation actually supports its claim, or
+whether an attack-path chain holds together end-to-end. That needs a reading
+pass and is the job of report-qa-subagent. The two layers are complementary:
+this one proves every register row has a likelihood value and every reference
+resolves; only the reading pass can tell that the cited line says what the
+report claims.
+
+Standard library only. No third-party dependencies.
+"""
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+# Same-directory plugin script import, consistent with the
+# merge_threat_model.py -> findings_state.py precedent already established in
+# this codebase: reuse validate_citations.py's reference-checking logic rather
+# than duplicating it.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import validate_citations  # noqa: E402
+
+REQUIRED_SECTIONS = [
+    "Executive Summary",
+    "Scope and Context",
+    "Architecture Discovery",
+    "Data Flow Diagrams",
+    "Threat Model",
+    "Findings Register",
+    "Appendix",
+]
+
+EXPECTED_COLUMNS = [
+    "ID", "Status", "Component", "Category", "Defect Class", "Actor", "Finding",
+    "Narrative", "Evidence", "L", "I", "Risk", "Mitigation", "Effort",
+]
+
+# Phase 9 demotion: this list previously mixed two different complaints --
+# verbosity/register ("robust", "comprehensive") and genuine misleadingness
+# (a construction that obscures what is actually known). Only the latter
+# belongs in a QA *gate*, because failing a report for tone fights the
+# senior-SME register the style rules in the agent profiles and skill
+# instructions now ask for. "best practice",
+# "industry-standard", "well-architected", "robust", "comprehensive",
+# "leverages", "state-of-the-art" and "cutting-edge" are style complaints --
+# they say nothing false, they are just vague filler. "robust", "comprehensive",
+# "leverages", "best practice" and "well-architected" are already named in
+# agent and skill style rules; "industry-standard", "state-of-the-art" and
+# "cutting-edge" are not currently listed there -- adding them is register
+# guidance, not a QA-gate change, so it is left for a separate style pass
+# rather than folded into this one. None of the seven are enforced as a hard
+# gate failure here any more. "may potentially" is kept: it is a redundant
+# double-hedge that actively obscures how certain the author is (is it "may"
+# or is it "potentially"?), which is a truth-adjacent defect, not a register
+# one -- a reader cannot tell whether this is an inferred claim or a
+# confirmed one hedged out of caution.
+BANNED_PHRASES = [
+    "may potentially",
+]
+
+CITATION_RE = re.compile(r"`[^`\n]+?\.[A-Za-z0-9]{1,10}(?::\d+(?:-\d+)?|#[\w.\-\[\]]+)?`")
+LINE_CITATION_RE = re.compile(r"`[^`\n]+?:\d+(?:-\d+)?`|`[^`\n]+?#[\w.\-\[\]]+`")
+LIKELIHOOD_RE = re.compile(r"\b(Low|Medium|High)\b")
+RATING_RE = re.compile(r"\b(Low|Medium|High|Critical)\b")
+ID_IN_TABLE_RE = re.compile(r"^\|\s*`?(SR-[0-9a-zA-Z][0-9a-zA-Z\-]*)`?\s*\|")
+# C0 control characters (except tab, LF, CR) are never valid in a report and
+# usually indicate a model-generation artifact (e.g. \x07, \x0b, \x0c).
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Same detection scripts/group_components.py's _has_test_marker() uses, so the
+# report validator and the component-grouping script agree on what counts as
+# test-only.
+TEST_MARKER_RE = re.compile(r"\b(tests?|testing|specs?|fixtures?|mocks?)\b", re.IGNORECASE)
+RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
+# Only flags absolute paths that carry a citation suffix (:line or #key). A bare
+# absolute path is normally legitimate metadata -- the reviewed repository path in
+# the header, or an artefact location in the Appendix -- and flagging those
+# produced false positives that trained readers to ignore the warning.
+ABSOLUTE_PATH_RE = re.compile(
+    r"`(?:[A-Za-z]:[\\/]|/(?:home|Users|mnt|var|opt)/)[^`\n]*"
+    r"(?::\d+(?:-\d+)?|#[\w.\-\[\]]+)`"
+)
+
+
+def _strip_markdown(cell: str) -> str:
+    """Normalise a table cell for a content-equality comparison.
+
+    Strips bold/code markers and collapses whitespace so `**Title.**` and
+    `Title.` compare equal -- used to catch a 'Narrative' cell that just
+    repeats 'Finding' in different formatting rather than adding architectural
+    context.
+    """
+    stripped = re.sub(r"[*`]", "", cell)
+    return re.sub(r"\s+", " ", stripped).strip().lower()
+
+
+class Report:
+    def __init__(self, text: str):
+        self.text = text
+        self.lines = text.splitlines()
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+
+    def error(self, msg: str) -> None:
+        self.errors.append(msg)
+
+    def warn(self, msg: str) -> None:
+        self.warnings.append(msg)
+
+    # ---- checks --------------------------------------------------------
+    def check_sections(self) -> None:
+        found = []
+        for i, line in enumerate(self.lines, 1):
+            m = re.match(r"^##\s+(.+?)\s*$", line)
+            if m:
+                found.append((m.group(1).strip(), i))
+
+        names = [n for n, _ in found]
+        for required in REQUIRED_SECTIONS:
+            if required not in names:
+                self.error(f"missing required section: '## {required}' (OUT-1)")
+
+        present = [n for n in names if n in REQUIRED_SECTIONS]
+        expected_order = [s for s in REQUIRED_SECTIONS if s in present]
+        if present != expected_order:
+            self.error(
+                "sections are out of the OUT-1 order.\n"
+                f"    expected: {' -> '.join(expected_order)}\n"
+                f"    found:    {' -> '.join(present)}"
+            )
+
+        # Any top-level heading may appear only once.
+        seen = {}
+        for name, line_no in found:
+            if name in seen:
+                self.error(
+                    f"duplicate top-level heading '## {name}' at lines "
+                    f"{seen[name]} and {line_no}. Multi-group output must be "
+                    f"merged into a single section, not concatenated verbatim."
+                )
+            else:
+                seen[name] = line_no
+
+    @staticmethod
+    def _split_md_row(line: str) -> list[str]:
+        """Split a Markdown table row into cells, honouring `\\|` escapes and
+        backtick code spans. A naive ``split("|")`` miscounts cells that carry
+        grep-pattern enumerations like ``SELECT\\|FROM`` or ``a|b`` inside
+        backticks -- both render as literal text, not delimiters.
+        """
+        s = line.strip().strip("|")
+        cells, cur, in_code, esc = [], [], False, False
+        for ch in s:
+            if esc:
+                cur.append(ch)
+                esc = False
+            elif ch == "\\":
+                esc = True
+                cur.append(ch)
+            elif ch == "`":
+                in_code = not in_code
+                cur.append(ch)
+            elif ch == "|" and not in_code:
+                cells.append("".join(cur))
+                cur = []
+            else:
+                cur.append(ch)
+        cells.append("".join(cur))
+        return cells
+
+    def check_table_column_counts(self) -> None:
+        """Every Markdown table must have the same number of columns in its
+        header row, delimiter row, and every data row. A delimiter with more or
+        fewer cells than the header is a silent table-render defect: most
+        renderers append empty columns or shift the whole register, making the
+        report hard to read. This applies to every table in the report, not just
+        the Findings Register.
+        """
+        delim_re = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+        lines = self.lines
+        n = len(lines)
+        i = 0
+        while i < n:
+            if (
+                i + 1 < n
+                and lines[i].strip().startswith("|")
+                and delim_re.match(lines[i + 1].strip())
+            ):
+                j = i + 2
+                while j < n and lines[j].strip().startswith("|"):
+                    j += 1
+                rows = lines[i:j]
+                counts = []
+                for row in rows:
+                    counts.append(len(self._split_md_row(row)))
+                if len(set(counts)) != 1:
+                    self.error(
+                        f"line {i + 1}: Markdown table has inconsistent column counts "
+                        f"(header={counts[0]}, delimiter={counts[1]}, "
+                        f"data={counts[2:]}). The table will not render correctly."
+                    )
+                i = j
+            else:
+                i += 1
+
+    def check_table_well_formed(self) -> None:
+        """A Markdown table that is not one contiguous, well-formed block does
+        not render as a table at all -- worse than the wrong-format defect
+        OUT-10/OUT-10's own checks catch, because the table markup is
+        present but broken, not merely absent. Two concrete failure modes
+        found by reading a real generated report end to end:
+
+        1. The delimiter row fused onto the same physical line as the first
+           data row (`|---|---|---|| Surface | ... |`, no newline between
+           them) -- the parser never sees a delimiter row on its own line.
+        2. A blank line splitting one table into two blocks mid-way through,
+           where the second block has no header/delimiter row of its own and
+           is therefore not a table at all in most renderers, just literal
+           pipe-delimited text.
+
+        Applies to every table in the report, not just the two with their own
+        dedicated column checks -- this defect is about Markdown mechanics,
+        not about any one section's content.
+        """
+        lines = self.lines
+        n = len(lines)
+
+        fused_re = re.compile(r"(?:\|\s*:?-{2,}:?\s*){2,}\|\|")
+        for i, line in enumerate(lines, 1):
+            if fused_re.search(line):
+                self.error(
+                    f"line {i}: a table delimiter row is fused with the next row on the same "
+                    "line (no newline between '|---|' and the following '|') -- the table will "
+                    "not render; each row needs its own line"
+                )
+
+        delim_re = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$")
+        i = 0
+        while i < n:
+            if lines[i].strip().startswith("|") and i + 1 < n and delim_re.match(lines[i + 1].strip()):
+                j = i + 2
+                while j < n and lines[j].strip().startswith("|"):
+                    j += 1
+                if j < n and lines[j].strip() == "":
+                    k = j + 1
+                    if k < n and lines[k].strip().startswith("|"):
+                        is_new_table = k + 1 < n and delim_re.match(lines[k + 1].strip())
+                        if not is_new_table:
+                            self.error(
+                                f"line {j + 1}: a blank line splits a Markdown table in two -- rows "
+                                f"resume at line {k + 1} with no header/delimiter row of their own "
+                                "and will not render as a table"
+                            )
+                i = j
+            else:
+                i += 1
+
+    def check_mermaid(self) -> None:
+        fences = [i for i, l in enumerate(self.lines, 1) if l.strip().startswith("```")]
+        opens = [i for i, l in enumerate(self.lines, 1) if l.strip().startswith("```mermaid")]
+        if len(fences) % 2 != 0:
+            self.error(
+                f"unbalanced code fences: {len(fences)} found (odd number). "
+                "An unclosed fence renders the rest of the report as raw text."
+            )
+
+        # Per-block subgraph/end balance
+        in_block, start, depth = False, 0, 0
+        for i, line in enumerate(self.lines, 1):
+            s = line.strip()
+            if s.startswith("```mermaid"):
+                in_block, start, depth = True, i, 0
+                continue
+            if in_block and s.startswith("```"):
+                if depth != 0:
+                    self.error(
+                        f"mermaid block at line {start}: {depth} unclosed "
+                        f"'subgraph' block(s) -- the diagram will not render"
+                    )
+                in_block = False
+                continue
+            if in_block:
+                if re.match(r"^subgraph\b", s):
+                    depth += 1
+                elif s == "end":
+                    depth -= 1
+                    if depth < 0:
+                        self.error(
+                            f"mermaid block at line {start}: 'end' without a "
+                            f"matching 'subgraph' at line {i}"
+                        )
+                        depth = 0
+                # Unquoted punctuation in labels is the most common render failure
+                for label in re.findall(r"\[([^\]\n]*)\]", s):
+                    if label and not label.startswith(('"', "(", "/", "\\", "[")):
+                        if any(c in label for c in "(),:"):
+                            self.warn(
+                                f"line {i}: mermaid label [{label}] contains "
+                                f"unquoted punctuation and may fail to parse -- "
+                                f'use ["{label}"]'
+                            )
+
+                # Invalid shape delimiter: a slash and backslash immediately
+                # adjacent at the bracket is never a real Mermaid shape token
+                # (the parallelogram is `[/text/]`, not `[\/text\/]`) -- a
+                # subagent "escaping" the shape delimiter itself, rather than
+                # only punctuation inside the quoted label, breaks the whole
+                # fence rather than degrading gracefully.
+                if re.search(r"\[\s*\\/|/\s*\\\]|\[\s*/\\|\\\s*/\]", s):
+                    self.error(
+                        f"line {i}: mermaid shape delimiter mixes '/' and '\\\\' "
+                        f"(e.g. '[\\\\/...\\\\/]') -- not a valid Mermaid shape; the "
+                        f"queue/topic shape is '[/\"...\"/]' with no extra escaping "
+                        f"(references/dfd/mermaid-conventions.md)"
+                    )
+
+                # Invalid shape delimiter: a parenthesis immediately inside a
+                # slash delimiter is not a real Mermaid shape either -- e.g.
+                # `broker[/("RabbitMQ and SQS")/]` combines the queue
+                # delimiter (`[/ ... /]`) with the stadium delimiter
+                # (`("...")`) inside it. This is the same defect class as the
+                # backslash/slash check above (a subagent inventing a
+                # delimiter combination that is not in the shape vocabulary),
+                # found independently in a later real run with parentheses
+                # instead of a backslash, which the check above does not
+                # cover since it looks only for '/' and '\\' adjacency.
+                if re.search(r"\[\s*/\s*\(|\)\s*/\s*\]", s):
+                    self.error(
+                        f"line {i}: mermaid shape delimiter combines '[/' or '/]' with '(' or ')' "
+                        f"-- not a valid Mermaid shape; the queue/topic shape is '[/\"...\"/]' with "
+                        f"nothing else inside the delimiters (references/dfd/mermaid-conventions.md)"
+                    )
+        if in_block:
+            self.error(f"mermaid block opened at line {start} is never closed")
+
+        if not opens:
+            self.warn("no mermaid diagrams found -- OUT-10 and OUT-10 require them")
+
+    def find_findings_table(self):
+        """Return (header_line_no, header_cells, data_rows) for the Active Findings register table."""
+        for i, line in enumerate(self.lines, 1):
+            if not line.strip().startswith("|"):
+                continue
+            cells = [c.strip() for c in self._split_md_row(line)]
+            if cells != EXPECTED_COLUMNS:
+                continue
+            rows = []
+            j = i + 1
+            if j <= len(self.lines) and set(self.lines[j - 1].replace("|", "").strip()) <= set("-: "):
+                j += 1
+            while j <= len(self.lines) and self.lines[j - 1].strip().startswith("|"):
+                rows.append((j, self.lines[j - 1]))
+                j += 1
+            return i, cells, rows
+        return None, None, None
+
+    def check_findings_table(self) -> list[str]:
+        header_no, cells, rows = self.find_findings_table()
+        if header_no is None:
+            self.warn(
+                "no findings register table located. If the review genuinely "
+                "produced no findings, state that explicitly in the register section."
+            )
+            return []
+
+        if cells != EXPECTED_COLUMNS:
+            self.error(
+                f"findings register columns do not match the template "
+                f"(line {header_no}).\n"
+                f"    expected: {' | '.join(EXPECTED_COLUMNS)}\n"
+                f"    found:    {' | '.join(cells)}"
+            )
+
+        ids, seen = [], {}
+        idx = {name: k for k, name in enumerate(EXPECTED_COLUMNS)}
+        for line_no, row in rows:
+            values = [c.strip() for c in self._split_md_row(row)]
+            m = ID_IN_TABLE_RE.match(row.strip())
+            if not m:
+                continue
+            fid = m.group(1)
+            ids.append(fid)
+            if fid in seen:
+                self.error(
+                    f"duplicate finding ID {fid} at lines {seen[fid]} and {line_no} "
+                    "-- IDs must be unique for baseline tracking to work"
+                )
+            seen[fid] = line_no
+
+            if fid.upper().startswith("SR-PENDING"):
+                self.error(
+                    f"line {line_no}: finding {fid} still has a placeholder ID. "
+                    "Run findings_state.py to assign stable IDs (OUT-3)"
+                )
+
+            if len(values) != len(EXPECTED_COLUMNS):
+                self.error(
+                    f"line {line_no}: finding {fid} has {len(values)} columns, "
+                    f"expected {len(EXPECTED_COLUMNS)}"
+                )
+                continue
+
+            lik, imp = values[idx["L"]], values[idx["I"]]
+            risk = values[idx["Risk"]]
+            if not LIKELIHOOD_RE.search(lik):
+                self.error(
+                    f"line {line_no}: finding {fid} has no valid likelihood "
+                    f"(got '{lik}') -- OUT-7 requires every finding be scored"
+                )
+            if not LIKELIHOOD_RE.search(imp):
+                self.error(
+                    f"line {line_no}: finding {fid} has no valid impact "
+                    f"(got '{imp}') -- OUT-7 requires every finding be scored"
+                )
+            if not RATING_RE.search(risk):
+                self.error(f"line {line_no}: finding {fid} has no valid risk rating (got '{risk}')")
+
+            # Matrix consistency: Critical is High x High only
+            lm, im = LIKELIHOOD_RE.search(lik), LIKELIHOOD_RE.search(imp)
+            if lm and im and "Critical" in risk and not (lm.group(1) == "High" and im.group(1) == "High"):
+                self.error(
+                    f"line {line_no}: finding {fid} is rated Critical but scored "
+                    f"{lm.group(1)} x {im.group(1)}. Critical is reserved for High x High "
+                    "(references/risk-matrix.md)"
+                )
+
+            if not values[idx["Evidence"]].strip():
+                self.error(
+                    f"line {line_no}: finding {fid} has no evidence reference "
+                    "-- OUT-5 requires a citation for every claim"
+                )
+            finding_cell = values[idx["Finding"]]
+            narrative_cell = values[idx["Narrative"]] if "Narrative" in idx else ""
+            if finding_cell and "<br/>" in finding_cell:
+                self.warn(
+                    f"line {line_no}: finding {fid}'s 'Finding' cell still contains '<br/>' -- "
+                    "'Finding' is a bare title; the narrative belongs in the 'Narrative' column "
+                    "instead (references/report-template.md)"
+                )
+            if not narrative_cell.strip():
+                self.warn(
+                    f"line {line_no}: finding {fid} has an empty 'Narrative' cell. Since '### "
+                    "Threat Narrative by Component' was retired, this is the only place the "
+                    "finding's architectural context is rendered (references/report-template.md)"
+                )
+            elif _strip_markdown(narrative_cell) == _strip_markdown(finding_cell):
+                self.warn(
+                    f"line {line_no}: finding {fid}'s 'Narrative' cell just restates 'Finding' -- "
+                    "it should explain what the issue is and why it matters, not repeat the title"
+                )
+            if not values[idx["Effort"]].strip():
+                self.warn(f"line {line_no}: finding {fid} has no effort estimate")
+            if not values[idx["Status"]].strip():
+                self.warn(f"line {line_no}: finding {fid} has no delta status (OUT-3)")
+
+        # Register must be sorted by risk, highest first.
+        seen_ranks = []
+        for line_no, row in rows:
+            values = [c.strip() for c in self._split_md_row(row)]
+            if len(values) != len(EXPECTED_COLUMNS):
+                continue
+            risk_raw = values[idx["Risk"]]
+            risk_clean = re.sub(r"\*+", "", risk_raw).strip()
+            seen_ranks.append((RISK_ORDER.get(risk_clean, 99), line_no, risk_raw))
+        for i in range(1, len(seen_ranks)):
+            if seen_ranks[i][0] < seen_ranks[i - 1][0]:
+                self.error(
+                    f"findings register is not sorted by risk at lines "
+                    f"{seen_ranks[i - 1][1]} ({seen_ranks[i - 1][2]}) and "
+                    f"{seen_ranks[i][1]} ({seen_ranks[i][2]}). "
+                    f"Expected order: Critical -> High -> Medium -> Low -> Unrated."
+                )
+                break
+
+        return ids
+
+    def check_citations(self) -> None:
+        # Phase 9: the citation-density ratio (citations / substantive sentences)
+        # is removed. It penalised correctly terse, well-evidenced prose exactly
+        # as much as vague, under-cited prose, and fought the senior-SME register
+        # guidance to be concise. What is actually checkable -- whether a specific
+        # claim has a citation -- is judgement work for report-qa-subagent, not a
+        # ratio a script can compute honestly.
+        for match in ABSOLUTE_PATH_RE.findall(self.text):
+            self.warn(
+                f"absolute path in citation {match} -- citations must be "
+                "repository-relative so other readers can resolve them"
+            )
+
+    def check_banned_phrases(self) -> None:
+        lowered = self.text.lower()
+        for phrase in BANNED_PHRASES:
+            for m in re.finditer(re.escape(phrase), lowered):
+                line_no = lowered.count("\n", 0, m.start()) + 1
+                self.warn(
+                    f"line {line_no}: banned phrase '{phrase}' "
+                    "(references/evidence-rules.md) -- name the specific "
+                    "mechanism instead"
+                )
+                break  # one report per phrase is enough
+
+    def check_qa_section(self) -> None:
+        if "Outstanding QA Defects" not in self.text:
+            self.warn(
+                "Appendix has no 'Outstanding QA Defects' subsection. OUT-17 "
+                "requires the QA outcome be stated, even when the gate passed clean."
+            )
+
+    def check_inference_labels(self) -> None:
+        hedges = re.findall(
+            r"(?i)\b(?:probably|presumably|it seems|appears to|likely that|may be|might be)\b",
+            self.text,
+        )
+        labels = len(re.findall(r"Inferred, not confirmed", self.text))
+        if len(hedges) > 5 and labels == 0:
+            self.warn(
+                f"{len(hedges)} hedging expressions but no 'Inferred, not "
+                "confirmed' labels. Speculative claims must be labelled (OUT-5)"
+            )
+
+    def check_control_characters(self) -> None:
+        """C0 control characters (other than tab, LF, CR) have no place in a
+        Markdown report. They usually appear when the model emits a byte like
+        \x07, \x0b or \x0c in place of the first character of a filename or
+        citation. Flag every occurrence with its line and a readable escape.
+
+        We split on '\n' explicitly here, because str.splitlines() treats \x0b
+        and \x0c as line separators and would silently drop the very bytes we
+        are trying to detect.
+        """
+        for i, line in enumerate(self.text.split("\n"), 1):
+            for match in CONTROL_CHAR_RE.finditer(line):
+                ch = match.group(0)
+                escaped = f"\\x{ord(ch):02x}"
+                # Show a short context so a reader can find the corruption.
+                start = max(0, match.start() - 15)
+                end = min(len(line), match.end() + 15)
+                context = line[start:end].replace("\t", " ")
+                self.error(
+                    f"line {i}: report contains control character {escaped} "
+                    f"('{context}'). This normally means a filename or citation "
+                    "was corrupted during section generation."
+                )
+
+    def _section_text(self, heading: str) -> str:
+        """Return text between `## <heading>` and the next `##` heading, or ''."""
+        pattern = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.MULTILINE | re.IGNORECASE)
+        m = pattern.search(self.text)
+        if not m:
+            return ""
+        start = m.end()
+        next_heading = re.compile(r"^##\s+.*$", re.MULTILINE)
+        m2 = next_heading.search(self.text, start)
+        end = m2.start() if m2 else len(self.text)
+        return self.text[start:end]
+
+    def _subsection_text(self, heading: str) -> str:
+        """Return text between `### <heading>` and the next `##`/`###` heading, or ''."""
+        pattern = re.compile(rf"^###\s+{re.escape(heading)}\s*$", re.MULTILINE | re.IGNORECASE)
+        m = pattern.search(self.text)
+        if not m:
+            return ""
+        start = m.end()
+        next_heading = re.compile(r"^#{2,3}\s+.*$", re.MULTILINE)
+        m2 = next_heading.search(self.text, start)
+        end = m2.start() if m2 else len(self.text)
+        return self.text[start:end]
+
+    @staticmethod
+    def _table_rows(section: str) -> list[list[str]]:
+        """Return the data rows (each a list of trimmed cell strings) of the
+        first Markdown table found in `section` -- header and delimiter rows
+        excluded."""
+        lines = section.splitlines()
+        n = len(lines)
+        i = 0
+        while i < n:
+            if lines[i].strip().startswith("|") and i + 1 < n and re.match(
+                r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$", lines[i + 1].strip()
+            ):
+                rows = []
+                j = i + 2
+                while j < n and lines[j].strip().startswith("|"):
+                    rows.append([c.strip() for c in Report._split_md_row(lines[j])])
+                    j += 1
+                return rows
+            i += 1
+        return []
+
+    def check_component_inventory_table(self) -> None:
+        """OUT-10: 'Component and Technology Inventory' is a fixed table.
+
+        Same defect class as check_layered_technology_table() below, found in
+        the same real-run review: a previous run rendered this section as a
+        table; a later run rendered it as prose paragraphs, and nothing
+        caught the drift because OUT-10 never pinned a rendering format.
+
+        Also checks the two information-disposition defects found in a later
+        real run: a test-only component rendered as its own row (OUT-10
+        excludes test_only/is_test components from this table -- see
+        agents/discovery-subagent.md rule 13), and a large family of
+        components sharing an identical Type and Technology cell rendered as
+        one near-identical row per instance instead of being consolidated.
+        """
+        section = self._subsection_text("Component and Technology Inventory")
+        if not section.strip():
+            return  # check_sections() covers the required '##' sections; a missing '###' subsection here is a separate, rarer failure not worth a second heading search.
+
+        header_match = re.search(r"^\|.*\|\s*$", section, re.MULTILINE)
+        if not header_match:
+            self.error(
+                "'### Component and Technology Inventory' has no Markdown table "
+                "-- OUT-10 requires one row per component with columns "
+                "'| Surface | Type and Technology | Evidence |' "
+                "(references/report-template.md)"
+            )
+            return
+
+        header_cells = [c.strip().lower() for c in self._split_md_row(header_match.group(0))]
+        for required in ("surface", "type and technology", "evidence"):
+            if required not in header_cells:
+                self.error(
+                    f"'### Component and Technology Inventory' table is missing "
+                    f"the '{required.title()}' column -- OUT-10 fixes the column order: "
+                    "'| Surface | Type and Technology | Evidence |'"
+                )
+
+        if "surface" not in header_cells or "type and technology" not in header_cells:
+            return
+        surface_idx = header_cells.index("surface")
+        tech_idx = header_cells.index("type and technology")
+
+        rows = self._table_rows(section)
+        for row in rows:
+            if surface_idx < len(row) and TEST_MARKER_RE.search(row[surface_idx]):
+                self.error(
+                    f"'### Component and Technology Inventory' row '{row[surface_idx]}' looks "
+                    "test-only -- OUT-10 excludes test_only/is_test components from this table; "
+                    "state their count in a line beneath it instead (agents/discovery-subagent.md rule 13)"
+                )
+
+        tech_counts: dict[str, int] = {}
+        for row in rows:
+            if tech_idx < len(row) and row[tech_idx]:
+                tech_counts[row[tech_idx]] = tech_counts.get(row[tech_idx], 0) + 1
+        for tech, count in tech_counts.items():
+            if count >= 8:
+                self.warn(
+                    f"'### Component and Technology Inventory' has {count} rows with the identical "
+                    f"Type and Technology cell '{tech}' -- OUT-10 expects a family of identical-technology "
+                    "components consolidated into one row with a count and representative citation "
+                    "(agents/discovery-subagent.md rule 13), not one row per instance"
+                )
+
+    def check_tenancy_model_table(self) -> None:
+        """OUT-10: the Tenancy Model negative test is a fixed table with a
+        Finding column cross-referencing the register, not a bold-paragraph
+        block that leaves a reader to notice an unscoped-path citation
+        matches a finding elsewhere by coincidence.
+        """
+        section = self._subsection_text("Tenancy Model")
+        if not section.strip():
+            return
+
+        header_match = re.search(r"^\|.*\|\s*$", section, re.MULTILINE)
+        if not header_match:
+            self.warn(
+                "'### Tenancy Model' has no Markdown table -- OUT-10 expects "
+                "'| Data Store | Isolation Mechanism | Negative Test Result | Finding |' "
+                "(references/discovery/tenancy-isolation-patterns.md Step 3)"
+            )
+            return
+
+        header_cells = [c.strip().lower() for c in self._split_md_row(header_match.group(0))]
+        missing = [c for c in ("data store", "isolation mechanism", "negative test result", "finding") if c not in header_cells]
+        if missing:
+            self.error(
+                f"'### Tenancy Model' table is missing column(s) {missing} -- OUT-10 fixes the "
+                "column order: '| Data Store | Isolation Mechanism | Negative Test Result | Finding |'"
+            )
+            return
+
+        result_idx = header_cells.index("negative test result")
+        finding_idx = header_cells.index("finding")
+        for row in self._table_rows(section):
+            if len(row) <= max(result_idx, finding_idx):
+                continue
+            result, finding = row[result_idx], row[finding_idx].strip().strip("*")
+            if re.match(r"^unscoped\b", result, re.IGNORECASE) and finding in ("", "\u2014", "-", "none"):
+                self.error(
+                    "'### Tenancy Model' row reports an unscoped access path but its Finding cell "
+                    "is empty/'\u2014' -- run scripts/link_tenancy_findings.py after Step 3f; if it "
+                    "found no match the cell must say so explicitly, never a bare dash"
+                )
+
+    def check_layered_technology_table(self) -> None:
+        """OUT-10: 'Layered Technology and Dependency Architecture' is a fixed table.
+
+        Prose describing what each layer relies on satisfied an earlier, looser
+        version of OUT-10 just as well as a table did, so nothing caught a run
+        that produced one instead of the other. OUT-10 now pins the column
+        order (`references/report-template.md`); this is the mechanical check
+        that a drift back to prose fails the QA gate instead of depending on a
+        reader noticing.
+        """
+        section = self._subsection_text("Layered Technology and Dependency Architecture")
+        if not section.strip():
+            return  # check_sections() covers the required '##' sections; a missing '###' subsection here is a separate, rarer failure not worth a second heading search.
+
+        header_match = re.search(r"^\|.*\|\s*$", section, re.MULTILINE)
+        if not header_match:
+            self.error(
+                "'### Layered Technology and Dependency Architecture' has no Markdown table "
+                "-- OUT-10 requires one row per layer with columns "
+                "'| Layer | Components and Dependencies | Security Observation |' "
+                "(references/report-template.md)"
+            )
+            return
+
+        header_cells = [c.strip().lower() for c in self._split_md_row(header_match.group(0))]
+        for required in ("layer", "components and dependencies", "security observation"):
+            if required not in header_cells:
+                self.error(
+                    f"'### Layered Technology and Dependency Architecture' table is missing "
+                    f"the '{required.title()}' column -- OUT-10 fixes the column order: "
+                    "'| Layer | Components and Dependencies | Security Observation |'"
+                )
+
+    def check_threat_model_headings(self) -> None:
+        """Enforce the merged threat-model heading structure (OUT-1 / report-template)."""
+        section = self._section_text("Threat Model")
+        if section:
+            if re.search(r"^###\s+Threat\s+Narrative\s+by\s+Component\s*$", section, re.MULTILINE | re.IGNORECASE):
+                self.error(
+                    "## Threat Model contains a '### Threat Narrative by Component' heading -- "
+                    "retired. Each finding's `description` is now its narrative, rendered "
+                    "directly into the Findings Register's own `Narrative` column; a separate "
+                    "by-component section collapsed into boilerplate at scale and is no "
+                    "longer part of the contract (see the decision in decisions.md)."
+                )
+            if re.search(r"^###\s+Group:", section, re.MULTILINE | re.IGNORECASE):
+                self.error(
+                    "## Threat Model still contains '### Group:' headings; "
+                    "aggregate_threat_groups.py's mechanical collection and the "
+                    "threat-model-qa-subagent's consolidation should have produced a single "
+                    "findings register with no per-group wrapper heading"
+                )
+
+        register_section = self._section_text("Findings Register")
+        if register_section and not re.search(
+            r"^###\s+Components\s+Assessed\s+.\s+No\s+Findings\s*$", register_section, re.MULTILINE | re.IGNORECASE
+        ):
+            self.error(
+                "## Findings Register is missing '### Components Assessed — No Findings' "
+                "(scripts/list_assessed_without_findings.py's output was not inserted)"
+            )
+
+    def check_previous_missing_disclosure(self, delta_summary: dict) -> None:
+        """`findings-delta.json`'s `previous_missing: true` must be visible to a reader.
+
+        `--previous` named a file that did not exist, so the delta below reads
+        exactly like a genuine first run (`is_rerun: false`) even when it may not
+        be one -- this is the failure mode that let a real run present "13 new, 0
+        resolved" against a previous 68 findings with nothing to explain the drop.
+        Require the report to say so in both places a reader would look, rather
+        than trusting the orchestrator's prose instructions alone.
+        """
+        if not delta_summary.get("previous_missing"):
+            return
+        # Proximity check, not a same-sentence split: a naive split on "." would
+        # itself break mid-sentence on a filename like "findings.json", severing
+        # "previous" from "not found" even when a human reader would plainly see
+        # them together.
+        lowered = self.text.lower()
+        window = 150
+        disclosed = False
+        for m in re.finditer(r"previous", lowered):
+            nearby = lowered[m.end(): m.end() + window]
+            if "missing" in nearby or "not found" in nearby:
+                disclosed = True
+                break
+        if not disclosed:
+            self.error(
+                "findings-delta.json reports delta_summary.previous_missing=true, but the "
+                "report text does not disclose it anywhere -- the Executive Summary's "
+                "Findings delta bullet must state that the previous run's findings.json "
+                "was not found, not present an unqualified 'N new' count"
+            )
+
+
+def check_scope_completeness(f: dict, rep: Report) -> None:
+    """Flag findings that state a count of affected locations but name fewer.
+
+    This is the mechanical half of the actionability rule in
+    references/evidence-rules.md. A finding reading 'seven controllers accept
+    tenant ids from the query string' whose mitigation says 'apply the pattern to
+    all seven', while citing three, cannot be executed by the reader -- they have
+    to redo the analysis to find the other four.
+    """
+    fid = f.get("id", "<no id>")
+    evidence = f.get("evidence") or []
+    if not isinstance(evidence, list):
+        return
+
+    affected = [
+        e for e in evidence
+        if isinstance(e, dict) and (e.get("role") or "affected") == "affected"
+    ]
+    scope = f.get("scope") if isinstance(f.get("scope"), dict) else {}
+    kind = scope.get("kind")
+
+    # 1. Explicit contract. Compared against the number of affected *entries*, not
+    # distinct files: the author enumerates one entry per member, and two config
+    # keys on adjacent lines of one file are two values to rotate even though they
+    # are one file to edit.
+    declared = scope.get("affected_count")
+    if kind == "exhaustive" and isinstance(declared, int):
+        if len(affected) < declared:
+            rep.error(
+                f"findings.json: {fid} declares scope.affected_count={declared} "
+                f"but lists only {len(affected)} affected evidence entr"
+                f"{'y' if len(affected) == 1 else 'ies'}. Exhaustive scope must "
+                f"name every member -- the reader cannot remediate what is not "
+                f"named (references/evidence-rules.md)"
+            )
+
+    # Phase 9: the prose-parsing half that used to run here (scanning title/
+    # description/mitigation text for English number-words next to a noun like
+    # "seven controllers", then cross-checking against affected_paths) is
+    # removed. It policed how a finding was *worded*, not whether its claim was
+    # true -- a rephrase from "seven controllers" to "all controllers in this
+    # family" silently defeated it, while a genuinely well-evidenced finding
+    # that happened to mention an unrelated number in passing tripped it. The
+    # structured contract above (scope.affected_count vs evidence[] with
+    # role="affected") is the real, checkable version of this rule; unstructured
+    # prose scope claims are report-qa-subagent's reading-pass job now (it
+    # already covers this under "Scope completeness and actionability").
+    return
+
+
+def check_findings_json(path: Path, table_ids: list[str], rep: Report, repo_path: Path | None = None) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        rep.error(f"findings.json could not be parsed ({path}): {exc}")
+        return
+
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        rep.error("findings.json must be an object with a 'findings' array")
+        return
+
+    json_ids = [f.get("id") for f in data["findings"] if isinstance(f, dict)]
+    accepted = {
+        f.get("id")
+        for f in data["findings"]
+        if isinstance(f, dict) and f.get("status") == "Accepted"
+    }
+
+    dupes = {i for i in json_ids if json_ids.count(i) > 1}
+    for d in sorted(dupes):
+        rep.error(f"findings.json contains duplicate ID {d}")
+
+    if table_ids:
+        only_json = set(json_ids) - set(table_ids) - accepted
+        only_table = set(table_ids) - set(json_ids)
+        for fid in sorted(only_json):
+            rep.error(
+                f"finding {fid} is in findings.json but not in the Markdown "
+                "register -- OUT-3 requires them to correspond exactly"
+            )
+        for fid in sorted(only_table):
+            rep.error(
+                f"finding {fid} is in the Markdown register but not in "
+                "findings.json -- OUT-3 requires them to correspond exactly"
+            )
+
+    for f in data["findings"]:
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        if not f.get("risk_rating"):
+            rep.error(f"findings.json: {fid} has no risk_rating (OUT-7)")
+        rationale = f.get("rationale") or {}
+        if not isinstance(rationale, dict) or not rationale.get("likelihood") or not rationale.get("impact"):
+            rep.error(
+                f"findings.json: {fid} is missing a scoring rationale for both "
+                "axes -- OUT-7 requires the reasoning, not just the score"
+            )
+        else:
+            for axis in ("likelihood", "impact"):
+                val = (rationale.get(axis) or "").strip()
+                if len(val) < 20:
+                    rep.warn(
+                        f"findings.json: {fid} {axis} rationale is only "
+                        f"{len(val)} chars -- restating the score is not a rationale"
+                    )
+        if not f.get("evidence"):
+            rep.error(f"findings.json: {fid} has no evidence array (OUT-5)")
+
+        for ev in f.get("evidence") or []:
+            if not isinstance(ev, dict):
+                continue
+            ref = ev.get("reference") or ""
+            msg, is_error = _check_reference(repo_path, ref, fid)
+            if msg:
+                if is_error:
+                    rep.error(msg)
+                else:
+                    rep.warn(msg)
+
+        check_scope_completeness(f, rep)
+
+        scope = f.get("scope") if isinstance(f.get("scope"), dict) else {}
+        if scope.get("kind") == "exhaustive":
+            affected = [
+                e for e in (f.get("evidence") or [])
+                if isinstance(e, dict) and (e.get("role") or "affected") == "affected"
+            ]
+            unclassified = [
+                e.get("reference") for e in affected if not (e.get("data_class") or "").strip()
+            ]
+            if unclassified:
+                rep.warn(
+                    f"findings.json: {fid} is exhaustive-scope but "
+                    f"{len(unclassified)} affected location(s) have no data_class. "
+                    "A group rating derived from its worst member cannot be judged "
+                    "without knowing what each member holds"
+                )
+            if not scope.get("worst_member"):
+                rep.warn(
+                    f"findings.json: {fid} is exhaustive-scope but names no "
+                    "scope.worst_member -- state which location drives the rating"
+                )
+
+        mitigation = f.get("mitigation") or {}
+        if isinstance(mitigation, dict):
+            if not mitigation.get("existing_pattern") and not mitigation.get("greenfield"):
+                rep.warn(
+                    f"findings.json: {fid} mitigation cites no existing pattern "
+                    "and is not flagged greenfield (OUT-8)"
+                )
+
+    return data
+
+
+def _parse_reference(ref: str) -> tuple[str, str | None, str | None]:
+    """Return (path, line_or_range, config_key) for an evidence reference.
+
+    Accepted shapes:
+      - src/file.ts:42
+      - src/file.ts:42-45
+      - appsettings.json#Conn.Default
+      - src/file.ts (no suffix)
+    """
+    if not ref or not isinstance(ref, str):
+        return "", None, None
+    if "#" in ref:
+        path, key = ref.split("#", 1)
+        # Tolerate "path:#key" -- a stray colon before the fragment left in
+        # the path makes every file-existence check fail.
+        return path.rstrip(":"), None, key
+    if re.search(r":\d+(?:-\d+)?$", ref):
+        path, line = ref.rsplit(":", 1)
+        return path, line, None
+    return ref, None, None
+
+
+def _check_reference(repo_path: Path | None, ref: str, fid: str) -> tuple[str, bool]:
+    """Return (message, is_error) if a reference cannot be resolved, else ("", False).
+
+    This is a deterministic complement to report-qa-subagent's semantic check:
+    it catches missing files and non-existent lines before the LLM audit runs.
+    """
+    if not repo_path:
+        return "", False
+    if not ref or not isinstance(ref, str):
+        return f"findings.json: {fid} has an empty evidence reference", True
+
+    # Absolute paths should not appear in evidence.
+    if ref.startswith(("/", "\\")) or (len(ref) > 1 and ref[1] == ":"):
+        return f"findings.json: {fid} cites an absolute path: {ref}", True
+
+    path, line_range, key = _parse_reference(ref)
+    if not path:
+        return f"findings.json: {fid} has an unparsable reference: {ref}", True
+
+    target = (repo_path / path).resolve()
+    try:
+        target.relative_to(repo_path.resolve())
+    except ValueError:
+        return (
+            f"findings.json: {fid} cites a path outside the repo: {ref}",
+            True,
+        )
+
+    if not target.is_file():
+        return f"findings.json: {fid} cites a missing file: {ref}", True
+
+    if key is not None:
+        text = target.read_text(encoding="utf-8", errors="replace")
+        if key not in text:
+            return (
+                f"findings.json: {fid} config key '{key}' not found in {path}",
+                False,
+            )
+        return "", False
+
+    if line_range is not None:
+        try:
+            start, end = (
+                (int(line_range), int(line_range))
+                if "-" not in line_range
+                else tuple(int(x) for x in line_range.split("-", 1))
+            )
+        except ValueError:
+            return f"findings.json: {fid} has an unparsable line range: {ref}", True
+        try:
+            with target.open("r", encoding="utf-8", errors="replace") as f:
+                lines = f.readlines()
+        except OSError as exc:
+            return f"findings.json: {fid} could not read {path}: {exc}", True
+        if start < 1 or end < 1 or end < start or start > len(lines) or end > len(lines):
+            return (
+                f"findings.json: {fid} cites a line outside {path} "
+                f"(file has {len(lines)} line{'s' if len(lines) != 1 else ''}, requested {ref})",
+                True,
+            )
+
+    return "", False
+
+
+def _load_manifest(path: Path, label: str, rep: Report) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        rep.error(f"{label} could not be parsed ({path}): {exc}")
+        return None
+
+
+def _optional_int(manifest: dict, key: str, label: str, rep: Report) -> int | None:
+    val = manifest.get(key)
+    if val is None:
+        rep.warn(f"{label} missing count field '{key}'")
+        return None
+    if isinstance(val, float) and val.is_integer():
+        rep.warn(f"{label} '{key}' was a whole-number float ({val}); coerced to {int(val)}")
+        return int(val)
+    if not isinstance(val, int):
+        rep.error(f"{label} '{key}' is not an integer (got {type(val).__name__})")
+        return None
+    return val
+
+
+def _check_summary_pointers(label: str, manifest: dict | None, report_text: str,
+                            rep: Report, key: str = "summary_pointers") -> None:
+    if not manifest:
+        return
+    pointers = manifest.get(key) or []
+    if not isinstance(pointers, list):
+        rep.error(f"{label}: {key} is not a list")
+        return
+    for p in pointers:
+        if not isinstance(p, str):
+            rep.error(f"{label}: {key} entry is not a string: {p!r}")
+            continue
+        if p not in report_text:
+            rep.warn(f"{label}: {key} heading '{p}' not found in report")
+
+
+def check_manifests(
+    discovery_path: Path | None,
+    threat_path: Path | None,
+    findings_data: dict | None,
+    report_text: str,
+    rep: Report,
+) -> None:
+    discovery = _load_manifest(discovery_path, "discovery-manifest.json", rep) if discovery_path else None
+    threat = _load_manifest(threat_path, "threat-model-manifest.json", rep) if threat_path else None
+
+    _check_summary_pointers("discovery-manifest.json", discovery, report_text, rep)
+    _check_summary_pointers("discovery-manifest.json", discovery, report_text, rep,
+                            key="dfd_summary_pointers")
+
+    if discovery:
+        candidates = discovery.get("security_finding_candidates") or []
+        if not isinstance(candidates, list):
+            rep.error("discovery-manifest.json: security_finding_candidates is not a list")
+            candidates = []
+        for c in candidates:
+            if not isinstance(c, dict):
+                continue
+            if not c.get("candidate_id"):
+                rep.warn("discovery candidate missing candidate_id")
+            if c.get("confidence") not in ("confirmed", "inferred", "needs_verification"):
+                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} has invalid confidence '{c.get('confidence')}'")
+            if not c.get("question_to_verify"):
+                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} missing question_to_verify")
+
+    flows: list = []
+    if discovery:
+        flows = discovery.get("flows") or []
+        if not isinstance(flows, list):
+            rep.error("discovery-manifest.json: flows is not a list")
+            flows = []
+        flows_total = _optional_int(discovery, "flows_total", "discovery-manifest.json", rep)
+        if flows_total is not None and len(flows) != flows_total:
+            rep.error(f"discovery-manifest.json: flows_total={flows_total} but flows[] has {len(flows)} entries")
+        for i, f in enumerate(flows):
+            if not isinstance(f, dict):
+                continue
+            if not f.get("flow_id"):
+                rep.warn(f"dfd flow[{i}] missing flow_id")
+            cids = f.get("candidate_ids")
+            if cids is not None and not isinstance(cids, list):
+                rep.warn(f"dfd flow {f.get('flow_id', '?')} candidate_ids is not a list")
+
+    if threat and findings_data:
+        findings_total = _optional_int(threat, "findings_total", "threat-model-manifest.json", rep)
+        actual = len(findings_data.get("findings", []))
+        if findings_total is not None and findings_total != actual:
+            rep.error(f"threat-model-manifest.json: findings_total={findings_total} but findings.json has {actual}")
+
+        processed = _optional_int(threat, "candidates_processed", "threat-model-manifest.json", rep)
+        confirmed = _optional_int(threat, "candidates_confirmed", "threat-model-manifest.json", rep) or 0
+        rejected = _optional_int(threat, "candidates_rejected", "threat-model-manifest.json", rep) or 0
+        unverified = _optional_int(threat, "candidates_unverified", "threat-model-manifest.json", rep) or 0
+        if processed is not None and confirmed + rejected + unverified != processed:
+            rep.error(f"threat-model-manifest.json: candidates_processed={processed} != {confirmed}+{rejected}+{unverified}")
+
+        flows_used = _optional_int(threat, "flows_used", "threat-model-manifest.json", rep)
+        if discovery and flows_used is not None:
+            if flows_used > len(flows):
+                rep.error(f"threat-model-manifest.json: flows_used={flows_used} > dfd flows[]={len(flows)}")
+
+
+def _normalised_search_text(findings_data: dict | None) -> str:
+    """Serialise findings.json for substring searches."""
+    if not findings_data:
+        return ""
+    try:
+        return json.dumps(findings_data)
+    except (TypeError, ValueError):
+        return ""
+
+
+def check_repo_facts(
+    repo_facts_path: Path | None,
+    findings_data: dict | None,
+    report_text: str,
+    rep: Report,
+) -> None:
+    """Warn when high-confidence repo-facts signals are not addressed by the report.
+
+    This is a mechanical triage: a fact is considered addressed when its source
+    file/path appears in the report text or in `findings.json`. The LLM audit in
+    report-qa-subagent performs the deeper semantic check.
+    """
+    if not repo_facts_path or not repo_facts_path.is_file():
+        return
+    try:
+        facts = json.loads(repo_facts_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        rep.warn(f"repo-facts.json could not be read ({repo_facts_path}): {exc}")
+        return
+    if not isinstance(facts, dict):
+        rep.warn("repo-facts.json is not a JSON object")
+        return
+
+    findings_text = _normalised_search_text(findings_data)
+    searchable = (report_text or "") + " " + findings_text
+
+    # Categories that should not silently disappear.
+    scan = [
+        ("secret_candidates", "secret candidate"),
+        ("unpinned_dependency_manifests", "unpinned dependency manifest"),
+        ("iac_exposure_keys", "IaC exposure key"),
+        ("runtime_security_settings", "runtime security setting"),
+        ("api_contracts", "API contract"),
+        ("high_risk_code_patterns", "high-risk code pattern"),
+    ]
+
+    missing: dict[str, list[str]] = {}
+    for key, label in scan:
+        items = facts.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if isinstance(item, dict):
+                ref = item.get("file") or item.get("path") or item.get("reference") or ""
+                if key == "secret_candidates" and item.get("likely_reference"):
+                    # Likely a package-source URL rather than an embedded credential.
+                    if item.get("confidence") not in ("high",):
+                        continue
+                if key == "secret_candidates" and item.get("confidence") not in ("high",):
+                    # For secret candidates, only require high-confidence hits.
+                    continue
+            else:
+                ref = str(item)
+            if not ref:
+                continue
+            ref = ref.lstrip("./")
+            # Consider addressed if the file path (without leading ./) appears
+            # anywhere in the report or findings.
+            if ref in searchable:
+                continue
+            missing.setdefault(label, []).append(ref)
+
+    for label, refs in missing.items():
+        sample = refs[:5]
+        rep.warn(
+            f"repo-facts.json contains {len(refs)} {label}(s) not referenced in "
+            f"the report or findings.json; examples: {', '.join(sample)}"
+        )
+
+    # MFE/realtime category coverage is checked in the DFD section by
+    # check_dfd_categories; avoid duplicate warnings here.
+
+
+def check_dfd_categories(report_text: str, facts: dict | None, rep: Report) -> None:
+    """Check that the DFD section contains the new flow-category headings when the
+    repo-facts indicate such surfaces exist.
+    """
+    section_match = re.search(
+        r"^##\s+Data\s+Flow\s+Diagrams\s*$(.*?)(?=^##\s+.*$)",
+        report_text,
+        re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
+    if not section_match:
+        return
+    section = section_match.group(1)
+
+    mfe = (facts or {}).get("mfe_boundaries") if isinstance(facts, dict) else None
+    has_mfe = (
+        isinstance(mfe, dict)
+        and (mfe.get("mfe_modules") or mfe.get("shared_frontend_runtimes"))
+    )
+    if has_mfe and not re.search(
+        r"^###\s+MFE\s*/\s*Shared\s+Runtime\s+Flows\s*$",
+        section,
+        re.MULTILINE | re.IGNORECASE,
+    ):
+        rep.warn(
+            "DFD section missing '### MFE / Shared Runtime Flows' despite "
+            "repo-facts MFE/shared-runtime signals"
+        )
+
+
+# =====================================================================
+# Phase 9 -- integrity checks (framework corpus, CVE traceability, defect
+# class / actor vocabularies, arch-graph and attack-path referential
+# integrity, citation line ranges, and egress conformance).
+# =====================================================================
+
+PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+
+DEFECT_CLASS_ROW_RE = re.compile(r"^\|\s*`([a-z0-9-]+)`", re.MULTILINE)
+ACTOR_ROW_RE = re.compile(r"^\|\s*`([a-z0-9_]+)`", re.MULTILINE)
+
+# Framework -> (bundled corpus file, ID-shaped-token extraction regex). Formats
+# confirmed by reading each file under references/frameworks/: STRIDE uses a
+# bare single letter in its "Category reference" table; the OWASP lists are
+# year-qualified (A05:2025, API4:2023, LLM01:2026); OWASP-AGENTIC uses ASI-nn;
+# MITRE-ATT&CK uses T-nnnn(.nnn) and TA-nnnn; MITRE-ATLAS namespaces the same
+# shape under 'AML.'; CSA-MAESTRO uses its seven layer codes L1..L7.
+FRAMEWORK_SOURCES: dict[str, tuple[str, re.Pattern]] = {
+    "STRIDE": ("stride-per-element.md", re.compile(r"^\|\s*([STRIDE])\s*\|", re.MULTILINE)),
+    "OWASP-WEB": ("owasp-web-top10.md", re.compile(r"\bA\d{2}:20\d{2}\b")),
+    "OWASP-API": ("owasp-api-top10.md", re.compile(r"\bAPI\d{1,2}:20\d{2}\b")),
+    "OWASP-LLM": ("owasp-llm-top10.md", re.compile(r"\bLLM\d{2}:20\d{2}\b")),
+    "OWASP-AGENTIC": ("owasp-agentic-top10.md", re.compile(r"\bASI\d{2}\b")),
+    "MITRE-ATTACK": ("mitre-attack-subset.md", re.compile(r"\bT[A]?\d{4}(?:\.\d{3})?\b")),
+    "MITRE-ATLAS": ("mitre-atlas-techniques.md", re.compile(r"\bAML\.(?:TA?)\d+(?:\.\d+)?\b")),
+    "CSA-MAESTRO": ("csa-maestro-layers.md", re.compile(r"\bL[1-7]\b")),
+}
+
+CVE_RE = re.compile(r"\bCVE-\d{4}-\d+\b")
+
+_vocabulary_cache: dict[str, set] = {}
+
+
+def _load_vocabulary(path: Path, row_re: re.Pattern, rep: Report, label: str) -> set | None:
+    """Parse a closed vocabulary from a `` | `id` `` markdown table, cached by path.
+
+    Mirrors findings_state.py's `_load_defect_classes()`: the reference file is
+    read at runtime rather than hardcoding a duplicate list, so the doc stays
+    the single source of truth.
+    """
+    key = str(path)
+    if key in _vocabulary_cache:
+        return _vocabulary_cache[key]
+    if not path.is_file():
+        rep.error(f"{label} vocabulary file not found: {path}")
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        rep.error(f"{label} vocabulary file could not be read ({path}): {exc}")
+        return None
+    values = set(row_re.findall(text))
+    if not values:
+        rep.error(f"{label} vocabulary file {path} contains no recognisable `` | `id` `` rows")
+        return None
+    _vocabulary_cache[key] = values
+    return values
+
+
+def _load_framework_ids(framework: str, rep: Report) -> set | None:
+    source = FRAMEWORK_SOURCES.get(framework)
+    if not source:
+        # Not reachable in practice: findings-schema.json's enum is the only
+        # source of `framework` values and it matches FRAMEWORK_SOURCES exactly.
+        rep.warn(f"no bundled corpus mapping known for framework {framework!r}")
+        return None
+    filename, id_re = source
+    key = f"framework:{framework}"
+    if key in _vocabulary_cache:
+        return _vocabulary_cache[key]
+    path = PLUGIN_ROOT / "references" / "frameworks" / filename
+    if not path.is_file():
+        rep.error(f"bundled framework corpus not found for {framework}: {path}")
+        return None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        rep.error(f"bundled framework corpus for {framework} could not be read ({path}): {exc}")
+        return None
+    ids = set(id_re.findall(text))
+    if not ids:
+        rep.error(f"bundled framework corpus for {framework} ({path}) yielded no extractable IDs")
+        return None
+    _vocabulary_cache[key] = ids
+    return ids
+
+
+def check_categories_against_corpus(findings_data: dict, rep: Report) -> None:
+    """Every `categories[].id` must be a real ID from the bundled framework corpus.
+
+    Previously unchecked: 'never invent a framework ID' was a rule with no
+    enforcement, because nothing parsed the bundled corpus into a checkable set.
+    """
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        for cat in f.get("categories") or []:
+            if not isinstance(cat, dict):
+                continue
+            framework = cat.get("framework")
+            cat_id = cat.get("id")
+            if not framework or not cat_id:
+                continue
+            ids = _load_framework_ids(framework, rep)
+            if ids is None:
+                continue
+            if cat_id not in ids:
+                rep.error(
+                    f"findings.json: {fid} cites {framework} category id "
+                    f"{cat_id!r}, which is not in the bundled corpus "
+                    f"references/frameworks/{FRAMEWORK_SOURCES[framework][0]} -- "
+                    "framework IDs must never be invented or approximated"
+                )
+
+
+def check_defect_classes(findings_data: dict, rep: Report) -> None:
+    path = PLUGIN_ROOT / "references" / "defect-classes.md"
+    valid = _load_vocabulary(path, DEFECT_CLASS_ROW_RE, rep, "defect-classes.md")
+    if valid is None:
+        return
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        dc = f.get("defect_class")
+        if not dc:
+            rep.error(f"findings.json: {fid} has no defect_class (closed vocabulary, references/defect-classes.md)")
+        elif dc not in valid:
+            rep.error(
+                f"findings.json: {fid} has defect_class={dc!r}, which is not in "
+                "the closed vocabulary at references/defect-classes.md. Use the "
+                "family's '-other' member if nothing else fits."
+            )
+
+
+def check_reachable_by(findings_data: dict, rep: Report) -> None:
+    path = PLUGIN_ROOT / "references" / "threat-actors.md"
+    valid = _load_vocabulary(path, ACTOR_ROW_RE, rep, "threat-actors.md")
+    if valid is None:
+        return
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        rb = f.get("reachable_by")
+        if not isinstance(rb, list) or not rb:
+            rep.error(
+                f"findings.json: {fid} has no reachable_by actors -- "
+                "threat-actors.md rule 5: 'no actor means no finding'"
+            )
+            continue
+        for actor in rb:
+            if actor not in valid:
+                rep.error(
+                    f"findings.json: {fid} reachable_by contains {actor!r}, "
+                    "which is not one of the canonical eight actors in "
+                    "references/threat-actors.md"
+                )
+
+
+def check_cve_fabrication(findings_data: dict, rep: Report) -> None:
+    """Any CVE mentioned in a finding is an error.
+
+    The dependency-advisory subsystem was removed (fetch_advisories.py /
+    dependency-advisories.json), so nothing in the pipeline can verify a CVE
+    identifier. An unverifiable CVE is a fabrication risk (see
+    docs/guardrails.md and references/evidence-rules.md) and cannot be
+    shipped -- the finding must cite the repository evidence for the
+    vulnerable dependency instead.
+    """
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        rationale = f.get("rationale") or {}
+        mitigation = f.get("mitigation") or {}
+        text = " ".join(
+            str(x or "")
+            for x in (
+                f.get("title"),
+                f.get("description"),
+                rationale.get("likelihood") if isinstance(rationale, dict) else "",
+                rationale.get("impact") if isinstance(rationale, dict) else "",
+                mitigation.get("recommendation") if isinstance(mitigation, dict) else "",
+            )
+        )
+        cves = sorted(set(CVE_RE.findall(text)))
+        if cves:
+            rep.error(
+                f"findings.json: {fid} cites {', '.join(cves)} -- no advisory "
+                "data source exists in this pipeline to verify a CVE identifier, "
+                "so a cited CVE cannot be shipped. Cite the repository evidence "
+                "(manifest pin, lockfile entry) for the vulnerable dependency instead"
+            )
+
+
+def check_asset_ids(findings_data: dict, arch_graph_data: dict | None, rep: Report) -> None:
+    if arch_graph_data is None:
+        return  # caller already warned that --arch-graph was not supplied
+    asset_ids = {
+        a.get("id") for a in (arch_graph_data.get("assets") or [])
+        if isinstance(a, dict) and a.get("id")
+    }
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        rationale = f.get("rationale") or {}
+        if not isinstance(rationale, dict):
+            continue
+        asset_id = rationale.get("asset_id")
+        if asset_id is None:
+            continue
+        if asset_id not in asset_ids:
+            rep.error(
+                f"findings.json: {fid} rationale.asset_id={asset_id!r} does not "
+                "exist in arch-graph.json assets[]"
+            )
+
+
+def check_attack_paths_integrity(
+    findings_data: dict,
+    arch_graph_data: dict | None,
+    rep: Report,
+) -> None:
+    finding_ids = {
+        f.get("id") for f in findings_data.get("findings", [])
+        if isinstance(f, dict) and f.get("id")
+    }
+    asset_ids = None
+    if arch_graph_data is not None:
+        asset_ids = {
+            a.get("id") for a in (arch_graph_data.get("assets") or [])
+            if isinstance(a, dict) and a.get("id")
+        }
+
+    for ap in findings_data.get("attack_paths") or []:
+        if not isinstance(ap, dict):
+            continue
+        apid = ap.get("id", "<no id>")
+        for step in ap.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            step_fid = step.get("finding_id")
+            if step_fid not in finding_ids:
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] step cites "
+                    f"finding_id={step_fid!r}, which does not exist in "
+                    "findings[] -- a dangling reference fails the QA gate "
+                    "(findings-schema.json)"
+                )
+        terminal = ap.get("terminal_asset_id")
+        if asset_ids is not None and terminal not in asset_ids:
+            rep.error(
+                f"findings.json: attack_paths[{apid}] terminal_asset_id="
+                f"{terminal!r} does not exist in arch-graph.json assets[]"
+            )
+        cheapest = ap.get("cheapest_break") or {}
+        if isinstance(cheapest, dict):
+            step_fid = cheapest.get("step_finding_id")
+            if step_fid and step_fid not in finding_ids:
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] "
+                    f"cheapest_break.step_finding_id={step_fid!r} does not "
+                    "exist in findings[]"
+                )
+
+
+def check_citation_line_ranges(findings_data: dict, repo_path: Path | None, rep: Report) -> None:
+    """Fold validate_citations.py's prose-scanning logic into this validator.
+
+    `_check_reference()` above already resolves every `evidence[].reference`.
+    This closes the remaining gap: a `path:line` token written into `title`,
+    `description`, or `mitigation.recommendation` prose (rather than the
+    structured `evidence[]` array) that validate_citations.py would catch when
+    run as the separate Step 6b, but which this script alone would otherwise
+    wave through.
+    """
+    if repo_path is None:
+        rep.warn("cited line ranges in prose not checked: --repo was not supplied")
+        return
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        mitigation = f.get("mitigation") or {}
+        prose_parts = [str(f.get("title") or ""), str(f.get("description") or "")]
+        if isinstance(mitigation, dict):
+            prose_parts.append(str(mitigation.get("recommendation") or ""))
+        for text in prose_parts:
+            for token in validate_citations._extract_path_tokens(text):
+                for err in validate_citations._validate_ref(repo_path, token):
+                    rep.error(f"findings.json: {fid} prose citation: {err}")
+
+
+def check_arch_graph_integrity(
+    arch_graph_data: dict | None,
+    review_plan_data: dict | None,
+    findings_data: dict | None,
+    rep: Report,
+) -> None:
+    if arch_graph_data is None:
+        return  # caller already warned that --arch-graph was not supplied
+    nodes = arch_graph_data.get("nodes") or []
+    node_ids = {n.get("id") for n in nodes if isinstance(n, dict) and n.get("id")}
+    for edge in arch_graph_data.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        frm, to = edge.get("from"), edge.get("to")
+        if frm not in node_ids:
+            rep.error(f"arch-graph.json: edge 'from'={frm!r} does not exist in nodes[] -- dangling edge")
+        if to not in node_ids:
+            rep.error(f"arch-graph.json: edge 'to'={to!r} does not exist in nodes[] -- dangling edge")
+
+    if review_plan_data is None:
+        rep.warn("planned-unit coverage not checked: --review-plan was not supplied")
+        return
+
+    findings_text = _normalised_search_text(findings_data)
+    deferred_ids = {
+        u.get("id") for u in (review_plan_data.get("deferred_units") or [])
+        if isinstance(u, dict) and u.get("id")
+    }
+    for unit in review_plan_data.get("planned_units") or []:
+        if not isinstance(unit, dict):
+            continue
+        uid = unit.get("id")
+        if not uid or uid in deferred_ids:
+            continue
+        source_roots = unit.get("source_roots") or []
+        if isinstance(source_roots, str):
+            source_roots = [source_roots]
+        haystack_keys = [uid] + [str(r) for r in source_roots if r]
+        if not any(k and k in findings_text for k in haystack_keys):
+            rep.warn(
+                f"review-plan.json: planned unit {uid!r} does not appear to be "
+                "referenced by any finding's component/evidence, and is not in "
+                "deferred_units[] with a stated reason -- it may have been "
+                "silently skipped"
+            )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--report", required=True)
+    ap.add_argument("--findings")
+    ap.add_argument("--repo", help="target repository for resolving evidence paths")
+    ap.add_argument("--repo-facts", help="repo-facts.json for seed-evidence triage checks")
+    ap.add_argument("--discovery-manifest", help="discovery manifest for count and candidate checks")
+    ap.add_argument("--dfd-manifest", help="deprecated alias for --discovery-manifest (merged manifest); ignored when --discovery-manifest is set")
+    ap.add_argument("--threat-model-manifest", help="threat model manifest for finding and candidate counts")
+    ap.add_argument(
+        "--findings-delta",
+        help="findings-delta.json for previous-run-comparison disclosure checks. Optional.",
+    )
+    ap.add_argument(
+        "--arch-graph",
+        help="arch-graph.json for asset/attack-path/graph-integrity checks (Phase 9). "
+        "Optional -- degrades to a warning when omitted, never skips a violation once supplied.",
+    )
+    ap.add_argument(
+        "--review-plan",
+        help="review-plan.json for planned-unit coverage checks (Phase 9). Optional.",
+    )
+    ap.add_argument(
+        "--strict",
+        action="store_true",
+        help="treat warnings as errors",
+    )
+    args = ap.parse_args()
+
+    report_path = Path(args.report)
+    try:
+        text = report_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        print(f"[validate_report] cannot read report: {exc}", file=sys.stderr)
+        return 2
+
+    rep = Report(text)
+    rep.check_sections()
+    rep.check_table_column_counts()
+    rep.check_table_well_formed()
+    rep.check_mermaid()
+    table_ids = rep.check_findings_table()
+    rep.check_citations()
+    rep.check_banned_phrases()
+    rep.check_qa_section()
+    rep.check_inference_labels()
+    rep.check_control_characters()
+    rep.check_component_inventory_table()
+    rep.check_layered_technology_table()
+    rep.check_tenancy_model_table()
+    rep.check_threat_model_headings()
+
+    if args.findings_delta:
+        delta_path = Path(args.findings_delta)
+        if delta_path.is_file():
+            try:
+                delta_data = json.loads(delta_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                rep.error(f"--findings-delta could not be read ({delta_path}): {exc}")
+                delta_data = None
+            if isinstance(delta_data, dict) and isinstance(delta_data.get("delta_summary"), dict):
+                rep.check_previous_missing_disclosure(delta_data["delta_summary"])
+        else:
+            rep.warn(f"--findings-delta path does not exist: {delta_path}")
+
+    repo_path = Path(args.repo).expanduser().resolve() if args.repo else None
+    if repo_path and not repo_path.is_dir():
+        rep.error(f"--repo path does not exist: {repo_path}")
+
+    findings_data: dict | None = None
+    if args.findings:
+        fpath = Path(args.findings)
+        if fpath.is_file():
+            findings_data = check_findings_json(fpath, table_ids, rep, repo_path)
+        else:
+            rep.error(f"findings.json not found at {fpath} (OUT-3 requires it)")
+
+    arch_graph_path = Path(args.arch_graph).expanduser().resolve() if args.arch_graph else None
+    arch_graph_data: dict | None = None
+    if arch_graph_path is None:
+        rep.warn(
+            "asset/attack-path/graph-integrity checks not run: --arch-graph "
+            "was not supplied"
+        )
+    elif not arch_graph_path.is_file():
+        rep.warn(f"--arch-graph path does not exist: {arch_graph_path}")
+    else:
+        try:
+            arch_graph_data = json.loads(arch_graph_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            rep.error(f"arch-graph.json could not be read ({arch_graph_path}): {exc}")
+
+    review_plan_path = (
+        Path(args.review_plan).expanduser().resolve() if args.review_plan else None
+    )
+    review_plan_data: dict | None = None
+    if review_plan_path is not None:
+        if review_plan_path.is_file():
+            try:
+                review_plan_data = json.loads(review_plan_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                rep.error(f"review-plan.json could not be read ({review_plan_path}): {exc}")
+        else:
+            rep.warn(f"--review-plan path does not exist: {review_plan_path}")
+
+    if findings_data is not None:
+        check_categories_against_corpus(findings_data, rep)
+        check_defect_classes(findings_data, rep)
+        check_reachable_by(findings_data, rep)
+        check_cve_fabrication(findings_data, rep)
+        check_asset_ids(findings_data, arch_graph_data, rep)
+        check_attack_paths_integrity(findings_data, arch_graph_data, rep)
+        check_citation_line_ranges(findings_data, repo_path, rep)
+
+    check_arch_graph_integrity(arch_graph_data, review_plan_data, findings_data, rep)
+
+    check_manifests(
+        Path(args.discovery_manifest or args.dfd_manifest)
+        if (args.discovery_manifest or args.dfd_manifest) else None,
+        Path(args.threat_model_manifest) if args.threat_model_manifest else None,
+        findings_data,
+        text,
+        rep,
+    )
+
+    repo_facts_path = (
+        Path(args.repo_facts).expanduser().resolve() if args.repo_facts else None
+    )
+    if repo_facts_path:
+        check_repo_facts(repo_facts_path, findings_data, text, rep)
+        try:
+            facts_data = json.loads(repo_facts_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            facts_data = None
+        if isinstance(facts_data, dict):
+            check_dfd_categories(text, facts_data, rep)
+
+    print(f"Report        : {report_path}")
+    print(f"Findings rows : {len(table_ids)}")
+    print(f"Errors        : {len(rep.errors)}")
+    print(f"Warnings      : {len(rep.warnings)}")
+
+    if rep.errors:
+        print("\nERRORS")
+        for e in rep.errors:
+            print(f"  [E] {e}")
+    if rep.warnings:
+        print("\nWARNINGS")
+        for w in rep.warnings:
+            print(f"  [W] {w}")
+
+    if rep.errors or (args.strict and rep.warnings):
+        print("\nRESULT: FAILED")
+        return 1
+    print("\nRESULT: PASSED" + (" (with warnings)" if rep.warnings else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

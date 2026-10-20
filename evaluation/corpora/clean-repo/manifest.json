@@ -1,0 +1,12 @@
+{
+  "name": "clean-repo",
+  "description": "False-positive control: Flask REST API with correct JWT validation, parameterised queries, tenant predicates on all data access, and no committed secrets.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

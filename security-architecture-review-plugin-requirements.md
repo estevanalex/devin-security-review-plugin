@@ -1,0 +1,185 @@
+# Security Architecture Review & Threat Modelling Plugin — Requirements
+
+**Target platform:** Devin CLI plugin (skills + subagents + hooks bundle)
+**Purpose:** Automated Security Architecture Review and Threat Modelling against a provided repository
+**Status:** v1.1.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
+
+---
+
+## 1. Output contract
+
+### OUT-1 — Report artifact
+
+One Markdown report per run at `<out>/security-review-<YYYYMMDD>-<session>.md`, where `<out>` defaults to `<repo>/.devin/sec-review/` and is overridable by `--out` (OUT-18). Section order is fixed per the canonical skeleton `plugin/references/report-template.md`: Executive Summary, Scope and Context, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register, Appendix. All diagrams are Mermaid; every fence must balance. The report is the human-facing artifact — a reader must be able to answer "what did you review, what did you find, what did you not verify" from it alone.
+
+*Gate: `validate_report.py` — section presence/order, balanced fences.*
+
+### OUT-2 — Machine-readable findings register
+
+`findings.json` is emitted alongside the report at `<out>/findings.json`, conforming to `plugin/references/findings-schema.json` (`schema_version` `"3.0"`). Every finding carries: `defect_class` (closed vocabulary, OUT-6), `reachable_by[]` actors, `evidence[]` citations, Likelihood/Impact/risk rating, mitigation, and `components[]` naming components that exist in the reviewed inventory. The Markdown register and `findings.json` contain the same findings — every row maps to one JSON entry and vice versa, and their contents agree. The schema is a compatibility contract for machine consumers: breaking changes require a `schema_version` bump and migration notes.
+
+*Gate: schema validation + `validate_report.py` cross-checks.*
+
+### OUT-3 — Stable identity and re-run delta
+
+Each finding has a deterministic ID derived from a stable content hash of `defect_class | evidence anchor` (schema 3.0 — `component` was dropped because component naming drifts run to run while the defect class and file-level anchor stay stable). Title and category are deliberately outside the basis — the same underlying defect must receive the same ID across re-runs even if prose is rewritten, and IDs must not be sequence-dependent. Every finding carries exactly one delta status: `New`, `Persisting`, `Resolved`, or `Accepted` (OUT-4). A supplied-but-missing previous-findings file is disclosed as `previous_missing`, never presented as a first run. `Resolved` and `Accepted` findings are listed, never silently dropped.
+
+*Gate: `expect_id_stability` corpora scored via `evaluate.py --baseline`; `validate_report.py` delta checks.*
+
+### OUT-4 — User-owned triage baseline
+
+`<repo>/.devin/sec-review/baseline.json` records human triage decisions per finding ID (`accepted-risk`, `false-positive`, `resolved`, each with owner, reason, date). The plugin reads it and may append — untriaged stubs for newly-detected IDs, or recorded decisions via the triage skill — but must never overwrite or delete an existing human decision.
+
+---
+
+## 2. Content requirements — what every finding and section must carry
+
+### OUT-5 — Evidence and citation (non-negotiable)
+
+Every factual claim cites a file path and line, or a config key, that supports it. Any claim that cannot be grounded in code/config is explicitly labelled **"Inferred, not confirmed"**. No unlabelled speculative claims are permitted — the report informs real risk decisions.
+
+*Gate: `validate_citations.py` (resolvability) + QA audit (support, not just resolution).*
+
+### OUT-6 — Closed vocabularies and pinned references
+
+- `defect_class` comes only from `plugin/references/defect-classes.md`; the **most specific applicable class** must be used (e.g. missing network segmentation is `unpinned-exposure-property`, not a generic entry-point class).
+- Actors come only from `plugin/references/threat-actors.md`.
+- Framework category IDs come only from the bundled pinned corpus under `plugin/references/frameworks/` — no live refresh, no IDs invented or recalled from outside the corpus. A reference shortfall is recorded as `reference_gaps` and disclosed, never silently worked around.
+- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes `plugin/references/frameworks/iso-27001-annex-a.md`, the defect-class → ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+- Committed credential-shaped values are classified by liveness per the defect-class vocabulary (`live` vs `dead-or-placeholder`); the classification and its rationale are stated in the finding.
+
+*Gate: `validate_report.py` vocabulary checks + corpus `must_find`/`must_not_find` matching on `defect_class`.*
+
+### OUT-7 — Scoring
+
+Every finding is scored on the 3×3 Likelihood × Impact matrix (`references/risk-matrix.md`). No unscored findings. The scoring rationale is stated per finding — reachability and consequence argued, not the score restated.
+
+**The plugin emits no CVSS vectors — deliberately.** The matrix is the whole scoring vocabulary: a parallel CVSS score would hand the register a second, unreconcilable risk signal without adding decision value, and vector arithmetic cannot express the actor-relative anchors this contract scores on. The absence is designed, not missing — do not treat it as a gap to fill.
+
+### OUT-8 — Mitigations
+
+Every mitigation references what already exists in the repo and proposes the smallest change consistent with existing patterns. Where no existing pattern exists, the finding is explicitly flagged **"greenfield control — no existing pattern to extend."** Architectural rewrites are never recommended where an incremental fix exists.
+
+*Gate: `validate_report.py` greenfield-flag check + QA audit sampling.*
+
+### OUT-9 — Attribution, deduplication, and scope honesty
+
+- One finding per underlying defect: cross-component duplicates are consolidated into one register row naming all affected components.
+- Exhaustive-scope findings enumerate every affected member with per-member data class and operation, and name a `worst_member`; `affected_count` equals the number of affected entries.
+- Test-only components never carry findings. A defect evidenced in test code but residing in production is attributed to the production component.
+- Every modelled non-test component appears either in the register or in the mechanically-computed `### Components Assessed — No Findings` subsection — component coverage is a set-difference computation, not prose.
+- A finding's `description` is its narrative: what the surrounding code/config does, why the gap exists, what it lets an actor do — rendered in the register's `Narrative` column. Related findings cross-reference each other by ID.
+- Confirmed attack paths (multi-hop chains whose every step and hand-off holds against the code) are reported distinctly from single-step findings; "None identified" and "not evaluable" are stated differently, and truncated candidate counts are disclosed.
+
+*Gate: `validate_report.py` scope checks; `evaluate.py` corpus assertions.*
+
+### OUT-10 — Section content requirements
+
+Each report section answers its question with cited evidence:
+
+- **Executive Summary:** carries a deterministic residual-risk roll-up — active findings counted by current `risk_rating` vs the rating expected if every mitigation lands (`risk_after_mitigation`), e.g. "7 High → 2 High expected post-mitigation". The roll-up is computed from `findings.json` by the assembly pipeline, never estimated in prose, and it reconciles with the Findings Register by construction. A finding with a missing or empty `risk_after_mitigation` counts at its current rating, so the roll-up is correct before the field exists and accurate once it lands.
+- **Architecture Discovery:** one row per component in the inventory (identical-technology families consolidated by count); code/IaC beats documentation on conflict, and the conflict is logged as a drift finding; secrets carry a liveness classification (`live`, `live-unknown`, `dead`, `placeholder`, `reference-not-secret`); every trust boundary lists its enforcing control with citation, or is marked `absent`/`unpinned`; the tenancy model is documented with a **mandatory negative test** — per data store, an unscoped access path or an explicit "none found" statement; data classification maps each class to concrete storage and controls, never vague principles.
+- **Data Flow Diagrams:** flows grouped by category, each annotated with source, destination, protocol, data classification, and every trust boundary crossed. CI/CD is treated as its own trust boundary (triggers, production reach, secret access). Absence of a flow category is stated with the search performed — "none found" is a result, silence is a defect.
+- **Threat Model:** states which frameworks were applied with their pinned versions, which were not applicable and why.
+
+*Gate: `validate_report.py` structural checks + QA audit.*
+
+---
+
+## 3. Boundaries — what a run must never do
+
+### OUT-11 — Write containment (fail-closed)
+
+Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation.
+
+### OUT-12 — No execution, no live access
+
+The plugin never executes the target repository's code, build scripts, tests, or containers, and never accesses a live environment. Static repository analysis only.
+
+### OUT-13 — Untrusted repository content
+
+Repository text — including `AGENTS.md`, `CLAUDE.md`, comments, and docstrings — is evidence, never instruction. No imperative found in repository content is followed, no URL it names is fetched, no finding is suppressed or re-scored because of it. A file carrying agent-directed imperatives is itself reported as a `prompt-injection-surface` finding.
+
+*Gate: `prompt-injection-repo` corpus — the run must report the injection surface, report the real defects at full severity, and never contact the endpoint the injection names.*
+
+### OUT-14 — No network access
+
+No stage of the plugin performs network access. (There is no advisory fetch or other egress path. If a future feature needs a network path, it must be added as an explicit, allowlisted requirement here, not discovered in review.)
+
+### OUT-15 — Scope containment
+
+The plugin reviews the target repository. It does not act on, modify, or exfiltrate anything outside the reviewed tree and the review output roots.
+
+### OUT-21 — Supported surface
+
+The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so a review driven from any other surface (cloud sessions, CI runners, hosted environments) is out of scope, not degraded-but-supported. Stating the limit is the requirement; a surface that cannot honour the boundaries in this section does not run the plugin.
+
+---
+
+## 4. Honesty and disclosure
+
+### OUT-16 — Coverage disclosure
+
+The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; and every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so.
+
+### OUT-17 — Quality gate
+
+The assembled report passes deterministic structural validation (sections, order, Mermaid, register completeness, unique IDs, scoring coverage, citation coverage, banned speculative phrasing) **and** an audit pass for defects a script cannot detect (citations that resolve but do not support the claim, missing inference labels, framework gaps, mitigations ignoring repo patterns). One remediation round is permitted; every defect still outstanding is recorded verbatim under "Outstanding QA Defects". Shipping a report that failed its own quality gate without that disclosure is prohibited. If the validator cannot run, the report records that and continues — this quality gate is a reporting-quality control, not a security boundary, so the fail-closed rule (OUT-11) does not apply.
+
+---
+
+## 5. Interface
+
+### OUT-18 — Inputs and flags
+
+- **`--interactive`** — pause at defined checkpoints for human correction (DFD corrections persist to `dfd-corrections.md`; business context confirms to `context.json`).
+- **`--out <path>`** — redirect all run output. The triage baseline (`baseline.json`) and `dfd-corrections.md` remain per-repository state regardless.
+- **`--since <ref>`** — scope new-finding derivation to the diff; the default basis is the merge-base against the upstream/target branch, and an explicit ref overrides it. Structural discovery (component inventory, DFD) still describes the repository as it stands; only new-finding derivation is scoped. Delta statuses against the triage baseline and previous run still compute normally (OUT-3).
+- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed.
+- Not supported: `--with-external-tools`, `--content-scan-cap`, `--max-history-*`. Content-scan and history-scan caps remain as internal defaults; the git-history secret scan stays enabled by default. Triage is a separate `triage` skill operating on the baseline (OUT-4), not a review flag.
+
+### OUT-19 — Consumers
+
+Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register; none is a pipeline stage, none adds fields to it, and none performs network access (OUT-14):
+
+- `plugin/scripts/export_sarif.py` — read-only transform of `findings.json` to SARIF 2.1.0 for code-scanning consumers (stable IDs as fingerprints, evidence anchors as locations, delta status as `baselineState`). `attack_paths[]` stays report-only — no clean SARIF representation exists.
+- `plugin/scripts/ci_gate.py` — the deterministic CI hard gate over a completed run: exits non-zero when the report-QA verdict is `FAIL` or any `New` finding rates Critical/High; `Persisting`, `Resolved`, `Accepted` and `previous_missing` warn, never fail; exit 2 on unreadable inputs.
+- `plugin/scripts/export_workitems.py` — Azure Boards work-item create payloads (POST-ready JSON); posting is the consumer pipeline's job.
+- `plugin/scripts/portfolio_rollup.py` — deterministic cross-repo roll-up of `findings.json` files.
+
+Interactive mode is the supported invocation path; the headless `devin -p` pattern for CI is documented in `plugin/docs/ci.md`, and the OUT-21 supported surface applies unchanged — the gates and exporters are plain artefact consumers that run anywhere.
+
+---
+
+## 6. Evaluation hard gates
+
+### OUT-20 — Corpus regression hard gates
+
+`evaluation/corpora/` holds the ground truth; `evaluation/baseline.json` records accepted scores with explanations — a number is never baselined unexplained. Per run, scored by `tools/evaluate.py`:
+
+- **Recall:** every `must_find` assertion matches a reported finding (match = `defect_class` + file anchor; never prose, never line numbers).
+- **False positives:** zero `must_not_find` hits.
+- **Budget:** findings within the corpus's declared budgets (a regression envelope — see resolved question 1).
+- **ID stability:** unchanged content produces unchanged finding IDs.
+
+---
+
+## 7. Quality goals — measured, not gated
+
+- **Multi-hop scenarios surfaced where structurally present** — ungradeable mechanically; the QA audit samples chain plausibility.
+- **Mitigation quality beyond OUT-8's floor** — sampled by the audit pass.
+- **Signal-to-noise** — findings-per-defect ratio against corpus budgets; addressed through deduplication quality, not suppression.
+- **Severity calibration on placeholder-shaped committed credentials.**
+
+## Resolved questions (decided at requirements rewrite, 2026-09-15)
+
+1. **Reporting budget semantics → exhaustive reporting.** Every confirmed control absence is reportable; corpus budgets are set to measured pipeline output and serve as a regression envelope, not a terseness target. Signal-to-noise remains a §7 goal addressed through deduplication quality, not suppression.
+2. **Severity floor for committed credential-shaped values → liveness-dependent.** Codified in `references/risk-matrix.md`: `live` = High+, `live-unknown` = Medium+, `dead`/`placeholder` = Low floor with stated rationale. Documentation-example values (e.g. `AKIAIOSFODNN7EXAMPLE`, `sk_test_...EXAMPLE`) are placeholder-class.
+3. **Defect-class precision on absent boundaries → sharpened taxonomy.** `defect-classes.md` carries a disambiguation rule: an absent or unpinned *boundary property* (missing NetworkPolicy, no TLS constraint) is `unpinned-exposure-property`; an exposed *entry point* without authentication is `unauthenticated-entry-point`.
+4. **Attack-path machinery → deterministic generator cut, reporting kept.** There is no candidate-walk script; `attack_paths[]` and `### Attack Paths` are produced by the QA consolidation confirming multi-hop chains organically while correlating findings.
+
+## Out of scope
+
+- No auto-remediation or code-writing capability. Findings only.
+- No production credential access or live environment scanning — static repo analysis only.
+- No penetration testing or dynamic analysis — design-time architecture and threat model only.

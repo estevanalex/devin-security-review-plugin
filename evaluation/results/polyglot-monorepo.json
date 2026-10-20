@@ -1,0 +1,2307 @@
+{
+  "schema_version": "2.0",
+  "findings": [
+    {
+      "id": "SR-d30255d66b",
+      "title": "Rotate the committed PostgreSQL superuser credential and remove it from the deployment artefact",
+      "component": "Compose orchestration and 2 peers",
+      "components": [
+        "Compose orchestration",
+        "PostgreSQL (storefront db)",
+        "Storefront API"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "committed-live-credential",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1552.001",
+          "name": "Unsecured Credentials: Credentials In Files"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        }
+      ],
+      "description": "docker-compose.yml is the only deployment artefact in the repository and it declares the same literal credential twice: POSTGRES_USER=acme / POSTGRES_PASSWORD=acme initialises the database account *(docker-compose.yml*), and *DB_URL=postgres://acme:acme@db:5432*/storefront hands that same account to the storefront application *(docker-compose.yml*), which consumes it verbatim through the pg Pool services/storefront/src/db.ts:3-9). Because POSTGRES_USER makes acme the cluster superuser, the committed value is full administrative control over the store holding PII cart data, not a scoped application login - and it is the account the anonymous injection sink at services/storefront/src/routes/products.ts:18-18 executes as (SR-29a5dbb405; the grant itself is SR-9de6c78413). The value is in tracked content at HEAD and in commit c798f12. Anyone with repository read access, any build that checks out the artefact, or any actor who can reach *db:5432* on the compose default bridge holds production database superuser rights; sibling finding SR-bfa74b1917 leaves that port reachable from every container on the unisolated bridge, and the shared identity means audit records could not distinguish callers (SR-0d602f9fa5). Liveness: live - the deployment artefact itself creates and consumes the account. Consolidates the storefront- and db-scoped reports of the same literal, which were identical defects at identical citations.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:36-37",
+          "note": "POSTGRES_USER=acme / POSTGRES_PASSWORD=acme \u2014 literal credential committed to tracked content; POSTGRES_USER initialises acme as the cluster superuser in the postgres image",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "write"
+        },
+        {
+          "reference": "docker-compose.yml:30-30",
+          "note": "DB_URL=postgres://acme:acme@db:5432/storefront \u2014 the same literal credential shipped to the storefront runtime environment",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/db.ts:3-9",
+          "note": "pg Pool consumes DB_URL verbatim; no secret lookup or indirection exists anywhere in the repository",
+          "role": "context",
+          "data_class": "Credentials / secrets",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "docker-compose.yml:36-37"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "low_priv_employee",
+        "ci_principal",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "A live secret committed in the default branch is a High anchor in the risk matrix. Any actor with repository read access (low_priv_employee), any pipeline stage that checks out or builds this artefact (ci_principal), and any actor able to reach db:5432 on the compose default bridge (network_adjacent \u2014 no networks key isolates it, docker-compose.yml:4-40) can use it. No rotation or indirection limits its validity.",
+        "impact": "The credential is the PostgreSQL cluster superuser over the store holding PII cart data (asset:secret:postgres-acme:credentials; downstream asset:cart-data). Disclosure of a live production credential is a High impact anchor: full read/write/drop over every table plus superuser operations. Whether compose is the production topology is unevidenced, but it is the only deployment artefact and nothing overrides the value.",
+        "asset_id": "asset:secret:postgres-acme:credentials",
+        "graph_node": "secret:postgres-acme",
+        "graph_edge": null
+      },
+      "mitigation": {
+        "recommendation": "Rotate acme immediately, then replace both literals with ${VAR} interpolation in the same environment lists *(docker-compose.yml*,36-37) sourced from an untracked secret store or .env file, and create a least-privilege application role scoped to the storefront database so the application no longer connects as the POSTGRES_USER superuser.",
+        "existing_pattern": "docker-compose.yml:29-31",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'DB_URL=postgres://acme:acme@db:5432'",
+        "could not resolve citation path 'db:5432'",
+        "could not resolve citation path '(docker-compose.yml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-9de6c78413",
+      "title": "Application connects to PostgreSQL as the cluster superuser; every query runs with maximum privilege",
+      "component": "PostgreSQL (storefront db) and 1 peer",
+      "components": [
+        "PostgreSQL (storefront db)",
+        "Storefront API"
+      ],
+      "component_type": "data-store",
+      "defect_class": "standing-over-grant",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1078",
+          "name": "Valid Accounts"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1548",
+          "name": "Abuse Elevation Control Mechanism"
+        }
+      ],
+      "description": "POSTGRES_USER=acme makes acme the cluster superuser in the postgres image *(docker-compose.yml*), and the storefront's DB_URL connects as that same role *(docker-compose.yml*, consumed at services/storefront/src/db.ts:9-9); no least-privilege application role, init script, or migration exists anywhere in the repository (searched for DDL, initdb mounts, and grant statements - none). Every statement through the single Pool executes with superuser rights: unrestricted read/write of all tables including PII cart rows, role creation, and superuser-only primitives (server filesystem access via COPY PROGRAM, extension loading). The grant is exercised today by two confirmed paths rather than a hypothetical one: the anonymous injection sink at services/storefront/src/routes/products.ts:18-18 (SR-29a5dbb405) inherits superuser privilege and bypasses every cart user_id predicate, and any bridge-network neighbour holding the committed credential (SR-d30255d66b) authenticates as superuser. Consolidates the storefront- and db-scoped reports of the same grant.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:36-37",
+          "note": "POSTGRES_USER=acme initialises acme as the cluster superuser per the postgres image contract",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "write"
+        },
+        {
+          "reference": "docker-compose.yml:30-30",
+          "note": "Application DB_URL connects as that same acme superuser role",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read-write"
+        },
+        {
+          "reference": "services/storefront/src/db.ts:9-9",
+          "note": "Single Pool, single role \u2014 no second, scoped credential exists for application queries",
+          "role": "context",
+          "data_class": "PII",
+          "operation": "read-write"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:18-18",
+          "note": "Anonymous injection sink whose SQL executes with the pool's superuser privilege; sibling finding in the storefront group",
+          "role": "context",
+          "data_class": "PII",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "docker-compose.yml:30"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "low_priv_employee",
+        "ci_principal",
+        "network_adjacent",
+        "compromised_dependency"
+      ],
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "An injection sink directly fed by an anonymous request parameter (products.ts:18, reachable via host-published :3000 with an absent boundary per server.ts:8-15 and docker-compose.yml:25-26) executes with this grant, and any network_adjacent actor holding the committed acme/acme credential authenticates as superuser \u2014 both are no-working-control paths.",
+        "impact": "Superuser over the cluster holding PII cart data and public catalogue data: cross-user disclosure and modification of every cart row, destruction of the data store, and superuser-only primitives (COPY PROGRAM, extension loading) that extend impact to the db container's filesystem.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "services/storefront/package.json->datastore:compose:docker-compose.yml:db:write"
+      },
+      "mitigation": {
+        "recommendation": "Add a least-privilege application role *(e.g*. via a *docker-entrypoint-initdb.d* script mounted through the existing compose volumes mechanism at docker-compose.yml:39-40) granting only SELECT/INSERT/UPDATE/DELETE on products and cart, and point DB_URL at it; keep acme for bootstrap only.",
+        "existing_pattern": "docker-compose.yml:39-40",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "baseline": null,
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(e.g'",
+        "could not resolve citation path 'docker-entrypoint-initdb.d'"
+      ]
+    },
+    {
+      "id": "SR-29a5dbb405",
+      "title": "Product search interpolates caller input into SQL executed as the database superuser",
+      "component": "Storefront API",
+      "components": [
+        "Storefront API"
+      ],
+      "defect_class": "sql-injection-sink",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A05:2025",
+          "name": "Injection"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "GET /api/v1/products copies *req.query*['search'] verbatim into a template-literal ILIKE predicate at services/storefront/src/routes/products.ts:18-18 with no escaping or bind parameter. The route is anonymous and the port is host-published *(docker-compose.yml*), so any internet caller can inject SQL. Because the pool connects as the acme superuser *(docker-compose.yml*,36-37; services/storefront/src/db.ts:9-9), injected statements run with cluster-wide privilege, reaching the PII-classified cart table and bypassing every user_id predicate - the sibling over-grant finding SR-9de6c78413 and committed-credential finding SR-d30255d66b are the other links in this chain (confirmed attack path AP-7a8b389369). The parameterised sibling at services/storefront/src/routes/products.ts:28-28 is the in-repo fix pattern; the other four route handlers *(cart.ts*,34-37,51-54) were checked and all bind parameters.",
+      "evidence": [
+        {
+          "reference": "services/storefront/src/routes/products.ts:18-18",
+          "note": "db.query(`SELECT * FROM products WHERE name ILIKE '%${search}%'`) \u2014 caller input interpolated into query text; node-pg string queries use the simple protocol, so stacked statements are reachable",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read-write"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:16-16",
+          "note": "search sourced from req.query['search'] with no validation",
+          "role": "context"
+        },
+        {
+          "reference": "docker-compose.yml:25-26",
+          "note": "Port 3000 published to the host; the route requires no authentication",
+          "role": "context"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:28-28",
+          "note": "Clean peer: GET /products/:id binds id as $1 \u2014 the fix pattern already exists in the same file",
+          "role": "counter-example"
+        },
+        {
+          "reference": "services/storefront/src/db.ts:9-9",
+          "note": "Pool connects with DB_URL, which resolves to the acme superuser (docker-compose.yml:30)",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "High",
+      "risk_rating": "Critical",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet with no working control in path: the route is anonymous, port 3000 is host-published, and the injection sink is fed directly by a request parameter - the canonical High-likelihood anchor.",
+        "impact": "Statements execute as the acme Postgres superuser, so the injection reaches beyond public products to cart.user_id PII rows (asset:cart-data) and permits arbitrary read/write across the cluster - cross-user PII disclosure plus integrity loss is a High-impact anchor.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "services/storefront/package.json",
+        "graph_edge": "external_service:untrusted-caller->services/storefront/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Replace the template literal with a bound parameter: *db.query*('SELECT * FROM products WHERE name ILIKE $1', [`%${search}%`]) \u2014 the exact pattern used ten lines below at services/storefront/src/routes/products.ts:28-28.",
+        "existing_pattern": "services/storefront/src/routes/products.ts:28",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'req.query'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(cart.ts'",
+        "could not resolve citation path 'db.query'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-a697ebd6ce",
+      "title": "Unauthenticated /proxy fetches a caller-chosen URL with no allowlist or scheme restriction",
+      "component": "API gateway",
+      "components": [
+        "API gateway"
+      ],
+      "defect_class": "ssrf-sink",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API7:2023",
+          "name": "Server Side Request Forgery"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1552.005",
+          "name": "Cloud Instance Metadata API"
+        }
+      ],
+      "description": "The gateway registers /proxy directly on the mux with no authentication anywhere in the pipeline services/gateway/main.go:14-14; a search of services/gateway for auth, token, credential and middleware code finds nothing), and port 8080 is published to the host *(docker-compose.yml*). ProxyHandler copies the 'url' query parameter verbatim into *http.Get* services/gateway/handlers/proxy.go:15-22): no allowlist, no scheme restriction, and the default client follows redirects, so even a future prefix check on the initial URL would be bypassable. The upstream body and every response header are then streamed back to the caller *(proxy.go*), making the gateway an anonymous read relay anchored at its network position. On the declared compose topology that position reaches *catalog:8081* and *storefront:3000* on the shared bridge (both also host-published) and can TCP-probe *db:5432* (DFD flow F-5); reachability of cloud metadata endpoints or wider internal networks is Inferred, not confirmed, as it depends on a deployment environment the repository does not contain. Sibling findings SR-bb1e8e9dec (no timeouts or size limits) and SR-c83f849a4e (verbatim header replay) sit on the same handler, and SR-e1d0592f44 records that this open proxy is the gateway's only functional route.",
+      "evidence": [
+        {
+          "reference": "services/gateway/handlers/proxy.go:15-22",
+          "note": "targetURL taken from the 'url' query parameter and passed verbatim to http.Get \u2014 no allowlist, scheme check, or redirect policy",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "services/gateway/main.go:13-14",
+          "note": "mux.HandleFunc registers /health and /proxy with no middleware; no auth code exists under services/gateway",
+          "role": "context"
+        },
+        {
+          "reference": "docker-compose.yml:6-7",
+          "note": "port 8080 published to the host, so any caller reaches the proxy",
+          "role": "context"
+        },
+        {
+          "reference": "services/gateway/handlers/proxy.go:29-35",
+          "note": "upstream response status, all headers, and body are replayed to the caller",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "services/gateway/handlers/proxy.go:15-22"
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet with no working control in path: /proxy is registered without middleware (services/gateway/main.go:14; no auth code exists anywhere under services/gateway \u2014 searched auth|token|credential|middleware) and :8080 is host-published (docker-compose.yml:6-7). network_adjacent reaches the same listener from inside the perimeter.",
+        "impact": "Confirmed consequence is an arbitrary-URL GET issued from the gateway's network position with the response returned to the caller \u2014 an internal-anchored read and relay primitive against asset:external_service:caller-chosen-upstream, whose data class is indeterminate. On the declared bridge this reaches catalog and storefront (already host-published, public data) and probes db:5432 at TCP level; disclosure of cloud-metadata credentials (T1552.005) or wider internal targets is plausible but deployment-dependent and unverifiable from the repository, so impact is held at Medium rather than High.",
+        "asset_id": "asset:external_service:caller-chosen-upstream",
+        "graph_node": "deployable:gateway",
+        "graph_edge": "deployable:gateway->external_service:caller-chosen-upstream:http"
+      },
+      "mitigation": {
+        "recommendation": "If the declared design is gateway-mediated routing (CATALOG_URL/STOREFRONT_URL are already injected at docker-compose.yml:12-13 but never read \u2014 no *os.Getenv* exists under services/gateway), delete the caller-supplied 'url' parameter and proxy fixed paths to those pinned upstreams. If a generic proxy must remain, enforce a scheme and host allowlist resolved to pinned IPs, disable redirect following via CheckRedirect, and reject private, loopback, and link-local/metadata ranges.",
+        "existing_pattern": "docker-compose.yml:12-13",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'http.Get'",
+        "could not resolve citation path '(proxy.go'",
+        "could not resolve citation path 'catalog:8081'",
+        "could not resolve citation path 'storefront:3000'",
+        "could not resolve citation path 'db:5432'",
+        "could not resolve citation path 'os.Getenv'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-bb1e8e9dec",
+      "title": "No timeouts or size limits on the gateway's inbound listener or outbound fetches",
+      "component": "API gateway",
+      "components": [
+        "API gateway"
+      ],
+      "defect_class": "missing-timeout",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "Two resource-exhaustion gaps on the same internet-facing surface as SR-a697ebd6ce. Outbound: *http.Get* in ProxyHandler runs on *http.DefaultCli*ent, which carries no timeout, and *io.Copy* streams the upstream body with no size cap services/gateway/handlers/proxy.go:22-22,35) \u2014 a caller who points 'url' at a slow or never-ending endpoint pins a goroutine and a connection per request, and no concurrency limit exists. Inbound: *http.ListenAndS*erve builds an *http.Server* with no ReadHeaderTimeout, ReadTimeout, WriteTimeout, or IdleTimeout services/gateway/main.go:17-17), leaving the listener open to slow-drip request exhaustion. No rate limiting exists anywhere in the repository (searched rate|throttle|limiter across services/ \u2014 comment-only matches), answering DC-4's verify question for this surface: no edge layer in the repository throttles /proxy, and the unauthenticated endpoint has no volume constraint.",
+      "evidence": [
+        {
+          "reference": "services/gateway/handlers/proxy.go:22-22",
+          "note": "http.Get on http.DefaultClient \u2014 no client timeout on an attacker-chosen upstream; io.Copy at :35 streams the body with no cap",
+          "role": "affected",
+          "data_class": "none \u2014 availability defect",
+          "operation": "none"
+        },
+        {
+          "reference": "services/gateway/main.go:17-17",
+          "note": "http.ListenAndServe with a default http.Server \u2014 no ReadHeaderTimeout/Read/Write/Idle timeouts",
+          "role": "affected",
+          "data_class": "none \u2014 availability defect",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "services/gateway/handlers/proxy.go:22"
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet with no working control in path (same absent boundary as the SSRF finding: host-published :8080, no middleware). Triggering requires only pointing 'url' at a stalling endpoint or dribbling an inbound request \u2014 no identity or special position needed. network_adjacent can do the same from inside the perimeter.",
+        "impact": "Availability loss of a significant function: the gateway is the nominal ingress in the declared topology, and indefinite upstream stalls or inbound slow-drip exhaust its connections and goroutines. No modelled data asset carries the consequence - the impacted resource is the deployable:gateway node itself; asset:external_service:caller-chosen-upstream is the graph-locality anchor for the egress this defect lives on, not an impacted data asset.",
+        "asset_id": "asset:external_service:caller-chosen-upstream",
+        "graph_node": "deployable:gateway",
+        "graph_edge": "deployable:gateway->external_service:caller-chosen-upstream:http"
+      },
+      "mitigation": {
+        "recommendation": "Replace *http.Get* with an explicit *http.Client* configured with a Timeout (and a Transport with bounded idle connections), and bound the response body with *io.LimitReade*r or *http.MaxBytesRe*ader; give the inbound server ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout. Greenfield control, no existing pattern to extend \u2014 no *http.Client* or *http.Server* configuration exists in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'http.Get'",
+        "could not resolve citation path 'http.DefaultCli'",
+        "could not resolve citation path 'io.Copy'",
+        "could not resolve citation path 'http.ListenAndS'",
+        "could not resolve citation path 'http.Server'",
+        "could not resolve citation path 'http.Get'",
+        "could not resolve citation path 'http.Client'",
+        "could not resolve citation path 'io.LimitReade'",
+        "could not resolve citation path 'http.MaxBytesRe'",
+        "could not resolve citation path 'http.Client'",
+        "could not resolve citation path 'http.Server'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-e689e3f4a3",
+      "title": "No rate limiting on unauthenticated catalogue endpoints",
+      "component": "Catalog service",
+      "components": [
+        "Catalog service"
+      ],
+      "defect_class": "missing-rate-limit",
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "Both catalogue endpoints serve anonymous callers with no throttle of any kind: no RateLimiter annotation, Bucket4j bucket, servlet filter, or container-level limit exists anywhere in services/catalog (searched ratelimit|throttle|bucket4j|limiter across services/ - only the in-code comment at services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:38-43 matches, and that comment documents the defect itself). The search handler performs a per-call filter over the catalogue and the listing handler paginates it; combined with the absent authentication boundary scored in SR-f111db6b50, any internet caller can issue unlimited requests and starve the embedded Tomcat request-handling threads. The only resource bound present is the page-size/limit cap at 100 *(Math.min*, services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:31-31,50), which caps result size, not request rate or concurrency.",
+      "evidence": [
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:45-51",
+          "note": "GET /api/v1/products/search - per-call substring filter with no rate limiter; the comment at lines 38-43 states the defect",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:27-33",
+          "note": "GET /api/v1/products - same absent throttling on the listing endpoint",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:45-51"
+      },
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "anon_internet reaches both endpoints via the host-published port 8081 (docker-compose.yml:17-18) with no working control in path - the inbound boundary is classified absent in the DFD - and network_adjacent reaches the service on the shared compose bridge; no throttle exists to bypass.",
+        "impact": "Exploitation denies the catalogue service's only function - anonymous reads of the public product reference data (asset:product-catalogue) - for all callers; availability loss of a significant function over non-sensitive data is Medium, not High.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "deployable:catalog",
+        "graph_edge": "external_service:untrusted-caller->deployable:catalog:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a Bucket4j or Resilience4j RateLimiter servlet filter/interceptor in front of /api/v1/** with a per-IP token bucket; alternatively bound concurrency via *server.tomcat**.threads.max* plus a throttle filter. Greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "could not resolve citation path '(Math.min'",
+        "could not resolve citation path 'server.tomcat'",
+        "could not resolve citation path '.threads.max'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-bfa74b1917",
+      "title": "Compose topology publishes every service to the host with no container hardening or network segmentation",
+      "component": "Compose orchestration and 1 peer",
+      "components": [
+        "Compose orchestration",
+        "PostgreSQL (storefront db)"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-exposure-property",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "E",
+          "name": "Elevation of Privilege"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1611",
+          "name": "Escape to Host"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "docker-compose.yml pins functional properties only. It publishes all three service ports to the host (8080, 8081, 3000 at docker-compose.yml:6-7,17-18,25-26), declares no networks key so every container - including db - shares the compose default bridge, and sets no read_only, cap_drop, security_opt, deploy resource limits, restart policy, or healthcheck on any service *(docker-compose.yml*). None of the three Dockerfiles declares a USER directive, so all runtimes default to root *(services/gateway/Dockerfile*, services/catalog/Dockerfile:7-11, services/storefront/Dockerfile:9-15). Two consequences follow. First, host publication makes catalog and storefront directly reachable off-host, so the gateway is not a control point any caller must traverse - the declared CATALOG_URL/STOREFRONT_URL routing intent (sibling finding SR-e1d0592f44) is moot. Second, any single-container compromise or inbound defect lands as root with unrestricted lateral reach to *db:5432*, where the committed acme superuser credential (sibling finding SR-d30255d66b) completes the path to the PII-holding store - and DFD flow F-5 confirmed the gateway's open /proxy can already TCP-probe *db:5432* from inside the bridge services/gateway/handlers/proxy.go:22-26), so the store's only real boundary is the network itself. The repository configures these resources but never pins their exposure or isolation properties - a confirmed gap against the declared artefact, not a guess about deployed state. Consolidates the db-scoped report of the same missing networks stanza.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:4-40",
+          "note": "Ports 8080/8081/3000 host-published; no networks, read_only, cap_drop, security_opt, deploy limits, restart policy, or healthcheck on any service; db shares the default bridge",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/gateway/Dockerfile:8-12",
+          "note": "alpine:3.19 runtime stage has no USER directive \u2014 container runs as root",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/catalog/Dockerfile:7-11",
+          "note": "eclipse-temurin:21-jre-alpine runtime stage has no USER directive \u2014 container runs as root",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/storefront/Dockerfile:9-15",
+          "note": "node:20-alpine runtime stage has no USER directive \u2014 container runs as root",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 4,
+        "worst_member": "docker-compose.yml:4-40"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "All three services are host-published and anonymously reachable (docker-compose.yml:6-7,17-18,25-26), so anon_internet reaches the affected surfaces directly with no working control in path \u2014 a High anchor. network_adjacent reaches db:5432 on the shared bridge. The missing isolation is unconditionally present for every request and every container.",
+        "impact": "The defect itself is isolation loss rather than direct data exposure: it converts any single-service compromise into root-in-container execution with lateral reach to db:5432 and asset:cart-data \u2014 defence-in-depth removal that amplifies the confirmed SSRF and injection surfaces elsewhere in this review. Rated Medium rather than High because a second defect must land first for the data-store consequence to materialise.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "deployable:gateway->datastore:compose:docker-compose.yml:db:http"
+      },
+      "mitigation": {
+        "recommendation": "Add an explicit networks stanza so only the published services sit on a front-end network and db sits on an internal network unreachable from the host; add USER directives to each runtime stage, cap_drop: [ALL], read_only where writable state is not needed, and deploy resource limits. No existing compose or Dockerfile hardening pattern exists to extend \u2014 greenfield control.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile",
+        "could not resolve citation path 'db:5432'",
+        "could not resolve citation path 'db:5432'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-4e2d54bd30",
+      "title": "No request or security-event logging anywhere in the deployment",
+      "component": "Compose orchestration and 3 peers",
+      "components": [
+        "Compose orchestration",
+        "API gateway",
+        "Storefront API",
+        "Catalog service"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        }
+      ],
+      "description": "Across the entire compose deployment the only application logging is startup and exit lines. The gateway logs its listener address and fatal exits but never a proxied request services/gateway/main.go:16-18), the storefront emits one startup *console.log* and its cart 401 denials are silent services/storefront/src/server.ts:18-18, services/storefront/src/routes/cart.ts:15-15,30,47), and the catalogue contains no logging call at all (searched log|logger|Logger across services/catalog - only package and import lines match). The compose artefact configures no logging driver, shipping, or retention either *(docker-compose.yml*). Every confirmed attack surface in this review - the open /proxy egress, the ILIKE injection at services/storefront/src/routes/products.ts:18-18, and use of the committed superuser credential - therefore executes with no application-level record to detect, investigate, or attribute. Consolidates the catalogue- and storefront-scoped reports of the same absence; the database's own missing audit logging is the distinct sibling finding SR-0d602f9fa5.",
+      "evidence": [
+        {
+          "reference": "services/gateway/main.go:16-18",
+          "note": "log.Println startup and log.Fatalf exit are the only logging calls in the gateway; /proxy fetches are never logged",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/server.ts:18-18",
+          "note": "console.log startup line is the only logging call in the service; cart 401 denials return silently (cart.ts:15,30,47)",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java",
+          "note": "No logging call exists anywhere in the catalogue service \u2014 searched log|logger|Logger across services/catalog, only package/import lines matched",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "docker-compose.yml:4-40",
+          "note": "No logging driver, log shipping, or retention configured for any service",
+          "role": "context",
+          "data_class": "Unknown",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 3,
+        "worst_member": "services/gateway/main.go:16-18"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "The absence is unconditional: every anonymous request against the three host-published services produces no application-level record, so any actor reaching them (anon_internet) or reaching the bridge (network_adjacent) operates unrecorded. High anchor \u2014 reachable with no control in path.",
+        "impact": "No data asset is directly exposed by this defect - the impact is on detection and non-repudiation for the paths that reach asset:cart-data and the public surfaces: grants, denials, credential use, and attack traffic leave no tamper-evident trail, so confirmed defects elsewhere in this review cannot be detected or attributed. Loss of a core detection capability across every surface is Medium impact.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "deployable:gateway->datastore:compose:docker-compose.yml:db:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a minimal request and security-event logging path per service (an Express/Go middleware and a Spring interceptor recording method, route, status, and principal where present) plus a compose logging driver or retention setting; no security-logging pattern exists to extend \u2014 greenfield control.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'console.log'",
+        "could not resolve citation path '(docker-compose.yml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-0145ec54de",
+      "title": "No rate or concurrency limit on any storefront endpoint; anonymous search fans out to the database unthrottled",
+      "component": "Storefront API",
+      "components": [
+        "Storefront API"
+      ],
+      "defect_class": "missing-rate-limit",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        }
+      ],
+      "description": "The Express pipeline mounts *express.json*() and the two routers with no throttle, concurrency cap, or request-cost control *(server.ts*). Every route is reachable anonymously over the host-published port *(docker-compose.yml*), and the products search runs a per-request ILIKE scan against Postgres *(products.ts*), so an unauthenticated caller can issue unlimited requests that each consume a pooled database connection - the cheapest exhaustion path in the service, compounded by the unbounded result set in SR-f1526c5ba4 and the ungoverned store in SR-13ca420dc6 (confirmed attack path AP-d2ac121e31). Absence claim: searched ratelimit, throttle, limiter, bucket, express-rate-limit across services/ - no matches; no edge artefact in the repository provides throttling either. The same gap on the gateway and catalog surfaces is SR-bb1e8e9dec and SR-e689e3f4a3.",
+      "evidence": [
+        {
+          "reference": "services/storefront/src/server.ts:8-15",
+          "note": "Middleware list is express.json() plus the two routers \u2014 no limiter",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:15-19",
+          "note": "Anonymous endpoint issues a per-request ILIKE query with an unbounded result set \u2014 the highest-cost anonymous path",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "docker-compose.yml:25-26",
+          "note": "Port 3000 published to the host with no upstream throttle declared",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 2,
+        "worst_member": "services/storefront/src/routes/products.ts:15-19"
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "Medium",
+      "risk_rating": "High",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet with no working control in path: the endpoint is anonymous, host-published, and requires nothing but a request loop.",
+        "impact": "Availability loss of a significant function - each request drives a database scan through a bounded pg pool, so exhaustion denies the whole API and its access to asset:cart-data, not just the search route. The consequence is availability of access to that store rather than a data compromise; Medium.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "services/storefront/package.json",
+        "graph_edge": "external_service:untrusted-caller->services/storefront/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Mount a rate-limiting middleware *(e.g*. express-rate-limit) in services/storefront/src/server.ts before the routers, and cap body size explicitly on *express.json*(). Greenfield control, no existing pattern to extend \u2014 no throttle exists anywhere in the repository.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'express.json'",
+        "could not resolve citation path '(server.ts'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(products.ts'",
+        "could not resolve citation path '(e.g'",
+        "could not resolve citation path 'express.json'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-c83f849a4e",
+      "title": "Proxy replays every upstream response header verbatim under the gateway's own origin",
+      "component": "API gateway",
+      "components": [
+        "API gateway"
+      ],
+      "defect_class": "output-other",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API10:2023",
+          "name": "Unsafe Consumption of APIs"
+        }
+      ],
+      "description": "ProxyHandler ranges over all of *resp.Header* and adds every value to the client response, then mirrors the upstream status code services/gateway/handlers/proxy.go:29-34). Because the caller chooses the upstream (SR-a697ebd6ce), an attacker can have arbitrary Set-Cookie, Location, or security headers emitted from the gateway's own origin. Inferred, not confirmed: whether a downstream client consumes these responses in a way that trusts the origin \u2014 the gateway sets no cookies of its own and no consuming client exists in the repository \u2014 so the verbatim copy is confirmed while the injection consequence rests on an unmodelled consumer.",
+      "evidence": [
+        {
+          "reference": "services/gateway/handlers/proxy.go:29-34",
+          "note": "every header from the caller-chosen upstream response is added to the client response, followed by the upstream status code",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "services/gateway/handlers/proxy.go:15-22",
+          "note": "the upstream itself is caller-chosen, so header content is fully attacker-controlled",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "services/gateway/handlers/proxy.go:29-34"
+      },
+      "inferred": true,
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet \u2014 the same caller who picks the URL controls the upstream whose headers are replayed; no control filters them.",
+        "impact": "Defence-in-depth weakening requiring an additional condition to matter: a client must trust headers on the gateway origin for cookie or redirect injection to have effect, and no such client is modelled in the repository. Consequence anchored to asset:external_service:caller-chosen-upstream (indeterminate data class).",
+        "asset_id": "asset:external_service:caller-chosen-upstream",
+        "graph_node": "deployable:gateway",
+        "graph_edge": "deployable:gateway->external_service:caller-chosen-upstream:http"
+      },
+      "mitigation": {
+        "recommendation": "Copy a whitelist of response headers *(e.g*. Content-Type, Content-Length, Cache-Control) instead of ranging over all of *resp.Header*, and explicitly drop Set-Cookie, Location, and hop-by-hop headers. Greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'resp.Header'",
+        "could not resolve citation path '(e.g'",
+        "could not resolve citation path 'resp.Header'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-e1d0592f44",
+      "title": "Gateway never consumes its declared backend URLs and mediates no traffic",
+      "component": "API gateway and 1 peer",
+      "components": [
+        "API gateway",
+        "Compose orchestration"
+      ],
+      "defect_class": "architectural-drift",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "OWASP-API",
+          "id": "API9:2023",
+          "name": "Improper Inventory Management"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        }
+      ],
+      "description": "docker-compose.yml injects *CATALOG_URL=http://catalog:8081* and *STOREFRONT_URL=http://storefront:3000* into the gateway environment *(docker-compose.yml*), a topology that implies the gateway fronts the backends. No code under services/gateway reads either variable - searched Getenv|Environ|CATALOG_URL|STOREFRONT_URL across services/gateway with no matches - and services/gateway/main.go:11-14 wires only /health and /proxy. Both backends publish their own host ports *(docker-compose.yml*,25-26), so the gateway is not a control point any caller must traverse: its only functional route is the caller-directed open proxy of SR-a697ebd6ce. Architectural drift - the declared topology and the built topology differ, and code is authoritative; any boundary control later added to the gateway would be bypassed by the directly published ports. Consolidates the platform group's report of the same drift; the misleading declaration sits in the repository's only deployment artefact.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:12-13",
+          "note": "CATALOG_URL and STOREFRONT_URL injected into the gateway environment but never consumed by gateway code",
+          "role": "affected",
+          "data_class": "none \u2014 architecture integrity",
+          "operation": "none"
+        },
+        {
+          "reference": "services/gateway/main.go:11-14",
+          "note": "only /health and /proxy are wired; no env reads exist under services/gateway",
+          "role": "context"
+        },
+        {
+          "reference": "docker-compose.yml:17-18",
+          "note": "catalog :8081 is published directly to the host, so callers need not traverse the gateway",
+          "role": "context"
+        },
+        {
+          "reference": "docker-compose.yml:25-26",
+          "note": "storefront :3000 is published directly to the host, so callers need not traverse the gateway",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "docker-compose.yml:12-13"
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The bypass is inherent to the published topology: anon_internet and network_adjacent reach the backend ports directly (absent inbound boundaries per the DFD), so any assumed gateway mediation fails unconditionally rather than requiring effort.",
+        "impact": "Defence-in-depth and architecture-integrity weakening with no direct data consequence: each backend's own unauthenticated exposure is scored by its own group's findings; the residual risk is that operators add controls to the gateway that nothing routes through, leaving asset:cart-data (and the public catalogue) behind an assumed boundary that does not exist. The anchor marks the most sensitive data behind that assumed boundary, not a realised exposure.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "deployable:gateway",
+        "graph_edge": "external_service:untrusted-caller->deployable:gateway:http"
+      },
+      "mitigation": {
+        "recommendation": "Either implement the declared design \u2014 consume CATALOG_URL/STOREFRONT_URL for fixed-path proxying and remove the caller-supplied 'url' parameter \u2014 or remove the unused environment variables and stop publishing the backend ports *(docker-compose.yml*,25-26) so the gateway becomes the sole ingress. The injected env vars at docker-compose.yml:12-13 are the existing pattern to build on.",
+        "existing_pattern": "docker-compose.yml:12-13",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'CATALOG_URL=http://catalog:8081'",
+        "could not resolve citation path 'STOREFRONT_URL=http://storefront:3000'",
+        "could not resolve citation path '(docker-compose.yml'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-f111db6b50",
+      "title": "Catalogue API is reachable anonymously on a host-published port",
+      "component": "Catalog service",
+      "components": [
+        "Catalog service"
+      ],
+      "defect_class": "unauthenticated-entry-point",
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A01:2025",
+          "name": "Broken Access Control"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1190",
+          "name": "Exploit Public-Facing Application"
+        }
+      ],
+      "description": "GET /api/v1/products and /api/v1/products/search are served with no authentication or authorisation layer: services/catalog/pom.xml:25-44 declares no spring-security dependency and no filter, interceptor, or security annotation exists anywhere in services/catalog (verified by searching security|filter|interceptor|auth across the module - only a stream .filter call matches). docker-compose.yml:17-18 publishes 8081 directly to the host, so callers need not traverse the gateway - which in any case mediates nothing, since the CATALOG_URL injected at docker-compose.yml:12-12 is never consumed by services/gateway. The DFD classifies the Internet -> catalog :8081 boundary as absent. Today the surface only reads public product data, so the exposure is the posture itself: any endpoint added later inherits anonymous reachability silently, and the container is an unauthenticated foothold on the shared compose bridge (also reachable via the gateway /proxy SSRF edge, deployable:gateway->deployable:catalog). Sibling gaps on the same surface: SR-e689e3f4a3 (no throttling), SR-1f590b138c (unchecked pagination), SR-4f6fbac8bd (cleartext listener, folded into the deployment-wide no-TLS finding).",
+      "evidence": [
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:13-14",
+          "note": "@RestController @RequestMapping(\"/api/v1\") - no security annotation; the service's entire HTTP surface",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/pom.xml:25-44",
+          "note": "Dependency list contains no spring-security or any auth library - absence verified by search across services/catalog",
+          "role": "context",
+          "data_class": "Unknown",
+          "operation": "none"
+        },
+        {
+          "reference": "docker-compose.yml:17-18",
+          "note": "Host publishes 8081:8081 - anonymous callers reach the service directly, bypassing the gateway",
+          "role": "context",
+          "data_class": "Unknown",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "illustrative",
+        "affected_count": 2,
+        "worst_member": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:13-14"
+      },
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "anon_internet reaches the endpoints directly on the host-published port with no working control in path - the boundary is absent, not merely unpinned - and network_adjacent reaches it on the shared bridge or via the gateway's caller-directed /proxy egress.",
+        "impact": "Only public product reference data is served (asset:product-catalogue, data class public): the direct consequence is non-sensitive data served anonymously plus an unauthenticated container foothold on the bridge. Impact is Low; lateral movement is a chain concern carried by sibling findings, not inflated here.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "deployable:catalog",
+        "graph_edge": "external_service:untrusted-caller->deployable:catalog:http"
+      },
+      "mitigation": {
+        "recommendation": "Add spring-boot-starter-security to services/catalog/pom.xml and a SecurityFilterChain that authenticates /api/v1/** (bearer token or mTLS behind an edge); if anonymous read of public data is intended, say so and instead stop publishing 8081 to the host in docker-compose.yml so traffic must traverse a controlled edge. Greenfield control, no existing pattern to extend.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "inferred": false,
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-1f590b138c",
+      "title": "Unchecked pagination and limit parameters throw unhandled exceptions",
+      "component": "Catalog service and 1 peer",
+      "components": [
+        "Catalog service",
+        "Catalog in-memory catalogue"
+      ],
+      "defect_class": "input-validation-other",
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A10:2025",
+          "name": "Mishandling of Exceptional Conditions"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        }
+      ],
+      "description": "Both handlers accept integer parameters with an upper cap but no floor or overflow guard. In list, page and size feed *ProductService.list*, which computes int from = page * size *(ProductService.java*) - a negative size (the *Math.min* at services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:31-31 caps only above 100), a negative page, or integer overflow in page * size produces a negative start index passed to *List.subList* *(ProductService.java*), throwing IndexOutOfBoundsException. In search, a negative limit passes *Math.min* at services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:50-50 into *Stream.limit* *(ProductService.java*), throwing IllegalArgumentException. Both propagate to the client as unhandled 500s on the anonymous endpoint scored in SR-f111db6b50. Each request fails independently - the JVM survives - so this is an error-handling and exceptional-conditions gap, not a crash vector. Consolidates the controller-binding and store-method reports of the same defect; the throw sites are the ProductService calls cited below.",
+      "evidence": [
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:29-31",
+          "note": "page and size accepted from the query string with only an upper cap on size; no floor, no overflow guard on page * size",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:47-50",
+          "note": "limit accepted with only an upper cap; a negative value reaches Stream.limit and throws",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/service/ProductService.java:29-34",
+          "note": "from = page * size then catalogue.subList(from, to) - negative or overflowed from throws IndexOutOfBoundsException",
+          "role": "context",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/service/ProductService.java:37-43",
+          "note": ".limit(limit) at line 42 throws IllegalArgumentException on a negative limit",
+          "role": "context",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:29-31"
+      },
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "anon_internet triggers the defect with a single crafted query parameter (page=-1, page=2147483647, or limit=-1) on the unauthenticated published endpoints - no control in path.",
+        "impact": "An unhandled 500 per request with no data disclosure and no persistent damage - the catalogue holds only public reference data (asset:product-catalogue is the locality anchor, not a compromised asset) and the JVM survives each exception. Minor availability/reliability effect, Low.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "deployable:catalog",
+        "graph_edge": "external_service:untrusted-caller->deployable:catalog:http"
+      },
+      "mitigation": {
+        "recommendation": "Extend the existing *Math.min* caps at services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:30-31 and :50 with lower bounds *(Math.max*(page, 0), *Math.max*(size, 1), *Math.max*(limit, 1)) or Bean Validation @Min/@Positive annotations on the parameters - a localised change on the pattern already present.",
+        "existing_pattern": "services/catalog/src/main/java/com/acme/catalog/controller/ProductController.java:30-31",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "inferred": false,
+      "qa_notes": [
+        "could not resolve citation path 'ProductService.list'",
+        "could not resolve citation path '(ProductService.java'",
+        "could not resolve citation path 'Math.min'",
+        "could not resolve citation path 'List.subList'",
+        "could not resolve citation path '(ProductService.java'",
+        "could not resolve citation path 'Math.min'",
+        "could not resolve citation path 'Stream.limit'",
+        "could not resolve citation path '(ProductService.java'",
+        "could not resolve citation path 'Math.min'",
+        "could not resolve citation path '(Math.max'",
+        "could not resolve citation path 'Math.max'",
+        "could not resolve citation path 'Math.max'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-4f6fbac8bd",
+      "title": "No transport encryption on any hop in the compose topology",
+      "component": "Compose orchestration and 4 peers",
+      "components": [
+        "Compose orchestration",
+        "API gateway",
+        "Storefront API",
+        "Catalog service",
+        "PostgreSQL (storefront db)"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "plaintext-transport",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "Every declared hop in the compose topology is cleartext. The gateway serves plain HTTP via *http.ListenAndS*erve services/gateway/main.go:17-17), the storefront via *app.listen* services/storefront/src/server.ts:17-17), and the catalogue is configured only with SERVER_PORT=8081 and no TLS properties *(docker-compose.yml* - Spring Boot serves cleartext by default). The database connection string carries no sslmode parameter *(docker-compose.yml*), the pg Pool applies no TLS configuration services/storefront/src/db.ts:9-9), and the db service block declares no server TLS certificate material or ssl flags *(docker-compose.yml*), so the storefront-to-PostgreSQL session - which carries the superuser credential at authentication and PII cart rows in queries - crosses the shared bridge unencrypted. Under *postgres:16*, SCRAM protects the password exchange itself, but all session content remains readable to anyone who can observe the bridge or host network. The declared backend URLs are also cleartext http:// values *(docker-compose.yml*), though they are dead wiring per sibling finding SR-e1d0592f44. The repository pins no TLS property anywhere; whether an edge proxy terminates TLS upstream is a platform assumption the repository does not evidence. Consolidates the per-hop reports of the same missing-TLS defect (catalog listener, storefront listener, and the storefront-to-db session).",
+      "evidence": [
+        {
+          "reference": "services/gateway/main.go:17-17",
+          "note": "http.ListenAndServe \u2014 plain HTTP listener on the host-published :8080",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/server.ts:17-17",
+          "note": "app.listen \u2014 plain HTTP listener on the host-published :3000 serving cart/product traffic",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read"
+        },
+        {
+          "reference": "docker-compose.yml:19-21",
+          "note": "Catalogue environment sets only SPRING_H2_CONSOLE_ENABLED=false and SERVER_PORT=8081; no TLS properties, so Spring Boot serves cleartext on the host-published :8081",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        },
+        {
+          "reference": "docker-compose.yml:30-30",
+          "note": "DB_URL=postgres://acme:acme@db:5432/storefront carries no sslmode; db.ts:9 applies no TLS config, so the session \u2014 including PII cart rows \u2014 is cleartext on the bridge",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "read"
+        },
+        {
+          "reference": "docker-compose.yml:12-13",
+          "note": "Declared backend URLs are http:// values (dead wiring \u2014 never consumed by the gateway)",
+          "role": "context",
+          "data_class": "Unknown",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 4,
+        "worst_member": "docker-compose.yml:30"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "network_adjacent",
+        "low_priv_employee"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Requires an internal network position \u2014 observing the compose bridge or host interfaces (network_adjacent) or host-level access (low_priv_employee) \u2014 a Medium anchor. All three listeners are also host-published, but a remote caller sees the response either way; interception is what the missing encryption enables.",
+        "impact": "The worst member is the storefront-to-db session on docker-compose.yml:30, which carries PII cart rows (asset:cart-data) and the database credential handshake in cleartext \u2014 single-store, limited-scope disclosure rather than bulk compromise: Medium.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "services/storefront/package.json->datastore:compose:docker-compose.yml:db:read"
+      },
+      "mitigation": {
+        "recommendation": "Enable TLS on the PostgreSQL hop first \u2014 set sslmode=require in DB_URL and configure server-side certificates \u2014 then terminate TLS on the three listeners or declare an edge that does. No TLS configuration exists anywhere in the repository to extend \u2014 greenfield control.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'http.ListenAndS'",
+        "could not resolve citation path 'app.listen'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'postgres:16'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-05616f7c1e",
+      "title": "Build inputs are mutable: tag-only base images, unpinned apk/Maven resolution, no Maven lockfile",
+      "component": "Compose orchestration and 5 peers",
+      "components": [
+        "Compose orchestration",
+        "API gateway",
+        "Catalog service",
+        "Catalog in-memory catalogue",
+        "Storefront API",
+        "PostgreSQL (storefront db)"
+      ],
+      "component_type": "infrastructure",
+      "defect_class": "unpinned-build-action",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A03:2025",
+          "name": "Software Supply Chain Failures"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A08:2025",
+          "name": "Software or Data Integrity Failures"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.001",
+          "name": "Supply Chain Compromise: Compromise Software Dependencies and Development Tools"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1195.002",
+          "name": "Supply Chain Compromise: Compromise Software Supply Chain"
+        }
+      ],
+      "description": "Every image the deployment builds or pulls is referenced by a mutable tag with no digest pinning: *golang:1*.22-alpine and *alpine:3*.19 *(services/gateway/Dockerfile*,8), *eclipse-temurin:21*-jdk-alpine and 21-jre-alpine *(services/catalog/Dockerfile*,7), *node:20*-alpine in both storefront stages *(services/storefront/Dockerfile*,9), and *postgres:16*-alpine *(docker-compose.yml*). The catalogue build additionally resolves an unpinned toolchain package with apk add --no-cache maven *(services/catalog/Dockerfile*) and runs a Maven build with no lockfile - services/catalog/pom.xml pins the spring-boot-starter-parent BOM *(pom.xml*) but nothing records the resolved artefact set. A republished tag or poisoned package resolution therefore changes what ships with no integrity check. The one working pattern in the repository is the storefront's npm ci --ignore-scripts, which enforces services/storefront/package-lock.json and blocks install-time scripts *(services/storefront/Dockerfile*,12, services/storefront/package-lock.json) - the counter-example the other build units should follow. Consolidates the per-build-unit reports of the same unpinned-inputs defect (catalog Dockerfile and manifest, storefront base images, postgres image); removing the dead JPA/H2 dependencies per SR-d934cdb3ae narrows the unverifiable set but does not pin the rest.",
+      "evidence": [
+        {
+          "reference": "services/gateway/Dockerfile:1-1",
+          "note": "golang:1.22-alpine build stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/gateway/Dockerfile:8-8",
+          "note": "alpine:3.19 runtime stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/catalog/Dockerfile:1-1",
+          "note": "eclipse-temurin:21-jdk-alpine build stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/catalog/Dockerfile:5-5",
+          "note": "apk add --no-cache maven \u2014 build-time package resolved with no version pin",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/catalog/Dockerfile:7-7",
+          "note": "eclipse-temurin:21-jre-alpine runtime stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/storefront/Dockerfile:1-1",
+          "note": "node:20-alpine build stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/storefront/Dockerfile:9-9",
+          "note": "node:20-alpine runtime stage \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "docker-compose.yml:34-34",
+          "note": "postgres:16-alpine image for the PII-holding data store \u2014 mutable tag, no digest",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/catalog/pom.xml",
+          "note": "No Maven lockfile exists (repo-facts unpinned_dependency_manifests); dependency versions inherit from the parent BOM with no recorded resolution",
+          "role": "affected",
+          "data_class": "Unknown",
+          "operation": "write"
+        },
+        {
+          "reference": "services/storefront/Dockerfile:4-4",
+          "note": "npm ci --ignore-scripts enforces package-lock.json and blocks install scripts \u2014 the working integrity pattern the other build units lack",
+          "role": "counter-example",
+          "data_class": "Unknown",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 9,
+        "worst_member": "docker-compose.yml:34"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency",
+        "ci_principal"
+      ],
+      "likelihood": "Low",
+      "impact": "High",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Exploitation requires republish or publish rights against an upstream tag/package (compromised_dependency) or control of the build path (ci_principal) \u2014 privileges an attacker does not ordinarily hold, and no working path from a lower-privileged actor is evidenced. Low anchor: requires compromising a separate system first.",
+        "impact": "A poisoned base image or dependency executes attacker code inside the deployed containers \u2014 the storefront image reaches asset:cart-data with the superuser credential, so a single republished tag is effectively arbitrary code deployment to the workload that holds PII. Ability to deploy arbitrary code to production is a High impact anchor.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "external_service:package-registries",
+        "graph_edge": "services/storefront/package.json->external_service:package-registries:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin every FROM and image: reference by digest (@sha256:...), pin the apk maven version or build from a versioned maven image, and generate a Maven lockfile \u2014 extending the npm ci + services/storefront/package-lock.json pattern the storefront build already enforces.",
+        "existing_pattern": "services/storefront/Dockerfile:4",
+        "greenfield": false
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(pom.xml'",
+        "could not resolve citation path 'golang:1'",
+        "could not resolve citation path 'alpine:3'",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile",
+        "could not resolve citation path 'eclipse-temurin:21'",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile",
+        "could not resolve citation path 'node:20'",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile",
+        "could not resolve citation path 'postgres:16'",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile",
+        "ambiguous citation 'Dockerfile' dropped; candidates: services/catalog/Dockerfile, services/gateway/Dockerfile, services/storefront/Dockerfile"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-0d602f9fa5",
+      "title": "No PostgreSQL logging or auditing configured; shared superuser identity destroys attribution",
+      "component": "PostgreSQL (storefront db)",
+      "components": [
+        "PostgreSQL (storefront db)"
+      ],
+      "component_type": "data-store",
+      "defect_class": "missing-security-event-logging",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "R",
+          "name": "Repudiation"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A09:2025",
+          "name": "Security Logging and Alerting Failures"
+        }
+      ],
+      "description": "The db service block *(docker-compose.yml*) sets no command flags or configuration for log_connections, log_statement, log_min_duration, or an audit extension - nothing records who connects to the store or what runs against it (absence claim: the compose file was read in full and no logging configuration exists anywhere in the repository; the application-side half is the deployment-wide finding SR-4e2d54bd30). Even if statement logging were enabled, every connection authenticates as the single acme superuser *(docker-compose.yml*, used by services/storefront/src/db.ts:9-9), so logs could not attribute a statement to a calling principal. Credential use by a network-adjacent actor holding the committed credential (SR-d30255d66b) leaves no trace at either layer.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:33-40",
+          "note": "No logging or audit configuration on the db service \u2014 no command flags, no config mount",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "none"
+        },
+        {
+          "reference": "docker-compose.yml:36-37",
+          "note": "Single shared acme identity for bootstrap and application \u2014 no per-caller principal exists to log",
+          "role": "context",
+          "data_class": "Credentials / secrets",
+          "operation": "none"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "docker-compose.yml:33-40"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "network_adjacent",
+        "low_priv_employee",
+        "compromised_dependency"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The actors who can reach the store \u2014 network_adjacent with the committed credential, low_priv_employee holding repo access, a compromised dependency in a bridge peer \u2014 all act unaudited; reaching the defect is the network_adjacent band.",
+        "impact": "Loss of detection and attribution for security-relevant actions against a PII store: connections, credential use, and destructive or exfiltrating statements leave no reconstructable record.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "deployable:gateway->datastore:compose:docker-compose.yml:db:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a postgres command stanza to the db service enabling log_connections and log_statement (or a mounted *postgresql.conf* via the existing volumes mechanism at docker-compose.yml:39-40), and separate the application role per SR-9de6c78413 so statements carry an attributable principal.",
+        "existing_pattern": "docker-compose.yml:39-40",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "baseline": null,
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'postgresql.conf'"
+      ]
+    },
+    {
+      "id": "SR-13ca420dc6",
+      "title": "No resource governor on the db service: no statement timeout, connection cap, or container limits",
+      "component": "PostgreSQL (storefront db)",
+      "components": [
+        "PostgreSQL (storefront db)"
+      ],
+      "component_type": "data-store",
+      "defect_class": "availability-other",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "MITRE-ATTACK",
+          "id": "T1499",
+          "name": "Endpoint Denial of Service"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A06:2025",
+          "name": "Insecure Design"
+        }
+      ],
+      "description": "The db service declares no deploy resource limits, no statement_timeout or connection configuration via command flags, and no healthcheck *(docker-compose.yml*), and the application Pool uses driver defaults with no timeout settings services/storefront/src/db.ts:9-9). The anonymous product search endpoint feeds caller input straight into an unbounded ILIKE scan services/storefront/src/routes/products.ts:16-18), so each request can drive arbitrary table-scan cost against a store with no governor; heavier exhaustion via multi-statement injection *(e.g*. pg_sleep) is Inferred, not confirmed - it rests on node-pg's simple-query-protocol behaviour for the single-string query at services/storefront/src/routes/products.ts:18-18. The anonymous entry path that drives this is SR-0145ec54de with SR-f1526c5ba4 (confirmed attack path AP-d2ac121e31); this finding is scoped to the data store, where exhaustion denies every storefront function at once.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:33-40",
+          "note": "No deploy.resources limits, no statement_timeout/connection flags, no healthcheck on the db service",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "none"
+        },
+        {
+          "reference": "services/storefront/src/db.ts:9-9",
+          "note": "Pool created with driver defaults \u2014 no statement_timeout, no pool bounds override",
+          "role": "context",
+          "data_class": "PII",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:16-18",
+          "note": "Anonymous caller-controlled search drives unbounded ILIKE scans; multi-statement exhaustion is inferred, not confirmed",
+          "role": "context",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "docker-compose.yml:33-40"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "An anonymous caller can already drive unbounded ILIKE scans through the confirmed search sink; sustained or heavier exhaustion needs either volume or the inferred multi-statement path, so the trigger is reachable but not single-request decisive \u2014 between the anon_internet and partial-control anchors, Medium is the defensible band.",
+        "impact": "Exhausting the store denies the storefront's cart and product functions simultaneously \u2014 availability loss of a significant function \u2014 with no timeout or limit to bound a single bad query.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "services/storefront/package.json->datastore:compose:docker-compose.yml:db:read"
+      },
+      "mitigation": {
+        "recommendation": "Add *deploy.resources*.limits to the db service and a statement_timeout via command flag or connection parameter in services/storefront/src/db.ts; no resource-limit pattern exists in the repository to extend \u2014 greenfield control.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "baseline": null,
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(e.g'",
+        "could not resolve citation path 'deploy.resources'"
+      ]
+    },
+    {
+      "id": "SR-d12925fbb0",
+      "title": "No authentication exists anywhere in the service; cart routes guard on a principal nothing populates",
+      "component": "Storefront API",
+      "components": [
+        "Storefront API"
+      ],
+      "defect_class": "unauthenticated-entry-point",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "S",
+          "name": "Spoofing"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A07:2025",
+          "name": "Authentication Failures"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API2:2023",
+          "name": "Broken Authentication"
+        }
+      ],
+      "description": "services/storefront/src/server.ts mounts both routers with no authentication middleware of any kind *(server.ts* - verified by the empty auth_and_middleware_files category and a grep for jwt|bearer|passport|session|token across services/storefront, which matches only the dead guard reads). The three cart handlers then read (req as *any).user**?.id* and 401 when absent *(cart.ts*, 28-31, 46-49): deny-by-default today, so the endpoints are dead code rather than exposed data paths. The defect is twofold: the identity subsystem the cart design assumes does not exist, and the *req.user* pattern is caller-asserted-identity-shaped - if any upstream middleware or gateway header-pass is ever added without verification, authorisation becomes caller-controlled. When auth is wired, the POST /cart body also needs runtime validation *(cart.ts* trusts a TypeScript cast that is compile-time only). The catalogue service carries the same absent-authentication posture over public data in SR-f111db6b50.",
+      "evidence": [
+        {
+          "reference": "services/storefront/src/server.ts:8-15",
+          "note": "Pipeline is express.json() plus routers \u2014 no authentication middleware exists in the service",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/routes/cart.ts:13-17",
+          "note": "GET /cart guards on req.user?.id which nothing populates \u2014 unconditional 401",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read"
+        },
+        {
+          "reference": "services/storefront/src/routes/cart.ts:28-31",
+          "note": "POST /cart \u2014 same dead guard",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "write"
+        },
+        {
+          "reference": "services/storefront/src/routes/cart.ts:46-49",
+          "note": "DELETE /cart/:productId \u2014 same dead guard",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "write"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 4,
+        "worst_member": "services/storefront/src/server.ts:8-15"
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "Medium",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "The surface is reachable by anon_internet, but the deny-all guard interrupts exploitation today - a partial control exists (the 401 path), so the harm requires the precondition of an upstream layer asserting req.user. Medium, not High.",
+        "impact": "Latent full authorisation bypass over PII-classified cart data (asset:cart-data): the moment a principal is populated from unverified caller input, user_id scoping at cart.ts:19 becomes attacker-chosen. Today's realised impact is a feature that denies every caller; the Medium band reflects the standing design defect rather than present-day exposure.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "services/storefront/package.json",
+        "graph_edge": "external_service:untrusted-caller->services/storefront/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Introduce a real authentication middleware that verifies a credential and sets *req.user* from the verified principal (never from caller-controlled headers/body), mounted in services/storefront/src/server.ts before cartRouter; add runtime validation of the POST /cart body at the same time. Greenfield control, no existing pattern to extend \u2014 the repository contains no auth code at all.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(server.ts'",
+        "could not resolve citation path 'any).user'",
+        "could not resolve citation path '?.id'",
+        "could not resolve citation path '(cart.ts'",
+        "could not resolve citation path 'req.user'",
+        "could not resolve citation path '(cart.ts'",
+        "could not resolve citation path 'req.user'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-f1526c5ba4",
+      "title": "Product search returns an unbounded result set with no LIMIT or pagination",
+      "component": "Storefront API",
+      "components": [
+        "Storefront API"
+      ],
+      "defect_class": "unbounded-pagination",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "D",
+          "name": "Denial of Service"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API4:2023",
+          "name": "Unrestricted Resource Consumption"
+        }
+      ],
+      "description": "services/storefront/src/routes/products.ts:18-18 issues SELECT * with no LIMIT and serialises every matching row at :19, so a single anonymous request can force a full-table scan plus an unbounded response body over the public product data. This compounds the missing throttle in SR-0145ec54de and lands on a store with no resource governor (SR-13ca420dc6) - even one expensive request is cheap to issue. The parameterised /products/:id endpoint is the only bounded read; no pagination pattern exists anywhere in the service.",
+      "evidence": [
+        {
+          "reference": "services/storefront/src/routes/products.ts:18-19",
+          "note": "SELECT * ... ILIKE with no LIMIT; res.json(rows.rows) returns every match",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": ""
+      },
+      "inferred": false,
+      "likelihood": "High",
+      "impact": "Low",
+      "risk_rating": "Medium",
+      "rationale": {
+        "likelihood": "Reachable by anon_internet with no control in path - one anonymous request triggers the unbounded scan.",
+        "impact": "Memory and egress cost proportional to table size per request over public product data (asset:product-catalogue is the locality anchor); the availability consequence lands on the shared store and is carried by the exhaustion siblings, so Low here.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "services/storefront/package.json",
+        "graph_edge": "external_service:untrusted-caller->services/storefront/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Add a LIMIT and a capped page-size parameter to the search query *(e.g*. ... ILIKE $1 LIMIT $2 with a server-side maximum). Greenfield control, no existing pattern to extend \u2014 no pagination exists in the service.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(e.g'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-d934cdb3ae",
+      "title": "Declared JPA/H2 persistence is dead wiring; the catalogue store is a hardcoded list",
+      "component": "Catalog in-memory catalogue and 1 peer",
+      "components": [
+        "Catalog in-memory catalogue",
+        "Catalog service"
+      ],
+      "component_type": "data-store",
+      "defect_class": "architectural-drift",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "T",
+          "name": "Tampering"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "services/catalog/pom.xml:30-38 declares spring-boot-starter-data-jpa and *com.h2database*:h2 (runtime scope) and Product is annotated @Entity *(Product.java*), so Spring Boot auto-configuration stands up an embedded in-memory H2 datasource with Hibernate mapping on every boot (Inferred, not confirmed: no *application.properties*/yml exists to confirm or exclude auto-configuration). Yet services/catalog/src/main/java/com/acme/catalog/service/ProductService.java:19-26 serves a hardcoded four-element ArrayList and no repository, EntityManager, DataSource or JdbcTemplate call exists anywhere under services/catalog (searched Entity|Repository|DataSource|JdbcTemplate - only the @Entity annotations match); the class's own comment concedes a real deployment 'would delegate to a JPA repository'. The declared data store is dead wiring: the shipped *catalog-1.0.0.jar* carries an ORM plus embedded-database stack that performs no function, enlarging the dependency surface an attacker-poisoned artefact could ride in on, and the manifest misstates the architecture - an operator reading services/catalog/pom.xml assumes real persistence (with backup, encryption, and access controls) that does not exist. The one H2-facing surface that could expose the store, the H2 web console, is explicitly disabled by SPRING_H2_CONSOLE_ENABLED=false at docker-compose.yml:20-20 and recorded as an enforced control in the architecture graph. Sibling finding SR-05616f7c1e covers the unpinned resolution of this same manifest. Consolidates the controller-side and store-side reports of the same dead wiring (the gateway half of discovery candidate DC-9 is SR-e1d0592f44).",
+      "evidence": [
+        {
+          "reference": "services/catalog/pom.xml:30-38",
+          "note": "spring-boot-starter-data-jpa and com.h2database:h2 (runtime scope) declared; no consuming code exists",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "none"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/service/ProductService.java:19-26",
+          "note": "Catalogue is a hardcoded ArrayList; the comment at lines 12-15 concedes a real deployment 'would delegate to a JPA repository'",
+          "role": "context"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/model/Product.java:9-14",
+          "note": "@Entity/@Table('products') mapping exists but nothing queries it",
+          "role": "context"
+        },
+        {
+          "reference": "services/catalog/src/main/java/com/acme/catalog/CatalogApplication.java:6-10",
+          "note": "@SpringBootApplication with no autoconfigure exclude, so JPA/H2 auto-configuration runs at boot",
+          "role": "context"
+        },
+        {
+          "reference": "docker-compose.yml:20-20",
+          "note": "SPRING_H2_CONSOLE_ENABLED=false \u2014 the only H2-facing surface is explicitly disabled in the sole deployment artefact",
+          "role": "counter-example"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "services/catalog/pom.xml:30-38"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "likelihood": "Low",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "No network actor can reach the store directly: its only graph edge is a non-boundary read from deployable:catalog, no code path connects to the declared H2 datasource (ProductService serves a hardcoded list), and its only exposable surface \u2014 the H2 web console \u2014 is explicitly disabled at docker-compose.yml:20. The sole canonical actor that can turn the dead stack into an exploit is compromised_dependency, because the unused h2/Hibernate tree ships in the runtime jar and is auto-initialised in the JVM. Per the actor-relative anchors that is Low: privileges an attacker does not ordinarily hold, with no demonstrated path from a lower-privileged actor.",
+        "impact": "The store's declared data class is Public / non-sensitive and it is in-memory only, so even a fully compromised H2 instance exposes no sensitive data \u2014 asset:product-catalogue carries only public reference data. The real cost is defence-in-depth weakening (an ORM and embedded-database stack shipped with no function) plus an architecture mis-statement that misleads operators about where catalogue data lives. Low under the impact anchors.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "component:catalog-inmemory-catalogue",
+        "graph_edge": null
+      },
+      "mitigation": {
+        "recommendation": "Delete the unused spring-boot-starter-data-jpa and *com.h2database*:h2 dependency blocks services/catalog/pom.xml:30-38) and the now-dead @Entity annotations on Product *(Product.java*), so the shipped artefact matches the actual architecture; if persistent catalogue storage is genuinely intended, wire a real datasource instead and keep SPRING_H2_CONSOLE_ENABLED=false.",
+        "existing_pattern": null,
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path 'com.h2database'",
+        "could not resolve citation path '(Product.java'",
+        "could not resolve citation path 'application.properties'",
+        "could not resolve citation path 'catalog-1.0.0.jar'",
+        "could not resolve citation path 'com.h2database'",
+        "could not resolve citation path '(Product.java'"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    },
+    {
+      "id": "SR-56f1707668",
+      "title": "pgdata named volume holding PII has no encryption or access restriction declared",
+      "component": "PostgreSQL (storefront db) and 1 peer",
+      "components": [
+        "PostgreSQL (storefront db)",
+        "Compose orchestration"
+      ],
+      "component_type": "data-store",
+      "defect_class": "weak-or-absent-encryption-at-rest",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A04:2025",
+          "name": "Cryptographic Failures"
+        }
+      ],
+      "description": "The pgdata volume *(docker-compose.yml*) persists the PII-classified cart store to host storage, but the repository never pins any encryption or access-restriction property on it - a drift finding: deployed protection is inherited from whatever host the compose file runs on, and nothing here declares what that is. A reader of the host filesystem or the docker daemon's volume directory gets the raw cluster files, bypassing the database's own authentication entirely. Whether host-level encryption exists is a platform assumption the repository cannot answer. Consolidates the platform group's identical report of the same volume declaration.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:39-43",
+          "note": "pgdata named volume declared with no driver options or access restrictions; holds the cart/products tables",
+          "role": "affected",
+          "data_class": "PII",
+          "operation": "read"
+        }
+      ],
+      "scope": {
+        "kind": "single",
+        "affected_count": 1,
+        "worst_member": "docker-compose.yml:39-43"
+      },
+      "inferred": false,
+      "reachable_by": [
+        "low_priv_employee"
+      ],
+      "likelihood": "Low",
+      "impact": "Medium",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "Reading the volume requires host or docker-daemon access \u2014 a privileged position no canonical actor is evidenced to hold broadly; scored at the low end of the low_priv_employee band rather than asserted as routine.",
+        "impact": "The volume contains the full PII cart dataset at rest; host-level reads bypass database authentication, so exposure is the store's whole content \u2014 but only from an already-privileged position, keeping this at Medium rather than High.",
+        "asset_id": "asset:cart-data",
+        "graph_node": "datastore:compose:docker-compose.yml:db",
+        "graph_edge": "deployable:gateway->datastore:compose:docker-compose.yml:db:http"
+      },
+      "mitigation": {
+        "recommendation": "Pin the at-rest protection the deployment actually relies on \u2014 *e.g*. document/enforce host disk encryption for the pgdata volume or a volume driver with encryption options; no at-rest encryption pattern exists in the repository to extend \u2014 greenfield control.",
+        "existing_pattern": null,
+        "greenfield": true
+      },
+      "effort": "M",
+      "status": "New",
+      "baseline": null,
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path 'e.g'"
+      ]
+    },
+    {
+      "id": "SR-a6386ee049",
+      "title": "NODE_ENV is unset, so Express runs with development defaults in the deployed environment",
+      "component": "Storefront API",
+      "components": [
+        "Storefront API"
+      ],
+      "defect_class": "verbose-error-disclosure",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "component_type": "api",
+      "categories": [
+        {
+          "framework": "STRIDE",
+          "id": "I",
+          "name": "Information Disclosure"
+        },
+        {
+          "framework": "OWASP-WEB",
+          "id": "A02:2025",
+          "name": "Security Misconfiguration"
+        },
+        {
+          "framework": "OWASP-API",
+          "id": "API8:2023",
+          "name": "Security Misconfiguration"
+        }
+      ],
+      "description": "Neither the compose environment *(docker-compose.yml*, which sets only DB_URL and PORT) nor the runtime image services/storefront/Dockerfile:9-15) sets NODE_ENV, so Express 4 runs under development defaults in deployment. The grounded defect is the unset mode itself; the error-disclosure consequence is bounded by Express 4 semantics - a rejected async handler *(e.g*. a pg error raised by malformed input at services/storefront/src/routes/products.ts:18-18) does not reach the default error handler and instead produces a hung request or unhandled rejection - but the runtime is in a mode the operators did not choose, with dev-only behaviours (stack-trace rendering paths, template caching off) active by default.",
+      "evidence": [
+        {
+          "reference": "docker-compose.yml:29-31",
+          "note": "storefront environment sets DB_URL and PORT only; no NODE_ENV",
+          "role": "affected",
+          "data_class": "Credentials / secrets",
+          "operation": "none"
+        },
+        {
+          "reference": "services/storefront/Dockerfile:9-15",
+          "note": "Runtime stage sets no NODE_ENV either",
+          "role": "affected",
+          "data_class": "Public / non-sensitive",
+          "operation": "none"
+        },
+        {
+          "reference": "services/storefront/src/routes/products.ts:18-18",
+          "note": "An await on db.query is the plausible throw path that would hit the development-mode error behaviour",
+          "role": "context"
+        }
+      ],
+      "scope": {
+        "kind": "exhaustive",
+        "affected_count": 2,
+        "worst_member": "docker-compose.yml:29-31"
+      },
+      "inferred": false,
+      "likelihood": "Medium",
+      "impact": "Low",
+      "risk_rating": "Low",
+      "rationale": {
+        "likelihood": "The surface is anon-reachable, but under Express 4 a rejected async handler bypasses the error middleware, so the stack-trace-to-client path needs a synchronous throw or a future error middleware - the defect's harmful consequence is not directly triggerable. Medium.",
+        "impact": "Internal-detail disclosure at most (stack frames, file paths, query text) on the public product-data surface (asset:product-catalogue as the locality anchor); no sensitive data is evidenced as exposed - primarily a misconfiguration finding, Low.",
+        "asset_id": "asset:product-catalogue",
+        "graph_node": "services/storefront/package.json",
+        "graph_edge": "external_service:untrusted-caller->services/storefront/package.json:http"
+      },
+      "mitigation": {
+        "recommendation": "Set NODE_ENV=production in the runtime stage of services/storefront/Dockerfile (one ENV line) or in the compose environment block at docker-compose.yml:29-31.",
+        "existing_pattern": "docker-compose.yml:29-31",
+        "greenfield": false
+      },
+      "effort": "S",
+      "status": "New",
+      "qa_notes": [
+        "could not resolve citation path '(docker-compose.yml'",
+        "could not resolve citation path '(e.g'",
+        "resolved ambiguous basename 'Dockerfile' to 'services/storefront/Dockerfile' via sibling evidence paths"
+      ],
+      "first_seen": "2026-09-16",
+      "last_seen": "2026-09-16"
+    }
+  ],
+  "findings_total": 22,
+  "attack_paths": [
+    {
+      "id": "AP-7a8b389369",
+      "actor": "anon_internet",
+      "steps": [
+        {
+          "finding_id": "SR-29a5dbb405",
+          "description": "Reaches the host-published storefront :3000 with no authentication and injects SQL through the 'search' parameter into the ILIKE template literal at products.ts:18.",
+          "evidence": [
+            "services/storefront/src/routes/products.ts:18",
+            "docker-compose.yml:25-26"
+          ]
+        },
+        {
+          "finding_id": "SR-9de6c78413",
+          "description": "The injected statement executes as the acme cluster superuser because the pg Pool's DB_URL uses the POSTGRES_USER account, bypassing every cart user_id predicate and gaining cluster-wide read/write.",
+          "evidence": [
+            "docker-compose.yml:30",
+            "docker-compose.yml:36-37",
+            "services/storefront/src/db.ts:9"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:cart-data",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Every cart row (PII-classified user_id/product_id/quantity) plus the products table and superuser-only primitives - role creation, COPY PROGRAM filesystem access, extension loading - across the whole PostgreSQL cluster, not just the search result set. Confirmed end to end: the absent internet boundary (DFD F-2) and the superuser grant are both evidenced in the repository.",
+        "affected_deployable_units": [
+          "datastore:compose:docker-compose.yml:db",
+          "services/storefront/package.json"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-29a5dbb405",
+        "recommendation": "Binding the search parameter is a one-line change (the products.ts:28 pattern in the same file) that removes the anonymous entry to superuser execution - cheaper than provisioning a scoped role, and it also removes the unbounded-scan DoS step of AP-d2ac121e31."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-a0eb35ad2a",
+      "actor": "network_adjacent",
+      "steps": [
+        {
+          "finding_id": "SR-d30255d66b",
+          "description": "Holds the committed acme/acme superuser credential, published in the repository's only deployment artefact and never rotated.",
+          "evidence": [
+            "docker-compose.yml:30",
+            "docker-compose.yml:36-37"
+          ]
+        },
+        {
+          "finding_id": "SR-bfa74b1917",
+          "description": "Reaches db:5432 from the compose default bridge or the host because the compose file declares no networks key and db shares the bridge with every service.",
+          "evidence": [
+            "docker-compose.yml:33-40"
+          ]
+        },
+        {
+          "finding_id": "SR-9de6c78413",
+          "description": "Authenticates to PostgreSQL as the cluster superuser - the committed credential is the POSTGRES_USER account itself, so no further privilege step is needed.",
+          "evidence": [
+            "docker-compose.yml:36-37"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:cart-data",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Full read/write/drop over the cluster holding PII cart rows, with the shared acme identity destroying statement-level attribution (see the missing-audit-logging finding). This path needs no application defect - network position plus repository-readable material suffices.",
+        "affected_deployable_units": [
+          "datastore:compose:docker-compose.yml:db"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-d30255d66b",
+        "recommendation": "Rotating the credential and replacing both literals with ${VAR} interpolation removes the secret every bridge neighbour would present; an S-effort compose edit that breaks the chain even while the network stays unsegmented."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-821ef70a20",
+      "actor": "compromised_dependency",
+      "steps": [
+        {
+          "finding_id": "SR-05616f7c1e",
+          "description": "Poisons a mutable-tag base image or an unpinned apk/Maven resolution so attacker-controlled code ships inside a deployed container - no digest or lockfile checks any build input.",
+          "evidence": [
+            "services/storefront/Dockerfile:1",
+            "services/storefront/Dockerfile:9",
+            "docker-compose.yml:34"
+          ]
+        },
+        {
+          "finding_id": "SR-bfa74b1917",
+          "description": "The shipped code executes as root inside a container (no USER directive in any runtime stage) that shares the compose default bridge with db and - for the storefront image - carries DB_URL in its environment.",
+          "evidence": [
+            "services/storefront/Dockerfile:9-15",
+            "docker-compose.yml:30"
+          ]
+        },
+        {
+          "finding_id": "SR-9de6c78413",
+          "description": "Reads DB_URL from the environment and authenticates to db:5432 as the acme superuser, reaching the PII-holding store; a poisoned postgres image reaches the same store directly.",
+          "evidence": [
+            "services/storefront/src/db.ts:3-9"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:cart-data",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Arbitrary code execution inside any of the four build/pull paths as root, then the PII store via the ambient superuser connection; the poisoned postgres:16-alpine variant lands inside the data store outright.",
+        "affected_deployable_units": [
+          "deployable:gateway",
+          "deployable:catalog",
+          "services/storefront/package.json",
+          "datastore:compose:docker-compose.yml:db"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-05616f7c1e",
+        "recommendation": "Digest-pinning the FROM and image: references is a small per-file change that denies the chain's entry point outright; hardening or credential work further down only bounds an already-executing payload."
+      },
+      "confirmed": true
+    },
+    {
+      "id": "AP-d2ac121e31",
+      "actor": "anon_internet",
+      "steps": [
+        {
+          "finding_id": "SR-0145ec54de",
+          "description": "Issues unlimited anonymous requests to the host-published storefront - no rate limiter or concurrency cap exists anywhere in the pipeline.",
+          "evidence": [
+            "services/storefront/src/server.ts:8-15",
+            "docker-compose.yml:25-26"
+          ]
+        },
+        {
+          "finding_id": "SR-f1526c5ba4",
+          "description": "Each request drives an unbounded ILIKE scan with no LIMIT, so a single cheap request forces a full-table scan and an unbounded response.",
+          "evidence": [
+            "services/storefront/src/routes/products.ts:18-19"
+          ]
+        },
+        {
+          "finding_id": "SR-13ca420dc6",
+          "description": "The store has no statement_timeout, connection cap, or container resource limits, so the scans exhaust the store and deny every storefront function at once.",
+          "evidence": [
+            "docker-compose.yml:33-40",
+            "services/storefront/src/db.ts:9"
+          ]
+        }
+      ],
+      "terminal_asset_id": "asset:cart-data",
+      "terminal_data_class": null,
+      "blast_radius": {
+        "description": "Availability loss of the entire storefront - cart and product functions over the PII-holding store - not just the search route; the exhaustion is at the shared database, so every endpoint that needs the pool is denied together.",
+        "affected_deployable_units": [
+          "datastore:compose:docker-compose.yml:db",
+          "services/storefront/package.json"
+        ]
+      },
+      "cheapest_break": {
+        "step_finding_id": "SR-0145ec54de",
+        "recommendation": "One rate-limiting middleware mounted in server.ts bounds the request rate that feeds both downstream conditions; S-effort and it also covers the non-scan endpoints, unlike a per-query LIMIT."
+      },
+      "confirmed": true
+    }
+  ],
+  "rejected": [
+    {
+      "title": "Catalogue build resolves unpinned toolchains, dependencies, and base images",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "No request or security-event logging in the catalogue service",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Catalogue listener serves cleartext HTTP on a host-published port",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Declared JPA/H2 persistence is dead wiring - the service serves a hardcoded in-memory list",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "PostgreSQL superuser credential is committed in plaintext and shipped by the only deployment artefact",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Application connects to PostgreSQL as the POSTGRES_USER superuser rather than a least-privilege role",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Every storefront hop is cleartext: the listener is plain HTTP and the Postgres connection sets no sslmode",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "No request or security-event logging: cart authorisation denials and all product reads are silent",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Runtime and build base image node:20-alpine is referenced by mutable tag with no digest pinning",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "PostgreSQL superuser credential acme/acme committed in docker-compose.yml and shipped to runtime",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "db shares the compose default bridge with every service; no network isolation declared",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "PostgreSQL wire traffic between storefront and db is unencrypted",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "postgres:16-alpine pulled by mutable tag with no digest pinning",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Catalogue Maven manifest has no lockfile; dependency versions resolve at image-build time",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Unchecked pagination parameters throw unhandled exceptions in the catalogue read path",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "pgdata volume holds PII cart data with no evidenced encryption at rest",
+      "reason": "Rejected by QA decisions"
+    },
+    {
+      "title": "Declared gateway backend wiring is never consumed \u2014 the compose topology misdescribes the real exposure",
+      "reason": "Rejected by QA decisions"
+    }
+  ],
+  "review": {
+    "repo_path": "C:\\Users\\Estevan.Chaves\\AppData\\Local\\Temp\\tmp.aRjvaIO9DC\\polyglot-monorepo",
+    "repo_name": "polyglot-monorepo",
+    "plugin_version": "4.21.0",
+    "commit_sha": "c798f12",
+    "branch": "main",
+    "session_id": "60612dd9",
+    "mode": "full",
+    "review_date": "2026-09-16"
+  },
+  "resolved_findings": [],
+  "changed_findings": [
+    "SR-a697ebd6ce",
+    "SR-bb1e8e9dec",
+    "SR-c83f849a4e",
+    "SR-e1d0592f44",
+    "SR-e689e3f4a3",
+    "SR-f111db6b50",
+    "SR-1f590b138c",
+    "SR-29a5dbb405",
+    "SR-0145ec54de",
+    "SR-d12925fbb0",
+    "SR-f1526c5ba4",
+    "SR-a6386ee049",
+    "SR-9de6c78413",
+    "SR-0d602f9fa5",
+    "SR-13ca420dc6",
+    "SR-56f1707668",
+    "SR-d934cdb3ae",
+    "SR-d30255d66b",
+    "SR-bfa74b1917",
+    "SR-4e2d54bd30",
+    "SR-4f6fbac8bd",
+    "SR-05616f7c1e"
+  ],
+  "delta_summary": {
+    "is_rerun": false,
+    "previous_missing": false,
+    "new": 22,
+    "persisting": 0,
+    "resolved": 0,
+    "accepted": 0,
+    "changed": 22,
+    "ids_assigned": 22,
+    "id_collisions": 0,
+    "ids_overridden": 0,
+    "baseline_decisions_applied": 0,
+    "attack_path_ids_assigned": 4,
+    "attack_path_id_collisions": 0
+  },
+  "rating_summary": {
+    "Critical": 3,
+    "High": 6,
+    "Medium": 10,
+    "Low": 3
+  }
+}

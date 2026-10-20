@@ -1,0 +1,25 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "^(write|edit|notebook_edit)$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python -c \"import sys,pathlib,runpy; g=pathlib.Path.home()/'.devin'/'sec-review'/'hook_guard.py'; sys.exit(0) if not g.is_file() else runpy.run_path(str(g),run_name='__main__')\"",
+          "timeout": 15
+        }
+      ]
+    }
+  ],
+  "SessionEnd": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python -c \"import sys,pathlib,runpy; s=pathlib.Path.home()/'.devin'/'sec-review-active.json'; sys.exit(0) if not s.is_file() else None; c=pathlib.Path.home()/'.devin'/'sec-review'/'cleanup_review.py'; sys.exit(0) if not c.is_file() else runpy.run_path(str(c),run_name='__main__')\"",
+          "timeout": 10
+        }
+      ]
+    }
+  ]
+}
