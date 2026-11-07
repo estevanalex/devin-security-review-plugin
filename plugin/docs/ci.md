@@ -16,8 +16,9 @@ runs as a local agent with the plugin installed, or a pipeline that consumes
 only the run itself carries the surface constraint).
 
 `ci_gate.py` and `export_sarif.py` are plain stdlib-Python consumers of
-`findings.json` — they carry no surface constraint and run anywhere Python
-does.
+`findings.json`, and `export_sbom.py` is the same kind of emit-only
+transform over `.work/arch-graph.json` — they carry no surface constraint
+and run anywhere Python does.
 
 ## Headless invocation
 
@@ -106,6 +107,29 @@ representation exists — and the exporter reports the skipped count.
 - **GitHub code scanning** consumes the same file via
   `github/codeql-action/upload-sarif` when the findings file travels to a
   GitHub workflow.
+
+## SBOM export
+
+```bash
+python plugin/scripts/export_sbom.py \
+    --graph sec-review-out/.work/arch-graph.json \
+    --out sec-review-out/sbom.cdx.json
+```
+
+The output is a CycloneDX 1.5 JSON bill of materials covering the reviewed
+repository's **third-party packages only** — `package` nodes'
+`package_coordinates` become purl-identified `library` components across
+the ecosystems the graph records (npm, PyPI, Maven, NuGet, Go, crates.io,
+RubyGems, Packagist; unmapped ecosystems emit without a `purl` rather than
+a wrongly-typed one), `direct` vs transitive is preserved as a
+`sec-review:direct` property, and `resolved_via`/`depends_on` edges become
+the `dependencies` graph so downstream reachability triage mirrors the
+plugin's own. First-party arch-graph nodes are not components. The export
+is deterministic for a given graph — no wall-clock reads, no network
+(OUT-14) — and the emitted profile is documented in
+`references/sbom-schema.json`. Hand the `.cdx.json` file to whatever
+scanner your pipeline runs (Dependency-Track, Grype, ...) — the plugin
+never correlates advisories itself.
 
 ## Sample Azure Pipelines recipe
 

@@ -45,7 +45,7 @@ Every factual claim cites a file path and line, or a config key, that supports i
 - `defect_class` comes only from `plugin/references/defect-classes.md`; the **most specific applicable class** must be used (e.g. missing network segmentation is `unpinned-exposure-property`, not a generic entry-point class).
 - Actors come only from `plugin/references/threat-actors.md`.
 - Framework category IDs come only from the bundled pinned corpus under `plugin/references/frameworks/` — no live refresh, no IDs invented or recalled from outside the corpus. A reference shortfall is recorded as `reference_gaps` and disclosed, never silently worked around.
-- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes `plugin/references/frameworks/iso-27001-annex-a.md`, the defect-class → ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes three defect-class crosswalks for governance reporting: `plugin/references/frameworks/iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `plugin/references/frameworks/nist-csf-2.0.md` (NIST CSF 2.0) and `plugin/references/frameworks/soc2-cc.md` (SOC 2 Trust Services Criteria); `categories[].framework` admits `ISO-27001`, `NIST-CSF` and `SOC2-TSC`.
 - Committed credential-shaped values are classified by liveness per the defect-class vocabulary (`live` vs `dead-or-placeholder`); the classification and its rationale are stated in the finding.
 
 *Gate: `validate_report.py` vocabulary checks + corpus `must_find`/`must_not_find` matching on `defect_class`.*
@@ -141,12 +141,13 @@ The assembled report passes deterministic structural validation (sections, order
 
 ### OUT-19 — Consumers
 
-Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register; none is a pipeline stage, none adds fields to it, and none performs network access (OUT-14):
+Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register or the run's `.work/` artefacts; none is a pipeline stage, none adds fields to `findings.json`, and none performs network access (OUT-14):
 
 - `plugin/scripts/export_sarif.py` — read-only transform of `findings.json` to SARIF 2.1.0 for code-scanning consumers (stable IDs as fingerprints, evidence anchors as locations, delta status as `baselineState`). `attack_paths[]` stays report-only — no clean SARIF representation exists.
 - `plugin/scripts/ci_gate.py` — the deterministic CI hard gate over a completed run: exits non-zero when the report-QA verdict is `FAIL` or any `New` finding rates Critical/High; `Persisting`, `Resolved`, `Accepted` and `previous_missing` warn, never fail; exit 2 on unreadable inputs.
 - `plugin/scripts/export_workitems.py` — Azure Boards work-item create payloads (POST-ready JSON); posting is the consumer pipeline's job.
 - `plugin/scripts/portfolio_rollup.py` — deterministic cross-repo roll-up of `findings.json` files.
+- `plugin/scripts/export_sbom.py` — read-only transform of `.work/arch-graph.json` `package` nodes to a CycloneDX 1.5 SBOM covering third-party packages only: `package_coordinates` become purl-identified `library` components, `direct` vs transitive is distinguished, and `resolved_via`/`depends_on` edges become the `dependencies` graph. First-party nodes are out of scope; the emitted profile is `plugin/references/sbom-schema.json`.
 
 Interactive mode is the supported invocation path; the headless `devin -p` pattern for CI is documented in `plugin/docs/ci.md`, and the OUT-21 supported surface applies unchanged — the gates and exporters are plain artefact consumers that run anywhere.
 

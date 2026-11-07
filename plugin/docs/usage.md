@@ -80,6 +80,12 @@ overwrites a recorded decision: a duplicate id is refused with the existing
 decision stated. `accepted-risk` and `false-positive` render the finding
 `Accepted` on the next run — presented, never hidden.
 
+## Re-runs and findings delta
+
+Re-running a review against the same output directory tracks delta automatically: when a previous run's `findings.json` is present there, the driver passes it as `--previous` to the aggregation and findings-state steps (`sec_review.py` wires this itself — there is no `--previous` flag on the review command). That is what produces the `New` / `Persisting` / `Resolved` / `Accepted` statuses and the report's "Resolved Since Last Review" section. The delta basis is always the `findings.json` in the same output directory — `<repo>/.devin/sec-review/` by default, or the `--out` directory — the same place this run's `findings.json` is written, so repeat runs delta against each other and `--out` relocates the whole chain.
+
+Pointing the delta at a `findings.json` in a *different* location is a deferred path with no current consumer; the underlying scripts (`aggregate_threat_groups.py`, `findings_state.py`) still accept `--previous` for direct invocation.
+
 ## Exporting findings
 
 Two bundled scripts consume `findings.json` and write files for a downstream

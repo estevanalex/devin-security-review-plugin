@@ -135,6 +135,10 @@ a number is never baselined unexplained. `scout_repo.py` seeds the
 architecture graph from manifests and lockfiles (npm, pnpm, Cargo, and
 workspace detectors); a repo shape it cannot parse produces a sparse graph
 that downstream steps compensate for, not a failure.
+`tools/measure_id_stability.py` re-bases stored findings through
+`findings_state.py` and compares recomputed ID sets — the method used to
+re-measure ID stability after the schema-3.0 basis change without re-running
+the pipeline (a basis-level measurement, not a substitute for fresh runs).
 
 **Repository layout.** The shippable plugin lives in `plugin/`; everything
 else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
@@ -199,17 +203,24 @@ same recurring set produces the same IDs regardless of register order.
 Findings carry optional `risk_after_mitigation`, `cwe[]` and `verification`;
 the register carries optional top-level `derived_units[]` and
 `blast_radius[]`. `defect-classes.md` pins the canonical CWE per class —
-the basis for `cwe[]`, required-when-mapped — and
-`references/frameworks/iso-27001-annex-a.md` is the defect-class →
-ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+the basis for `cwe[]`, required-when-mapped — and the
+`references/frameworks/` defect-class crosswalks map each class to the
+framework control it defeats for governance reporting:
+`iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md`
+(NIST CSF 2.0 subcategories) and `soc2-cc.md` (SOC 2 Trust Services
+Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
+`ISO-27001`, `NIST-CSF` and `SOC2-TSC`, and `validate_report.py`'s
+`FRAMEWORK_SOURCES` now checks cited IDs against all three corpora
+(ISO-27001 was previously enum-admitted but unchecked).
 `migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
 findings.json (`--to`, default `v3`); underivable entries carry forward
 verbatim, marked `legacy`, never dropped (OUT-4).
 
 ### 5. Downstream consumers
 
-Four bundled consumers read `findings.json` or the report; none is a
-pipeline stage and none performs network access (OUT-14):
+Five bundled consumers read `findings.json`, the report, or the run's
+`.work/` artefacts; none is a pipeline stage and none performs network
+access (OUT-14):
 
 - `export_sarif.py` — read-only transform of `findings.json` to SARIF
   2.1.0: stable IDs as `partialFingerprints`, evidence anchors as
@@ -238,6 +249,35 @@ pipeline stage and none performs network access (OUT-14):
   `findings.json` files (explicit paths or `--dir` discovery), keyed on
   `review.repo_name`/`session_id` and sorted for stable diffs; writes
   `portfolio.json` and stops.
+- `export_sbom.py` — read-only transform of `.work/arch-graph.json`
+  `package` nodes to a CycloneDX 1.5 SBOM of third-party packages only:
+  `package_coordinates` become purl-identified `library` components
+  (ecosystem→purl-type map covering npm/PyPI/Maven/NuGet/Go/crates.io/
+  RubyGems/Packagist; unmapped ecosystems emit without a `purl`),
+  `direct` vs transitive rides on `sec-review:direct`, and `resolved_via`
+  chains plus package→package `depends_on` edges become the
+  `dependencies` graph. Deterministic per input (sorted components and
+  edges, no wall-clock reads, no `serialNumber`); first-party nodes are
+  out of scope. Profile documented in `references/sbom-schema.json`;
+  OUT-19 names it the fifth bundled consumer.
+
+### 6. Dependency-vulnerability disclosure
+
+Every report's Coverage and Limitations must state that
+dependency-vulnerability assessment is out of scope — the deprecated
+`reachable-vulnerable-dependency`/`known-exploited-dependency` classes have
+no advisory feed behind them (OUT-14) — that the third-party package
+inventory is captured in `arch-graph.json` (`package` nodes'
+`package_coordinates`), and that the SBOM export plus a downstream scanner
+is the intended path, so "no dependency findings" never reads as "no
+vulnerable dependencies". The canonical wording lives in
+`references/report-template.md` and is mirrored into the driver's
+`appendix.md` write spec, the review skill's Appendix instructions, the
+report-qa pair's audit checklist, and evidence-rules' scope-honesty list.
+`validate_report.py` fails a report whose Coverage and Limitations
+subsection lacks the elements — same severity class as the
+`previous_missing` disclosure check. No schema or OUT-* contract change:
+disclosure wording only (ROADMAP W1.3).
 
 ### 6. Evaluation mode gates and forced sampled mode
 

@@ -150,8 +150,12 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   omitted subsection.
 - **Appendix** — Methodology, Coverage and Limitations (distinguish
   *not present* / *declared only* / *sampled*, each with its method or
-  n-of-N basis), Outstanding QA Defects (the driver's `notes_for_appendix`
-  plus whatever Step-6 remediation could not fix — verbatim), Artefacts.
+  n-of-N basis; plus the dependency-vulnerability disclosure —
+  dependency-vulnerability assessment out of scope, the package inventory
+  captured in `arch-graph.json`, and the SBOM export + downstream scanner
+  as the intended path, per `references/report-template.md`), Outstanding
+  QA Defects (the driver's `notes_for_appendix` plus whatever Step-6
+  remediation could not fix — verbatim), Artefacts.
   The discovery summary's `#### 4. Platform assumptions` table is *moved*
   into Scope and Context — replace the original with a one-line
   cross-reference; never ship both copies.

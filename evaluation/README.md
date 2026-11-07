@@ -274,6 +274,17 @@ reasons unrelated to any change in the plugin. Fixture mode reads
 `--live` exercises the real fetch path and is a smoke test, never a hard gate. It answers
 "does the network code still work", not "is the analysis still correct".
 
+### Measuring ID stability across an ID-basis change
+
+`evaluate.py --baseline` compares the IDs stored in two findings files, which only
+works when both were produced under the same ID basis. After a basis change, older
+results must be re-based before they can be compared: `tools/measure_id_stability.py`
+feeds each run's `findings.json` through `plugin/scripts/findings_state.py` (the sole
+ID authority — it always recomputes rather than trusting stored IDs) and compares the
+recomputed `SR-`/`AP-` ID sets, including a per-(defect_class, anchor) decomposition
+that separates ID instability from run-to-run finding-set variance. See
+`baseline.json`'s `id_stability` section for the accepted numbers and method.
+
 ## Adding a corpus
 
 1. Create `evaluation/corpora/<name>/` with `repo/`, `README.md` and `manifest.json`.

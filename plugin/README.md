@@ -15,7 +15,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - A single Markdown report with fixed sections: Executive Summary, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register and Appendix.
 - Mermaid diagrams showing components, trust boundaries and data flows.
 - A machine-readable `findings.json` register with stable, content-hash IDs and re-run delta tracking (`New`, `Persisting`, `Resolved`, `Accepted`).
-- Scored, citation-backed findings and repo-state-aware mitigations.
+- Scored, citation-backed findings and repo-state-aware mitigations carrying detection guidance.
 - Stack-agnostic discovery guided by a security-control taxonomy, surfacing pre-verified risk candidates for the DFD and threat-model steps.
 - Evidence-first data-flow tracing: flows are read and verified before being drawn, repeated endpoints are sampled as groups, and upstream findings are carried on flows without appearing in the diagrams.
 - Threat modelling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
@@ -107,7 +107,7 @@ See [`docs/extending.md`](docs/extending.md) for the full contributor guide.
 - [`docs/reviewing-platform-controls.md`](docs/reviewing-platform-controls.md) — three-tier control review
 - [`docs/frameworks.md`](docs/frameworks.md) — applied frameworks and pinned versions
 - [`docs/findings-baseline-and-quality.md`](docs/findings-baseline-and-quality.md) — findings scope, stable IDs and quality gate
-- [`docs/ci.md`](docs/ci.md) — running the review in CI: headless invocation, gate exit codes and SARIF publishing
+- [`docs/ci.md`](docs/ci.md) — running the review in CI: headless invocation, gate exit codes, SARIF publishing and SBOM export
 - [`docs/guardrails.md`](docs/guardrails.md) — PreToolUse hook, write scope, and the no-network-access design
 - [`docs/interactive-dfd-scaling-portability.md`](docs/interactive-dfd-scaling-portability.md) — interactive DFD, repo scaling and script portability
 - [`docs/extending.md`](docs/extending.md) — contributor guide
