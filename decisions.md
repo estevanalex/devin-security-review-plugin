@@ -135,6 +135,10 @@ a number is never baselined unexplained. `scout_repo.py` seeds the
 architecture graph from manifests and lockfiles (npm, pnpm, Cargo, and
 workspace detectors); a repo shape it cannot parse produces a sparse graph
 that downstream steps compensate for, not a failure.
+`tools/measure_id_stability.py` re-bases stored findings through
+`findings_state.py` and compares recomputed ID sets — the method used to
+re-measure ID stability after the schema-3.0 basis change without re-running
+the pipeline (a basis-level measurement, not a substitute for fresh runs).
 
 **Repository layout.** The shippable plugin lives in `plugin/`; everything
 else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
@@ -280,6 +284,63 @@ report-qa pair's audit checklist, and evidence-rules' scope-honesty list.
 subsection lacks the elements — same severity class as the
 `previous_missing` disclosure check. No schema or OUT-* contract change:
 disclosure wording only (ROADMAP W1.3).
+
+### 7. Asset criticality (0.2.0 W2.2)
+
+`context.json` `fields.assets[]` entries accept an optional `criticality`
+with the closed enum `crown-jewel | standard | low` — deliberately not
+`high`/`medium`/`low`, which already mean risk ratings in
+`references/risk-matrix.md`. The label is human-declared business
+judgement: `validate_user_inputs.py` enforces the enum at Step 0,
+`identify_assets.py` propagates only valid values from *context* assets
+onto `arch-graph.json` `assets[]` (discovery-proposed and inferred assets
+can never self-declare it — the script drops and records invalid values in
+its stats output rather than propagating them), and
+`scope_graph.py`'s wholesale asset copy carries it into per-group scoped
+graphs unchanged. The threat-model and QA passes consume it as prose input
+to Impact reasoning — crown-jewel may justify a one-band Impact increase
+with a stated business reason, low a one-band decrease only where the data
+classification already supports it — and the report's Business Context
+subsection discloses declared values. `findings.json` is untouched: no
+schema field, no `schema_version` bump; emission into the register is
+demand-gated per the parked-items table. While extending
+`validate_context` to the `fields.*` shape the check actually validates
+(previously it looked for `application_type`/`exposure` at the top level,
+which no schema-conformant `context.json` has — every real file errored;
+the pipeline runs the check fail-soft so this was noise, not a gate).
+
+### 8. Evaluation mode gates and forced sampled mode
+
+`tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
+modes in addition to `full`. The mode is read from `findings.json`
+`review.mode` (or forced with `--mode`); mode results are collected under
+`evaluation/results/<corpus>-<mode>/` carrying the sibling artefacts the
+assertions consume — `diff-scope.json`, `previous-findings.json` (the
+register present before the `--since` run) and the report — and `--all`
+scores them automatically. Diff assertions cover basis ref/SHA disclosure,
+consistent excluded-component disclosure, carry-forward of out-of-diff
+previous findings (never `Resolved`, never dropped), no `New` finding
+anchored outside the diff, and diff-scoped recall (`must_find` anchors
+outside `changed_files` are unscored, not misses). Sampled asserts
+`review.mode == 'sampled'` plus the report's `Discovery mode: sampled`
+header. `evaluation/baseline.json` gains per-corpus `modes` entries —
+`'pending'` until a real run lands, never a fabricated score — and a
+`mode_gates` block recording the assertion contracts; `tools/ci.py`
+envelopes mode findings counts once numeric entries exist.
+
+`tools/prepare_diff_basis.py` produces the synthetic `--since` basis: it
+appends a whitespace-only commit to a materialised corpus (changed files
+chosen deterministically from `expected.json` `must_find` anchors — first
+half by id — or `--files`) and tags the pre-change HEAD, so a diff run has
+a known, finding-neutral changed-file set.
+
+`--sampled` is a new `init`/`preflight.py` flag forcing sampled mode
+regardless of scale thresholds — the explicit-request narrowing
+`SKILL.md` already sanctioned but had no mechanism for. It records
+`triage.scale_mode`/`forced_sampled` provenance and warns when the
+thresholds alone would have selected `full`; it composes with `--since`
+exactly as a large-repository diff run does (diff scopes findings,
+sampled bounds content scanning). Contract: OUT-16/OUT-18 amended.
 
 ## Open Items
 

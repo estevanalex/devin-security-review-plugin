@@ -297,14 +297,19 @@ though the control were effective.
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
 `Critical` only for High × High. Impact claims must follow the data
-classification from Discovery.
+classification from Discovery. Where an affected `arch-graph.json` asset
+carries a declared `criticality` (`crown-jewel`/`standard`/`low`, propagated
+from `context.json` by `identify_assets.py`), the Impact rationale must name
+the asset and its criticality and apply the "Declared asset criticality" rule
+in `references/risk-matrix.md`; absent criticality changes nothing.
 
 The **Likelihood** rationale must answer the `question_to_verify` from the
 `security_finding_candidate` or the DFD bypass question, e.g. "Is there an
 allow-list of permitted types?" → "No; `Type.GetType` is called on the user value
 at `CommandController.cs:76` and passed to `JsonConvert.DeserializeObject` at
 line 95 with no binder." The **Impact** rationale must tie the loss to a data
-class, volume, and blast radius from Discovery.
+class, volume, and blast radius from Discovery — and, where the affected asset
+declares a `criticality`, name it and the business reason it moved the score.
 
 ### 5. Write repo-state-aware mitigations (OUT-8)
 

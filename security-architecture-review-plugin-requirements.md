@@ -120,7 +120,7 @@ The supported runtime surface is **local Devin CLI and Devin Desktop agents only
 
 ### OUT-16 — Coverage disclosure
 
-The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; and every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so.
+The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold or on explicit `--sampled` request, and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; and every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so.
 
 ### OUT-17 — Quality gate
 
@@ -135,7 +135,8 @@ The assembled report passes deterministic structural validation (sections, order
 - **`--interactive`** — pause at defined checkpoints for human correction (DFD corrections persist to `dfd-corrections.md`; business context confirms to `context.json`).
 - **`--out <path>`** — redirect all run output. The triage baseline (`baseline.json`) and `dfd-corrections.md` remain per-repository state regardless.
 - **`--since <ref>`** — scope new-finding derivation to the diff; the default basis is the merge-base against the upstream/target branch, and an explicit ref overrides it. Structural discovery (component inventory, DFD) still describes the repository as it stands; only new-finding derivation is scoped. Delta statuses against the triage baseline and previous run still compute normally (OUT-3).
-- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed.
+- **`--sampled`** — force sampled review mode regardless of the scale thresholds; the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run and coverage disclosure is unchanged (OUT-16).
+- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed. Asset entries in `fields.assets[]` may carry an optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately distinct from risk-rating vocabulary) that informs Impact reasoning and report narrative only; it is never emitted into `findings.json` (emission there is demand-gated), and absent criticality means unchanged behaviour, disclosed as such.
 - Not supported: `--with-external-tools`, `--content-scan-cap`, `--max-history-*`. Content-scan and history-scan caps remain as internal defaults; the git-history secret scan stays enabled by default. Triage is a separate `triage` skill operating on the baseline (OUT-4), not a review flag.
 
 ### OUT-19 — Consumers

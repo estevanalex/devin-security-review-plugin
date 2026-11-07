@@ -14,9 +14,11 @@ baseline.json      Human triage decisions keyed by finding ID. Malformed
                    and expected schema shape.
 
 context.json       Business context (application type, exposure, operators,
-                   data classes). If malformed, discovery starts with no
-                   context and produces generic findings. Checked for valid
-                   JSON and required fields.
+                   data classes, optional assets[]). If malformed, discovery
+                   starts with no context and produces generic findings. Checked
+                   for valid JSON, required fields per
+                   references/context-schema.json, and the per-asset
+                   `criticality` enum (crown-jewel|standard|low).
 
 dfd-corrections.md Optional Markdown with YAML frontmatter corrections to the
                    auto-generated DFD. Checked for valid YAML frontmatter.
@@ -46,8 +48,16 @@ import sys
 BASELINE_DECISION_VALUES = {"accepted-risk", "false-positive", "resolved"}
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-# Required fields for context.json.
-CONTEXT_REQUIRED_FIELDS = {"application_type", "exposure"}
+# Required keys for context.json, per references/context-schema.json: the
+# top-level keys, and the field names that must exist under `fields`.
+CONTEXT_REQUIRED_KEYS = {"schema_version", "fields", "inferred_on"}
+CONTEXT_REQUIRED_FIELD_NAMES = {"application_type", "exposure", "operators", "data_classes"}
+
+# Optional per-asset criticality vocabulary
+# (context-schema.json fields.assets[].value[].criticality). Deliberately NOT
+# high|medium|low -- those words already mean risk ratings
+# (references/risk-matrix.md), and reusing them would collide two signals.
+ASSET_CRITICALITY_VALUES = ("crown-jewel", "standard", "low")
 
 
 def error(msg: str) -> None:
@@ -158,13 +168,57 @@ def validate_context(path: pathlib.Path, verbose: bool) -> int:
         error("context.json must be a JSON object")
         return 1
 
-    missing = CONTEXT_REQUIRED_FIELDS - data.keys()
+    missing = CONTEXT_REQUIRED_KEYS - data.keys()
     for field in sorted(missing):
         error(f"missing required field '{field}'")
         errs += 1
 
+    fields = data.get("fields")
+    if fields is not None and not isinstance(fields, dict):
+        error("'fields' must be an object")
+        errs += 1
+        fields = None
+
+    if isinstance(fields, dict):
+        for name in sorted(CONTEXT_REQUIRED_FIELD_NAMES - fields.keys()):
+            error(f"missing required context field 'fields.{name}'")
+            errs += 1
+
+        # Optional fields.assets[]: each entry may carry a `criticality`
+        # label from a closed enum. An invalid value is rejected here rather
+        # than silently dropped later by identify_assets.py.
+        assets_field = fields.get("assets")
+        if assets_field is not None and not isinstance(assets_field, dict):
+            error("'fields.assets' must be an object with a 'value' array")
+            errs += 1
+        elif isinstance(assets_field, dict):
+            if "value" in assets_field:
+                assets_value = assets_field["value"]
+                if not isinstance(assets_value, list):
+                    error("'fields.assets.value' must be an array of asset objects")
+                    errs += 1
+                else:
+                    for i, asset in enumerate(assets_value):
+                        if not isinstance(asset, dict):
+                            error(f"fields.assets.value[{i}] must be an object")
+                            errs += 1
+                            continue
+                        crit = asset.get("criticality")
+                        if crit is None:
+                            continue
+                        asset_id = asset.get("id", f"index {i}")
+                        if not isinstance(crit, str) or crit not in ASSET_CRITICALITY_VALUES:
+                            error(
+                                f"fields.assets.value[{i}] ({asset_id}): criticality "
+                                f"{crit!r} must be one of {list(ASSET_CRITICALITY_VALUES)} "
+                                "-- high|medium|low are risk ratings, not asset criticality"
+                            )
+                            errs += 1
+                        elif verbose:
+                            ok(f"asset {asset_id}: criticality '{crit}'")
+
     if errs == 0:
-        ok(f"required fields present: {sorted(CONTEXT_REQUIRED_FIELDS)}")
+        ok(f"required fields present: {sorted(CONTEXT_REQUIRED_KEYS)}")
 
     return errs
 
