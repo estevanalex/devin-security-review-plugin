@@ -480,6 +480,7 @@ def validate_references_and_scripts():
             "frameworks/iso-27001-annex-a.md",
             "frameworks/nist-csf-2.0.md",
             "frameworks/soc2-cc.md",
+            "frameworks/owasp-asvs.md",
             "discovery/technology-fingerprints.md",
             "discovery/security-control-taxonomy.md",
             "discovery/secrets-patterns.md",

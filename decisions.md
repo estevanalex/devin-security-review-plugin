@@ -215,6 +215,12 @@ Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
 `migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
 findings.json (`--to`, default `v3`); underivable entries carry forward
 verbatim, marked `legacy`, never dropped (OUT-4).
+`references/frameworks/owasp-asvs.md` pins OWASP ASVS 5.0.0 as a
+defect-class → verification-requirement subset: each class maps to the
+requirement whose satisfaction verifies the remediation, cited in
+`verification` prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` — a
+different attachment point from the governance crosswalks, so no
+`categories[].framework` enum entry and no `FRAMEWORK_SOURCES` row.
 
 ### 5. Downstream consumers
 

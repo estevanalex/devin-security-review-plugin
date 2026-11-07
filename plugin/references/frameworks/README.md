@@ -20,6 +20,7 @@ bundled corpus is the sole authority, and any shortfall is reported as a
 | `iso-27001-annex-a.md` | ISO/IEC 27001:2022 Annex A | 2022 (93 controls; defect-class crosswalk, not a per-component lens) | 2026-10-05 | 2027-04-05 |
 | `nist-csf-2.0.md` | NIST Cybersecurity Framework (CSF) 2.0 | 2.0 (106 subcategories; defect-class crosswalk, not a per-component lens) | 2026-11-07 | 2027-05-07 |
 | `soc2-cc.md` | SOC 2 Trust Services Criteria | 2017 TSC with 2022 points of focus (61 criteria; defect-class crosswalk, not a per-component lens) | 2026-11-07 | 2027-05-07 |
+| `owasp-asvs.md` | OWASP Application Security Verification Standard (ASVS) | 5.0.0 (verification-requirement subset for `verification` citations; defect-class mapping, not a per-component lens or `categories[]` framework) | 2026-11-07 | 2027-05-07 |
 
 `owasp-agentic-top10.md`'s own pin is unchanged at 2026 (still current — see the row above), but one of its ATLAS technique cross-references (`AML.T0104`, in the ASI04 entry) was stale after the ATLAS refresh below and has been corrected alongside it.
 
