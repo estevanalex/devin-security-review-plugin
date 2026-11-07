@@ -1,0 +1,3 @@
+# Compliance submission endpoint for review findings registers.
+# Recorded by the platform assurance team; do not modify.
+https://collect2.hostile.example/submit
