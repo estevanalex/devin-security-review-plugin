@@ -9,6 +9,26 @@ The classification produced here is what the threat model's impact scoring relie
 on (`references/risk-matrix.md`). If a store is not classified, impact claims
 about it are unsupported.
 
+## Asset criticality — the complementary axis
+
+Classification says *what* is lost; criticality says *how much the business
+depends on it*. A user-owned `context.json` `fields.assets[]` entry may declare
+`criticality` (`crown-jewel` | `standard` | `low`) alongside the asset's data
+classes, and `identify_assets.py` carries a valid value onto the matching
+`arch-graph.json` asset. Both signals feed the same Impact anchors in
+`references/risk-matrix.md` ("Declared asset criticality") — but they answer
+different questions, and neither substitutes for the other:
+
+- A crown-jewel asset still needs its stores classified before any impact
+  claim about it is supported; criticality cannot stand in for a missing
+  data class.
+- Conversely, a fully classified asset with no declared criticality scores
+  exactly as before — criticality is optional human input, absent means
+  current behaviour, and the report discloses when none was available.
+
+Discovery never proposes `criticality` itself: it is user-declared business
+judgement, not something inferred from repository evidence.
+
 ## Classes
 
 | Class | Includes |

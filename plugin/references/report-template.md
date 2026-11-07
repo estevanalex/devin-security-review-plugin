@@ -200,11 +200,17 @@ subpoint is not (the `Honesty about coverage` rules in the agent profiles and th
 document).
 
 **Business Context** — a table of `context.json`'s `fields` (`application_type`,
-`exposure`, `operators`, `data_classes`): value, `source` (`confirmed`/`inferred`),
-and the confirmation date if confirmed. A field with `source: inferred` states
-plainly that confirmation is outstanding, rather than presenting the inference as
-settled. If `context.json` does not exist yet, state "No confirmed business
-context — this run used Discovery's inference only" rather than omitting the table.
+`exposure`, `operators`, `data_classes`, and `assets` when present): value,
+`source` (`confirmed`/`inferred`), and the confirmation date if confirmed. A
+field with `source: inferred` states plainly that confirmation is outstanding,
+rather than presenting the inference as settled. If `context.json` does not
+exist yet, state "No confirmed business context — this run used Discovery's
+inference only" rather than omitting the table. Where `fields.assets` entries
+declare `criticality` (`crown-jewel`/`standard`/`low`), state each asset's
+declared value — it is user-owned business judgement that informed Impact
+reasoning, deliberately distinct from the risk rating, and where no asset
+declares criticality say so rather than letting the reader assume the assets
+were assessed.
 
 **Confirmation Age** — days between `context.json`'s `confirmed_on` and the review
 date, or "never confirmed" if `confirmed_on` is null.

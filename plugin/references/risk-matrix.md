@@ -61,6 +61,35 @@ claims should follow the classification, not intuition.
 | **Medium** | Single-tenant or limited-scope data exposure; privilege escalation within a tenant; integrity loss requiring manual correction; availability loss of a significant function; internal-only information disclosure | One tenant's non-regulated data; horizontal escalation within a tenant; corrupted records recoverable from backup; a core feature made unavailable |
 | **Low** | Non-sensitive information disclosure; minor integrity or availability effect; defence-in-depth weakening with no direct consequence; requires an additional unmitigated defect to matter | Framework version disclosed; verbose error without sensitive content; missing security header with no exploitable consequence; dead credential for a decommissioned system |
 
+**Declared asset criticality (optional, human-owned input).** A
+`context.json` `fields.assets[]` entry may declare `criticality` —
+`crown-jewel`, `standard`, or `low` — which `identify_assets.py` carries onto
+the matching `arch-graph.json` asset for the Threat Model and QA passes to
+see. It is a statement about *business* importance — what the asset is worth
+to the organisation — and is deliberately not named `high`/`medium`/`low`:
+those words already mean the risk ratings this matrix produces, and reusing
+them would collide two different signals.
+
+- `crown-jewel` — compromise carries business consequence beyond what the
+  data classes alone show (contractual, regulatory, or revenue exposure the
+  classification does not capture). Where a finding's affected asset is
+  crown-jewel, the Impact rationale must name the asset and its declared
+  criticality, and may score **one band above** what the classification
+  alone would give — with the business reason stated, not just the label.
+- `standard` — a normally important business asset; no adjustment. This is
+  scoring-equivalent to an asset with no declared criticality, but records
+  that a human assessed it.
+- `low` — the asset's compromise is commercially minor. It can support a
+  **one-band reduction** only where the data classification and evidence
+  already point that way; criticality never rescues an unsupported impact
+  claim, and never pulls Impact below what the classified data warrants.
+
+Criticality is user-maintained input, not something the review infers:
+absent means current behaviour, and where no `context.json` criticality was
+available the report discloses that rather than implying the assets were
+assessed. The label never appears in `findings.json` — it informs the prose
+rationale and the register's ordering through the Impact rating only.
+
 **Secrets guidance — liveness-dependent floor.** A committed secret's impact
 depends on what it authenticates to and whether it is live. Apply this floor:
 

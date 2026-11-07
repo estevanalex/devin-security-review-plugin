@@ -93,7 +93,10 @@ consolidated Threat Model section and findings register.
 4. **QA-check** references for every `Critical` and `High` finding and a sample of
    others. Open the cited files; reject or re-score unsupported claims.
 5. **Refine scoring rationale** so every `likelihood` and `impact` explains the score
-   rather than restating it.
+   rather than restating it — including any declared asset `criticality`
+   (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from
+   `context.json`) cited in an impact rationale, applied per
+   `references/risk-matrix.md`'s "Declared asset criticality" rule.
 6. **Refine mitigations** to be repo-state-aware: cite an existing pattern or flag
    greenfield — and ensure each carries **detection guidance**: a concrete
    detection signal grounded in the repository's actual logging and telemetry

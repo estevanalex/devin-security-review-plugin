@@ -83,6 +83,46 @@ Re-running a review against the same output directory tracks delta automatically
 
 Pointing the delta at a `findings.json` in a *different* location is a deferred path with no current consumer; the underlying scripts (`aggregate_threat_groups.py`, `findings_state.py`) still accept `--previous` for direct invocation.
 
+## Business context (`context.json`)
+
+`<repo>/.devin/sec-review/context.json` is user-owned business context the
+review reads when present: application type, exposure, operators, data
+classes, and an optional `fields.assets[]` list. The plugin keeps it fresh
+through a six-state lifecycle (absent/fresh/stale-calendar/stale-drift/
+inferred/confirmed) maintained by `context_state.py`; `--interactive` runs
+pause to confirm inferred fields. Its absence is disclosed in the report —
+it never blocks a run.
+
+Each `fields.assets[]` entry follows the `arch-graph.json` asset shape and
+may carry an optional **`criticality`**:
+
+```json
+{
+  "id": "asset:orders",
+  "name": "Orders",
+  "data_classes": ["financial", "pii"],
+  "worst_case": "Exposure or manipulation of financial tenant data.",
+  "stored_in": ["datastore:orders"],
+  "criticality": "crown-jewel"
+}
+```
+
+- **Enum:** `crown-jewel` | `standard` | `low` — deliberately *not*
+  `high`/`medium`/`low`, which already mean risk ratings in the findings
+  register. `validate_user_inputs.py` flags any other value as an input
+  error before subagents run.
+- **Effect:** criticality feeds Impact reasoning in the threat-model and QA
+  passes and the report narrative — a `crown-jewel` asset can justify a
+  one-band Impact increase with a stated business reason, `low` a one-band
+  decrease only where the data classification already supports it.
+  `standard` scores the same as no criticality but records that a human
+  assessed the asset.
+- **Scope:** prose reasoning only. `criticality` is never emitted into
+  `findings.json`, and absent means current behaviour — existing
+  `context.json` files need no changes.
+- **Provenance:** only `context.json` assets may declare it; assets the
+  plugin infers or Discovery proposes never carry the field.
+
 ## Exporting findings
 
 Two bundled scripts consume `findings.json` and write files for a downstream
