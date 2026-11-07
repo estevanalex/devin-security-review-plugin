@@ -135,6 +135,10 @@ a number is never baselined unexplained. `scout_repo.py` seeds the
 architecture graph from manifests and lockfiles (npm, pnpm, Cargo, and
 workspace detectors); a repo shape it cannot parse produces a sparse graph
 that downstream steps compensate for, not a failure.
+`tools/measure_id_stability.py` re-bases stored findings through
+`findings_state.py` and compares recomputed ID sets — the method used to
+re-measure ID stability after the schema-3.0 basis change without re-running
+the pipeline (a basis-level measurement, not a substitute for fresh runs).
 
 **Repository layout.** The shippable plugin lives in `plugin/`; everything
 else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
