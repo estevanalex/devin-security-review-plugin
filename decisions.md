@@ -279,7 +279,7 @@ subsection lacks the elements — same severity class as the
 `previous_missing` disclosure check. No schema or OUT-* contract change:
 disclosure wording only (ROADMAP W1.3).
 
-### 6. Evaluation mode gates and forced sampled mode
+### 7. Evaluation mode gates and forced sampled mode
 
 `tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
 modes in addition to `full`. The mode is read from `findings.json`
