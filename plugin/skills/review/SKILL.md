@@ -13,7 +13,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled] [<repo-path>]"
 user-invocable: true
 model: swe
 triggers:
@@ -47,7 +47,7 @@ not to decide what runs next.
 2. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled]
 ```
 
 It prints `<work_dir>` on stderr and the first action as JSON on stdout.
@@ -100,6 +100,7 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--interactive` | Three checkpoints, surfaced as `ask_user` actions: context and scope after Discovery, DFD corrections after Data Flow, findings triage after consolidation |
 | `--out <path>` | Write the report, findings and work directory there instead of `<repo>/.devin/sec-review/` (OUT-18). The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repo — they are per-repository state, not run output |
 | `--since [<ref>]` | Diff-scoped review (OUT-18). New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
+| `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `<repo-path>` | Target repository; defaults to cwd |
 
 ## Run banner
@@ -198,8 +199,8 @@ The todo list tracks step state; these lines carry the numbers.
 Default to full coverage. Never switch to `sampled`, downgrade a subagent
 model, skip a phase, or reduce the framework list to save cost — the only
 legitimate narrowing is preflight's own `mode: sampled` (`file_count >
-150,000` or `service_count > 20`), an explicit `--since` diff scope, or an
-explicit user request.
+150,000` or `service_count > 20`), an explicit `--sampled` request, an
+explicit `--since` diff scope, or an explicit user request.
 
 **Context discipline — the core design constraint.** Subagents write section
 files and return short manifests. Never read a full section file into context;
