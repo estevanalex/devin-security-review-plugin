@@ -45,7 +45,7 @@ Every factual claim cites a file path and line, or a config key, that supports i
 - `defect_class` comes only from `plugin/references/defect-classes.md`; the **most specific applicable class** must be used (e.g. missing network segmentation is `unpinned-exposure-property`, not a generic entry-point class).
 - Actors come only from `plugin/references/threat-actors.md`.
 - Framework category IDs come only from the bundled pinned corpus under `plugin/references/frameworks/` — no live refresh, no IDs invented or recalled from outside the corpus. A reference shortfall is recorded as `reference_gaps` and disclosed, never silently worked around.
-- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes `plugin/references/frameworks/iso-27001-annex-a.md`, the defect-class → ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes three defect-class crosswalks for governance reporting: `plugin/references/frameworks/iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `plugin/references/frameworks/nist-csf-2.0.md` (NIST CSF 2.0) and `plugin/references/frameworks/soc2-cc.md` (SOC 2 Trust Services Criteria); `categories[].framework` admits `ISO-27001`, `NIST-CSF` and `SOC2-TSC`.
 - Committed credential-shaped values are classified by liveness per the defect-class vocabulary (`live` vs `dead-or-placeholder`); the classification and its rationale are stated in the finding.
 
 *Gate: `validate_report.py` vocabulary checks + corpus `must_find`/`must_not_find` matching on `defect_class`.*

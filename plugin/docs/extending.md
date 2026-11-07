@@ -39,6 +39,8 @@ The validator checks frontmatter validity, tool and model names, permission-rule
 
 If the framework does not alter requirements but only adds reference material, declare it in the relevant skill's Reference Files table and add the file to `plugin/references/frameworks/`.
 
+**Defect-class crosswalks are different.** Governance crosswalks — files that map each `defect_class` to a framework control for compliance reporting (`iso-27001-annex-a.md`, `nist-csf-2.0.md`, `soc2-cc.md`) — are *not* per-component lenses: do not add them to `applicable_frameworks`, the threat-model Reference Files table, or `plugin/scripts/sec_review.py`'s framework defaults. They attach through `findings.json`'s `categories[].framework` instead: add the framework ID to the enum in `plugin/references/findings-schema.json`, an extraction entry in `FRAMEWORK_SOURCES` in `plugin/scripts/validate_report.py`, a row in `plugin/references/frameworks/README.md`'s Currency table, and completeness coverage in `tests/test_crosswalks.py`.
+
 ### Refreshing a `review-by` date
 
 `python tools/validate-sec-review-plugin.py` warns when a bundled framework file's `review-by` date has passed. When it does:

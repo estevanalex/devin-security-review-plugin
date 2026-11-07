@@ -1378,7 +1378,10 @@ ACTOR_ROW_RE = re.compile(r"^\|\s*`([a-z0-9_]+)`", re.MULTILINE)
 # bare single letter in its "Category reference" table; the OWASP lists are
 # year-qualified (A05:2025, API4:2023, LLM01:2026); OWASP-AGENTIC uses ASI-nn;
 # MITRE-ATT&CK uses T-nnnn(.nnn) and TA-nnnn; MITRE-ATLAS namespaces the same
-# shape under 'AML.'; CSA-MAESTRO uses its seven layer codes L1..L7.
+# shape under 'AML.'; CSA-MAESTRO uses its seven layer codes L1..L7; the three
+# governance crosswalks use Annex A 'A.<n>.<n>' controls (ISO-27001), CSF 2.0
+# '<FN>.<CAT>-<nn>' subcategories (NIST-CSF), and TSC '<series>.<n>' criteria
+# (SOC2-TSC -- CC/PI/A/C/P series prefixes).
 FRAMEWORK_SOURCES: dict[str, tuple[str, re.Pattern]] = {
     "STRIDE": ("stride-per-element.md", re.compile(r"^\|\s*([STRIDE])\s*\|", re.MULTILINE)),
     "OWASP-WEB": ("owasp-web-top10.md", re.compile(r"\bA\d{2}:20\d{2}\b")),
@@ -1388,6 +1391,9 @@ FRAMEWORK_SOURCES: dict[str, tuple[str, re.Pattern]] = {
     "MITRE-ATTACK": ("mitre-attack-subset.md", re.compile(r"\bT[A]?\d{4}(?:\.\d{3})?\b")),
     "MITRE-ATLAS": ("mitre-atlas-techniques.md", re.compile(r"\bAML\.(?:TA?)\d+(?:\.\d+)?\b")),
     "CSA-MAESTRO": ("csa-maestro-layers.md", re.compile(r"\bL[1-7]\b")),
+    "ISO-27001": ("iso-27001-annex-a.md", re.compile(r"\bA\.\d+\.\d+\b")),
+    "NIST-CSF": ("nist-csf-2.0.md", re.compile(r"\b(?:GV|ID|PR|DE|RS|RC)\.[A-Z]{2}-\d{2}\b")),
+    "SOC2-TSC": ("soc2-cc.md", re.compile(r"\b(?:CC\d{1,2}|PI\d{1,2}|[ACP]\d{1,2})\.\d{1,2}\b")),
 }
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d+\b")
