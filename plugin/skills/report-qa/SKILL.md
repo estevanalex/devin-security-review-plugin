@@ -119,7 +119,14 @@ the quality gate**, even when the mechanical ID checks passed.
 
 For dependency findings, check every claim stands on repository evidence —
 no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this
-pipeline has no advisory data source to verify one.
+pipeline has no advisory data source to verify one. And check the Appendix's
+Coverage and Limitations carries the dependency-vulnerability disclosure:
+assessment out of scope (the two deprecated dependency defect classes; no
+advisory feed, OUT-14), the package inventory captured in `arch-graph.json`,
+and the SBOM export plus a downstream scanner as the intended path — its
+absence is a defect to record, and `validate_report.py` already fails the
+structural gate on it, so spend the reading pass on whether the wording
+carries all three elements.
 
 ### 4. Reconcile manifest counts
 

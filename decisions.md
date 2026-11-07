@@ -251,6 +251,24 @@ access (OUT-14):
   out of scope. Profile documented in `references/sbom-schema.json`;
   OUT-19 names it the fifth bundled consumer.
 
+### 6. Dependency-vulnerability disclosure
+
+Every report's Coverage and Limitations must state that
+dependency-vulnerability assessment is out of scope — the deprecated
+`reachable-vulnerable-dependency`/`known-exploited-dependency` classes have
+no advisory feed behind them (OUT-14) — that the third-party package
+inventory is captured in `arch-graph.json` (`package` nodes'
+`package_coordinates`), and that the SBOM export plus a downstream scanner
+is the intended path, so "no dependency findings" never reads as "no
+vulnerable dependencies". The canonical wording lives in
+`references/report-template.md` and is mirrored into the driver's
+`appendix.md` write spec, the review skill's Appendix instructions, the
+report-qa pair's audit checklist, and evidence-rules' scope-honesty list.
+`validate_report.py` fails a report whose Coverage and Limitations
+subsection lacks the elements — same severity class as the
+`previous_missing` disclosure check. No schema or OUT-* contract change:
+disclosure wording only (ROADMAP W1.3).
+
 ## Open Items
 
 None.

@@ -409,6 +409,19 @@ scan that hit its sampled-mode cap, subagent coverage gaps declared in
 manifests) and any limitation a reader needs to weigh the findings against —
 stated plainly rather than silently absent.
 
+Every run also carries the dependency-vulnerability disclosure here, whether
+or not any dependency finding exists: dependency-vulnerability assessment is
+**out of scope** — the `reachable-vulnerable-dependency` and
+`known-exploited-dependency` defect classes are deprecated because the plugin
+performs no advisory lookups (OUT-14). The third-party package inventory *is*
+captured — `arch-graph.json` `package` nodes carry `package_coordinates`
+(ecosystem, name, version, direct vs transitive, `resolved_via`) — and the
+intended path is the SBOM export (`export_sbom.py`, CycloneDX JSON) consumed
+by a downstream vulnerability scanner. State plainly that the absence of
+dependency findings in this report must not be read as the absence of
+vulnerable dependencies; `validate_report.py` fails a report whose Coverage
+and Limitations subsection does not carry this disclosure.
+
 ### Outstanding QA Defects
 Defects the QA gate raised that were not fixed in the remediation round, recorded
 verbatim (OUT-17). If the gate passed clean, state "QA gate passed — no
