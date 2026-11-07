@@ -41,9 +41,10 @@ _Avoid_: exploit chain, attack tree
 A finding's re-run state: `New`, `Persisting`, `Resolved`, or `Accepted`.
 
 **Discovery mode**:
-How much of the repository the review covers: `full`, `sampled` (only
-above the documented scale threshold, always disclosed), or `diff`
-(`--since` scopes new-finding derivation).
+How much of the repository the review covers: `full`, `sampled` (above
+the documented scale threshold, or forced by the explicit `--sampled`
+request — always disclosed), or `diff` (`--since` scopes new-finding
+derivation).
 
 **Triage baseline**:
 The user-owned `<repo>/.devin/sec-review/baseline.json` recording human

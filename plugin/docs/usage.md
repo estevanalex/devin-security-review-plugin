@@ -126,19 +126,26 @@ may carry an optional **`criticality`**:
 - **Provenance:** only `context.json` assets may declare it; assets the
   plugin infers or Discovery proposes never carry the field.
 
-## Exporting findings
+## Exporting findings and inventories
 
-Two bundled scripts consume `findings.json` and write files for a downstream
-pipeline. Neither touches the network (OUT-14): posting work items to Azure
-Boards or publishing a roll-up is the consumer's job.
+Bundled scripts turn a completed run's artefacts into files for a downstream
+pipeline. None of them touches the network (OUT-14): posting work items,
+publishing SARIF or a roll-up, or scanning the SBOM is the consumer's job.
+
+Three consumers read `findings.json`:
 
 ```bash
+# SARIF 2.1.0 for code-scanning platforms — stable ids as partialFingerprints,
+# evidence anchors as locations, delta status as baselineState
+python plugin/scripts/export_sarif.py \
+    --findings .devin/sec-review/findings.json --out results.sarif
+
 # Azure Boards work-item create payloads — one `{"fields": {...}}` per
 # finding, POST-ready for .../wit/workitems/$Bug?api-version=7.1
 python plugin/scripts/export_workitems.py \
     --findings .devin/sec-review/findings.json --out workitems.json
 
-# Narrow the export: explicit statuses, or a minimum risk rating
+# Narrow the work-item export: explicit statuses, or a minimum risk rating
 python plugin/scripts/export_workitems.py --findings .devin/sec-review/findings.json \
     --out workitems.json --status-filter New,Persisting --min-risk High
 
@@ -148,9 +155,26 @@ python plugin/scripts/portfolio_rollup.py --out portfolio.json \
     repo-a/.devin/sec-review/findings.json repo-b/.devin/sec-review/findings.json
 ```
 
-By default `Resolved` and `Accepted` findings are excluded from the export —
-they are already triaged. Each payload tags the work item with `SR-<id>` and
-carries the stable ID under `sec-review.FindingId`; a consumer should query
+A fourth consumer reads the run's `.work/arch-graph.json` instead — the
+reviewed package inventory — and emits a CycloneDX 1.5 SBOM covering
+third-party packages only (purl-identified components, direct vs transitive,
+the dependency graph):
+
+```bash
+python plugin/scripts/export_sbom.py \
+    --graph .devin/sec-review/.work/arch-graph.json --out sbom.cdx.json
+```
+
+Feed the SBOM to whatever vulnerability scanner your pipeline uses — that is
+the intended path for dependency-vulnerability coverage, which the review
+deliberately does not perform itself (see the report's Coverage and
+Limitations disclosure). The output profile is documented in
+`references/sbom-schema.json`.
+
+For the work-item export specifically: by default `Resolved` and `Accepted`
+findings are excluded — they are already triaged. Each payload tags the work
+item with `SR-<id>` and carries the stable ID under `sec-review.FindingId`;
+a consumer should query
 existing work items by that tag before creating, so re-exports stay
 idempotent. `portfolio_rollup.py` emits per-repo counts by rating and status
 plus the sorted Critical/High ID list, with totals across the portfolio.

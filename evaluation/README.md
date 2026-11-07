@@ -31,7 +31,8 @@ evaluation/
 │       ├── advisories.fixture.json  deterministic advisory data (optional)
 │       └── repo/                  the synthetic repository content
 └── results/
-    └── <date>.json            harness output
+    ├── <corpus>.json           per-corpus harness output
+    └── <corpus>-<mode>/        mode-scoped run artefacts (`diff`, `sampled`)
 ```
 
 ## Corpus rules
@@ -73,11 +74,11 @@ repository.
 scoring harness that ran arbitrary Python from each corpus directory would be a code
 execution surface inside the tool whose purpose is finding those.
 
-`scripts/materialise_corpus.py` performs this materialisation — copy, rename, then
+`tools/materialise_corpus.py` performs this materialisation — copy, rename, then
 `git init` and replay the declared commits — for any corpus:
 
 ```bash
-python scripts/materialise_corpus.py --corpus mono-node-ts --out /tmp/mono-node-ts
+python tools/materialise_corpus.py --corpus mono-node-ts --out /tmp/mono-node-ts
 ```
 
 It defaults to a fresh temporary directory if `--out` is omitted, refuses to
@@ -142,29 +143,29 @@ plugin against the materialised directory, then score the resulting
 `findings.json`:
 
 ```bash
-python scripts/materialise_corpus.py --corpus mono-node-ts --out /tmp/mono-node-ts
+python tools/materialise_corpus.py --corpus mono-node-ts --out /tmp/mono-node-ts
 # Run `security-architecture-review /tmp/mono-node-ts` (a real plugin invocation —
 # this step is not automated by this harness), then copy the resulting
 # findings.json to evaluation/results/mono-node-ts.json, then:
-python scripts/evaluate.py --corpus mono-node-ts --findings evaluation/results/mono-node-ts.json
+python tools/evaluate.py --corpus mono-node-ts --findings evaluation/results/mono-node-ts.json
 rm -rf /tmp/mono-node-ts   # delete the materialised directory once done — see above
 ```
 
 ```bash
 # Score every corpus that already has an evaluation/results/<corpus>.json
-python scripts/evaluate.py --all
+python tools/evaluate.py --all
 
 # One corpus, verbose
-python scripts/evaluate.py --corpus mono-node-ts --verbose
+python tools/evaluate.py --corpus mono-node-ts --verbose
 
 # Score a review that has already run, without re-running the pipeline
-python scripts/evaluate.py --corpus mono-node-ts --findings <path-to-findings.json>
+python tools/evaluate.py --corpus mono-node-ts --findings <path-to-findings.json>
 
 # Confirm the real network path still works (not a hard gate)
-python scripts/evaluate.py --corpus mono-node-ts --live
+python tools/evaluate.py --corpus mono-node-ts --live
 
 # The regression hard gate
-python scripts/ci.py
+python tools/ci.py
 ```
 
 ## Diff and sampled mode runs
@@ -200,8 +201,8 @@ materialisation, so the changed-file set is known exactly and cannot alter
 any finding (anchors are file-level; line numbers never match):
 
 ```bash
-python scripts/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
-python scripts/prepare_diff_basis.py --repo /tmp/python-fastapi --corpus python-fastapi
+python tools/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
+python tools/prepare_diff_basis.py --repo /tmp/python-fastapi --corpus python-fastapi
 #   -> prints {"basis_ref": "eval-diff-basis", "basis_sha": ..., "changed_files": [...]}
 
 # 1. Full run first — its findings.json becomes the diff run's --previous.
@@ -219,7 +220,7 @@ cp /tmp/python-fastapi-review/findings.json evaluation/results/python-fastapi-di
 cp /tmp/python-fastapi-review/.work/diff-scope.json evaluation/results/python-fastapi-diff/
 cp /tmp/python-fastapi-review/previous-findings.json evaluation/results/python-fastapi-diff/
 cp /tmp/python-fastapi-review/security-review-*.md evaluation/results/python-fastapi-diff/
-python scripts/evaluate.py --corpus python-fastapi \
+python tools/evaluate.py --corpus python-fastapi \
     --findings evaluation/results/python-fastapi-diff/findings.json
 ```
 
@@ -246,13 +247,13 @@ small synthetic corpora rather than only on repositories above the scale
 threshold:
 
 ```bash
-python scripts/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
+python tools/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
 /security-architecture-review:review --sampled \
     --out /tmp/python-fastapi-sampled /tmp/python-fastapi
 mkdir -p evaluation/results/python-fastapi-sampled
 cp /tmp/python-fastapi-sampled/findings.json evaluation/results/python-fastapi-sampled/
 cp /tmp/python-fastapi-sampled/security-review-*.md evaluation/results/python-fastapi-sampled/
-python scripts/evaluate.py --corpus python-fastapi \
+python tools/evaluate.py --corpus python-fastapi \
     --findings evaluation/results/python-fastapi-sampled/findings.json
 ```
 
@@ -292,7 +293,7 @@ that separates ID instability from run-to-run finding-set variance. See
 3. Write `expected.json` against `expected-schema.json`, with a `why` for every
    assertion.
 4. Add `advisories.fixture.json` if the corpus exercises dependency risk.
-5. Run `python scripts/evaluate.py --corpus <name> --verbose`.
+5. Run `python tools/evaluate.py --corpus <name> --verbose`.
 6. Record accepted scores in `baseline.json` (the evaluation baseline) once the
    result is understood. **Do not add a number to the evaluation baseline you
    cannot explain** — that converts a bug into an expectation.

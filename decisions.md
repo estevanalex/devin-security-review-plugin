@@ -152,7 +152,9 @@ controlled-egress allowlist that guarded it; external-tool result ingest;
 the session-archive subsystem; the `PostToolUse` exec-audit hook
 (declarative-only, could not enforce); and the `--triage`,
 `--with-external-tools`, `--content-scan-cap`, `--max-history-*` flags.
-The sentinel-file mechanism survives for interactive checkpoint state only.
+The sentinel-file mechanism survives as the write guard's per-run
+activation signal — armed by `preflight.py`, enforced by `hook_guard.py` —
+not for interactive checkpoints, which run on driver state.
 
 ### 2. Canonical vocabulary
 
@@ -178,8 +180,10 @@ scope), and `findings_state.py --diff-scope` keeps OUT-3 honest: candidates
 anchored entirely outside the diff are not emitted as `New`, and previous
 findings outside the diff carry forward as `Persisting`/`Accepted` rather
 than `Resolved`. `findings.json` gains no fields; `review.mode` gains the
-`diff` enum value. `diff_graph.py` (the arch-graph structural diff) exists
-but is deliberately unwired — it compares graph snapshots, not file diffs.
+`diff` enum value. `diff_graph.py` produces the arch-graph drift report
+(`arch-graph-diff.json`/`.md`) at Step 2c — it compares graph snapshots,
+not file diffs, and surfaces removed/weakened controls in the Executive
+Summary.
 
 `scripts/record_decision.py` is the single mechanism for recording a
 decision into the user-owned triage baseline: the `triage` skill routes

@@ -14,37 +14,33 @@ from `agents/<name>-subagent.md` first.
 | `discovery-subagent` | `gpt-5.6-luna-high` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | `discovery-summary.md`, `dfd-summary.md`, `discovery-manifest.json` (with `security_finding_candidates[]`, `summary_pointers`, `applicable_frameworks`, `flows[]`/`candidate_ids`, `dfd_summary_pointers`, `graph_additions`) |
 | `threat-model-subagent` | `gpt-5.6-luna-high` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | per-group `threat-model-summary.md`, `threat-model-manifest.json`, `findings.json` under `threat-groups/<name>/`, with group-suffixed `SR-PENDING-*` IDs |
 | `threat-model-qa-subagent` | `gpt-5.6-terra-medium` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | consolidated `threat-model-summary.md`, `threat-model-manifest.json`, `findings.json`, `qa-decisions.json` in `<output-dir>/.work/` |
-| `report-qa-subagent` | `sonnet` | `read`, `grep`, `glob` (**no write**) | QA audit manifest (returned inline) |
+| `report-qa-subagent` | `sonnet` | `read`, `grep`, `glob` (**no write**) | QA audit manifest persisted at `.work/report-qa-response.txt` (also returned inline) |
 
 For multiple component groups, the threat-model step writes per-group files under `<output-dir>/.work/threat-groups/<name>/` with group-suffixed `SR-PENDING-*` IDs. `scripts/aggregate_threat_groups.py` mechanically collects the per-group `findings.json` files into `findings-aggregated.json` and `threat-qa-task.json` (which also carries `arch_graph_path`). The aggregation is non-destructive: no finding is dropped, merged or rewritten. There is no separate aggregated narrative document any more — each finding's `description` is its narrative, rendered directly into the Findings Register (retired `### Threat Narrative by Component`; see the decision in `decisions.md`). `scripts/anchor_findings.py` maps each finding's evidence to graph nodes/edges and produces `findings-anchored.json`. The `threat-model-qa-subagent` reads the aggregated findings, consolidates and correlates them against the actual code — including confirming any multi-hop attack paths it identifies organically during correlation — and writes a consolidated `findings.json` (with an `attack_paths[]` array for confirmed chains) and `threat-model-summary.md` with new `SR-PENDING-*` and `AP-PENDING-*` IDs. `scripts/findings_state.py` assigns stable IDs and delta for both finding and attack-path IDs, `scripts/repair_citations.py` fixes bare, doubled, and generated-file citations, `scripts/remap_pending_ids.py` rewrites both placeholder families in the Markdown, and `scripts/sort_findings.py` sorts the final register. `scripts/list_assessed_without_findings.py` computes the "### Components Assessed — No Findings" subsection. `scripts/finalize_report.py` then builds `sections.json`, assembles the Markdown report, and runs `validate_report.py` in one deterministic script. There is no deterministic fallback path for consolidation: the old `merge_threat_model` script was retired once mechanical narrative assembly made it redundant.
 
 Pipeline:
 
 ```
-preflight (guard install + self-test, matcher coverage, scale triage, sentinel)
-  -> validate_user_inputs.py -> write-guard probe (hook receipts; aborts unarmed)
-  -> derive_units.py (deployable units) -> scout_repo.py (repo-index, repo-facts, arch-graph)
-  -> scan_history.py (history-secrets) [default, with caps]
-  -> render_dfd.py (arch-graph diagram)
-  -> plan_review.py (review-plan, deferred units)
-  -> Discovery + DFD (one subagent, gpt-5.6-luna-high)  ->  [interactive checkpoint 2b]
-  -> merge_dfd_graph_edges.py (graph additions)
-  -> diff_graph.py (arch-graph-diff vs previous run)
-  -> identify_assets.py + seed_controls_actors.py (assets, controls, actors)
-  -> prepare_threat_tasks.py --auto-scope + scope_graph.py (per-group tasks/scoped graphs)
+preflight (guard + exec-telemetry install, self-test, matcher coverage, scale triage, sentinel)
+  -> validate_user_inputs.py -> write-guard probe (hook receipts; aborts unarmed/inconclusive)
+  -> scout_repo.py (repo-index, repo-facts, arch-graph) -> derive_units.py (deployable units)
+  -> render_dfd.py (arch-graph diagram) -> scan_history.py (history-secrets, capped)
+  -> Discovery + DFD (one subagent, gpt-5.6-luna-high)  ->  verify_manifest.py
+  -> [interactive only] context_state.py + plan_review.py (context confirm, review-plan)
+  -> [interactive only] DFD correction gate (Step 2b)
+  -> merge_dfd_graph_edges.py -> identify_assets.py -> seed_controls_actors.py -> diff_graph.py (drift vs previous run)
+  -> group_components.py -> scope_group_facts.py -> prepare_threat_tasks.py + scope_graph.py (per-group tasks/scoped graphs)
   -> Threat Model (per group, gpt-5.6-luna-high)
-  -> verify_threat_groups.py
-  -> check_adjudication_coverage.py (starved-group retry)
-  -> aggregate_threat_groups.py
-  -> anchor_findings.py
+  -> verify_threat_groups.py -> check_adjudication_coverage.py (starved-group retry)
+  -> merge_threat_graph_annotations.py -> aggregate_threat_groups.py -> anchor_findings.py
   -> Threat Model QA (consolidation, gpt-5.6-terra-medium)
   -> repair_citations.py
-  -> findings_state.py  ->  remap_pending_ids.py  ->  sort_findings.py
+  -> findings_state.py  ->  remap_pending_ids.py  ->  sort_findings.py -> link_tenancy_findings.py
   -> findings delta vs triage baseline
-  -> list_assessed_without_findings.py
+  -> list_assessed_without_findings.py -> residual_risk_rollup.py
   -> finalize_report.py (sections.json, assemble, validate, copy findings)
-  -> quality gate (validator + report-qa-subagent)
-  -> one remediation round  ->  final report
+  -> quality gate (validator + report-qa-subagent + validate_citations.py)
+  -> one remediation round  ->  final report -> cleanup_review.py
 ```
 
 `discovery-subagent` and `threat-model-subagent` run on `gpt-5.6-luna-high`; the threat-model step runs once per component group. The upstream discovery manifest surfaces candidates and flows, while the higher-capability model is used for systematic inventory, diagram construction, and per-group threat enumeration. `threat-model-qa-subagent` runs on `gpt-5.6-terra-medium` because cross-group consolidation, semantic deduplication, and reference verification carry the most reasoning load and the highest cost of error. A human maintainer may override the `model` field in any profile; the orchestrator must not change models or skip steps on its own.
@@ -76,7 +72,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/scope_graph.py` | Extract a deterministic, per-group 3-hop scoped graph from the full `arch-graph.json` |
 | `scripts/prepare_threat_tasks.py` | Write one `threat-model-task.json` per group, pointing at its scoped graph |
 | `scripts/group_components.py` | Split the discovery component inventory into per-group modelling sets and exclude test-only components |
-| `scripts/verify_threat_groups.py` | Validate that every group produced required outputs and the consolidated section covers all components |
+| `scripts/verify_threat_groups.py` | Validate that every group produced required outputs; reconcile manifest counts against findings; with `--merged-section`, flag findings naming components absent from `component-groups.json` |
 | `scripts/check_adjudication_coverage.py` | Detect starved groups (nonzero scoped candidates, zero processed) and retry once |
 | `scripts/aggregate_threat_groups.py` | Non-destructively collect per-group `findings.json` and threat-model summaries |
 | `scripts/anchor_findings.py` | Map finding evidence to graph nodes/edges and fill `rationale.graph_node` / `rationale.graph_edge` |
@@ -89,6 +85,29 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/finalize_report.py` | Sort, insert no-findings list, insert the exec-call telemetry disclosure into Coverage and Limitations, build `sections.json`, assemble the report, and run the quality gate |
 | `scripts/validate_report.py` | Structural quality gate |
 | `scripts/validate_user_inputs.py` | Validate `baseline.json`, `context.json`, and `dfd-corrections.md` before subagents run |
+| `scripts/sec_review.py` | Pipeline driver and single entry point (`init`/`next`/`done`/`status`/`run`/`scripts`) emitting typed actions the review skill executes verbatim |
+| `scripts/hook_guard.py` | Fail-closed `PreToolUse` write guard; writes probe receipts the guard-arming probe consumes |
+| `scripts/exec_telemetry.py` | `PreToolUse` exec-call counter appending to `exec-calls.log` — counts, never gates |
+| `scripts/context_state.py` | Six-state lifecycle manager for the user-owned `context.json` business context |
+| `scripts/verify_manifest.py` | Verify (and `--repair`) a subagent's handoff manifest — required keys, cp1252 mojibake |
+| `scripts/persist_subagent_output.py` | Persist subagent output returned inline when `write` was unavailable |
+| `scripts/normalize_manifest_counts.py` | Coerce whole-number float counts in a manifest to integers |
+| `scripts/scope_group_facts.py` | Partition `repo-facts.json`'s high-volume categories per component group |
+| `scripts/merge_threat_graph_annotations.py` | Merge per-group `graph-annotations.json` sidecars into `arch-graph.json` |
+| `scripts/link_tenancy_findings.py` | Cross-reference the Tenancy Model table with the finalised register |
+| `scripts/residual_risk_rollup.py` | Executive Summary residual-risk roll-up from `findings.json` (OUT-10) |
+| `scripts/validate_citations.py` | Validate findings citations resolve to real repository locations |
+| `scripts/plan_sections.py` | Build the section manifest `assemble_report.py` consumes |
+| `scripts/assemble_report.py` | Concatenate section files into the final report |
+| `scripts/cleanup_review.py` | Remove the sentinel, probe receipts and exec-call log at session end |
+| `scripts/migrate_baseline.py` | Migrate a triage `baseline.json` onto a newer finding-ID basis |
+| `scripts/verify_graph.py` | Verify `arch-graph.json` has the expected graph-population shape |
+| `scripts/export_sarif.py` | `findings.json` → SARIF 2.1.0 for code-scanning consumers |
+| `scripts/export_sbom.py` | `arch-graph.json` → CycloneDX 1.5 SBOM of third-party packages |
+| `scripts/export_workitems.py` | `findings.json` → Azure Boards work-item payloads |
+| `scripts/portfolio_rollup.py` | Per-repo `findings.json` files → cross-repo roll-up |
+| `scripts/ci_gate.py` | CI hard gate over `findings.json` (exit 0/1/2 contract) |
+| `scripts/record_decision.py` | Single write path for triage decisions into `baseline.json` |
 
 The full script catalogue (purpose, data flow and output schemas for every script in `plugin/scripts/`) lives in [`scripts.md`](scripts.md).
 

@@ -4,7 +4,7 @@
 |---|---|---|
 | Plugin | `security-architecture-review` | 0.2.0 |
 | Purpose | Static, design-time security architecture review and threat modelling | |
-| Output | Markdown report + `findings.json` + Mermaid diagrams | |
+| Output | Markdown report + `findings.json` + Mermaid diagrams, plus optional SARIF, CycloneDX SBOM, Azure Boards payloads and portfolio roll-up exports | |
 
 ## Why this plugin?
 
@@ -22,9 +22,12 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - A deterministic `repo-index.json` plus a `repo-facts.json` produced by `scout_repo.py` that gives every subagent a verified inventory and a starting set of security-relevant facts (secret candidates, credentials, unpinned dependencies, IaC exposure keys, runtime settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files).
 - Always-multi-group threat modelling: even single-component repositories get a per-group run. Discovery, DFD, and per-group threat modelling now use `gpt-5.6-luna-high`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then a `gpt-5.6-terra-medium` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned.
 - Interactive DFD review (`--interactive`).
+- Diff-scoped reviews (`--since [<ref>]`) that derive only new findings from changed files while discovery still describes the whole repository, and explicit sampled coverage (`--sampled`) for large repositories.
+- A fail-loud guard-arming probe: the run aborts rather than proceed unverified when the write guard cannot be confirmed armed on the current surface, and exec-tool calls are counted and disclosed in the report's coverage section.
 - A `triage` skill that records accept-risk / false-positive / resolved decisions — each with reason, owner and date — into the user-owned `baseline.json`, append-only and never overwriting a recorded decision.
 - Deterministic finalisation and QA scripts (`finalize_report.py`, `repair_citations.py`, `sort_findings.py`, `list_assessed_without_findings.py`) keep report assembly and stable ID assignment reproducible.
 - Git-history secret scanning with default caps (`scan_history.py`).
+- Downstream export scripts covering every artefact a pipeline needs: `findings.json` → SARIF 2.1.0, Azure Boards work-item payloads and a cross-repo portfolio roll-up; `.work/arch-graph.json` → a CycloneDX 1.5 SBOM of the reviewed third-party package inventory for vulnerability scanners.
 
 ## Who it is for
 
@@ -70,6 +73,13 @@ devin --model swe --permission-mode bypass
 
 # Review a specific repository
 /security-architecture-review:review /path/to/repo
+
+# Scope new findings to what changed since a ref — explicit basis, or the upstream merge-base
+/security-architecture-review:review --since main /path/to/repo
+/security-architecture-review:review --since
+
+# Force sampled coverage on a repository of any size (explicit-request narrowing)
+/security-architecture-review:review --sampled /path/to/repo
 
 # Pause after the DFD step to confirm or correct it
 /security-architecture-review:review --interactive
