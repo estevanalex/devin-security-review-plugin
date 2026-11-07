@@ -7,6 +7,7 @@ sequence.  The orchestrator (the LLM running ``skills/review/SKILL.md``) is a
 thin loop:
 
     python sec_review.py init --repo <repo> [--out <dir>] [--interactive]
+                              [--since [<ref>]] [--sampled]
     repeat:
         python sec_review.py next --work-dir <w>     -> one action as JSON
         execute the action verbatim
@@ -393,6 +394,8 @@ def compute_action(state: dict) -> dict:
             args += ["--out", cfg["out_arg"]]
         if cfg.get("since") is not None:
             args += ["--since", cfg["since"]]
+        if cfg.get("sampled"):
+            args += ["--sampled"]
         return _run_action(
             state, "preflight", "preflight.py", args,
             required_writes=[preflight_json], on_fail="abort",
@@ -1378,6 +1381,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "ns_dir": str(repo / ".devin" / "sec-review"),
             "interactive": bool(args.interactive),
             "since": args.since,
+            "sampled": bool(args.sampled),
             "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
             "orchestrator_model": orchestrator_model,
         },
@@ -1518,6 +1522,10 @@ def main(argv: list[str] | None = None) -> int:
                         "derivation is scoped to files changed since the "
                         "merge-base of <ref> and HEAD; bare --since resolves "
                         "the basis from the upstream branch")
+    p.add_argument("--sampled", action="store_true",
+                   help="force sampled review mode regardless of the scale "
+                        "thresholds (explicit-request narrowing and "
+                        "evaluation runs); coverage stays disclosed")
     p.add_argument("--force", action="store_true",
                    help="overwrite an existing driver state (restart the run)")
 

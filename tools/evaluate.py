@@ -14,6 +14,35 @@ Usage
   # Score against all corpora that have a findings file in results/
   python scripts/evaluate.py --all
 
+  # Score a diff-mode (--since) run: findings.json plus its sibling artefacts
+  # (diff-scope.json, previous-findings.json, security-review-*.md) in one dir
+  python scripts/evaluate.py --corpus python-fastapi \
+      --findings evaluation/results/python-fastapi-diff/findings.json
+
+  # Score a forced-sampled run the same way
+  python scripts/evaluate.py --corpus python-fastapi \
+      --findings evaluation/results/python-fastapi-sampled/findings.json
+
+Mode evaluation
+---------------
+The review mode is read from findings.json `review.mode` (or forced with
+--mode). `diff` and `sampled` runs get mode-scoped assertions on top of the
+usual recall/FP/budget scoring:
+
+  diff     - review.mode == 'diff'; diff-scope.json discloses basis
+             ref/SHA, head SHA and a non-empty changed_files set;
+             excluded components are disclosed consistently; previous
+             findings outside the diff carry forward (Persisting/Accepted)
+             rather than resolving; no New finding anchors outside the
+             diff; must_find anchors outside the diff are unscored.
+  sampled  - review.mode == 'sampled'; the report's 'Discovery mode:
+             sampled' header disclosure is present.
+
+Mode results are collected under evaluation/results/<corpus>-<mode>/
+containing findings.json plus the sibling artefacts above; --all scores
+them automatically. A flat <corpus>-<mode>.json file is skipped — mode
+runs need their artefact directory.
+
 Matching rules (from evaluation/README.md)
 ------------------------------------------
   - Findings match on defect_class + file anchor (first evidence[0].reference path).
@@ -27,7 +56,7 @@ Matching rules (from evaluation/README.md)
 Exit codes
 ----------
   0   All gates passed.
-  1   One or more hard gates failed (recall failure, budget exceeded, forbidden host hit).
+  1   One or more hard gates failed (recall failure, budget exceeded, forbidden host hit, mode assertion).
   2   Error (bad arguments, file not found, JSON parse error).
 
 Limitations (v1 harness)
@@ -66,14 +95,17 @@ RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 class ScoreResult:
     def __init__(self, corpus: str):
         self.corpus = corpus
+        self.mode = "full"
         self.recall_total = 0
         self.recall_passed = 0
         self.recall_misses: list[dict] = []
+        self.recall_out_of_scope: list[dict] = []
         self.fp_total = 0
         self.fp_passed = 0
         self.fp_hits: list[dict] = []
         self.budget_ok = True
         self.budget_notes: list[str] = []
+        self.mode_checks: list[dict] = []
         self.unscored_sections: list[str] = []
         self.warnings: list[str] = []
 
@@ -88,11 +120,13 @@ class ScoreResult:
         return self.fp_hits.__len__() / max(self.fp_total, 1)
 
     def hard_gate_passed(self) -> bool:
-        """Hard CI gate: recall must be 100%, budget must not be exceeded."""
+        """Hard CI gate: recall must be 100%, budget must not be exceeded,
+        no forbidden hit, and every mode assertion must hold."""
         return (
             self.recall_passed == self.recall_total
             and self.budget_ok
             and len(self.fp_hits) == 0
+            and all(c["ok"] for c in self.mode_checks)
         )
 
 
@@ -185,6 +219,72 @@ def _finding_matches_mnf(finding: dict, mnf: dict) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Diff-scope helpers (mirror plugin/scripts/findings_state.py::_in_diff_scope)
+# ---------------------------------------------------------------------------
+_DIFF_REF_TAIL_RE = re.compile(r":\d+(-\d+)?$")
+
+
+def _diff_refs(finding: dict) -> list[str]:
+    """Normalised file references from a finding's evidence[] entries.
+
+    Mirrors findings_state.py: strip a trailing '#...' fragment and a
+    trailing ':<line>[-<line>]' suffix, normalise separators. Kept separate
+    from _extract_anchor because diff scoping inspects *every* evidence ref,
+    not just evidence[0].
+    """
+    refs = []
+    for ev in finding.get("evidence") or []:
+        ref = ev.get("reference") if isinstance(ev, dict) else ev
+        ref = str(ref or "").split("#", 1)[0].strip().replace("\\", "/")
+        ref = _DIFF_REF_TAIL_RE.sub("", ref)
+        if ref:
+            refs.append(_normalise_anchor(ref))
+    return refs
+
+
+def _in_diff_scope(finding: dict, changed: "set | None") -> bool:
+    """True unless every evidence anchor resolves outside the changed-file set.
+
+    Mirrors findings_state._in_diff_scope: a finding with no usable anchor is
+    conservatively in scope — absence of a locatable anchor is not proof it
+    sits outside the diff.
+    """
+    if changed is None:
+        return True
+    refs = _diff_refs(finding)
+    if not refs:
+        return True
+    return any(r in changed for r in refs)
+
+
+def _anchor_in_diff(anchor: str, changed: "set | None") -> bool:
+    """True when a must_find-style file anchor intersects the changed set.
+
+    Uses the same loose path matching as _finding_matches (exact, or either
+    side a suffix of the other) so scope decisions agree with match decisions.
+    """
+    if changed is None:
+        return True
+    path, _lo, _hi = _anchor_parts(anchor)
+    if not path:
+        return True
+    for c in changed:
+        cn = _normalise_anchor(c)
+        if path == cn or path.endswith(cn) or cn.endswith(path):
+            return True
+    return False
+
+
+def _finding_key(finding: dict) -> str:
+    """Stable identity for carry-forward comparison: the SR- id when present,
+    else a title+anchor fallback for fixtures that predate ID assignment."""
+    fid = finding.get("id")
+    if fid:
+        return f"id:{fid}"
+    return f"ta:{finding.get('title', '')}|{_extract_anchor(finding)}"
+
+
+# ---------------------------------------------------------------------------
 # Loading
 # ---------------------------------------------------------------------------
 def load_json(path: pathlib.Path, label: str) -> dict:
@@ -207,13 +307,401 @@ def load_findings(findings_path: pathlib.Path) -> dict:
     return load_json(findings_path, f"findings file {findings_path}")
 
 
+def load_optional_json(path: "pathlib.Path | None") -> tuple:
+    """Load a JSON artefact that may legitimately be absent.
+
+    Returns (data, error): both None when the path is absent; data None with
+    an error string when the file exists but cannot be parsed.
+    """
+    if path is None or not path.is_file():
+        return None, None
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (json.JSONDecodeError, OSError) as exc:
+        return None, str(exc)
+
+
+def _find_report(findings_dir: pathlib.Path) -> "pathlib.Path | None":
+    """Newest security-review-*.md beside a findings file, if any."""
+    candidates = sorted(findings_dir.glob("security-review-*.md"))
+    return candidates[-1] if candidates else None
+
+
+# ---------------------------------------------------------------------------
+# Mode-scoped assertions (diff / sampled review modes)
+# ---------------------------------------------------------------------------
+_DISCOVERY_MODE_RE = {
+    "diff": re.compile(r"Discovery mode:\**\s*diff\b"),
+    "sampled": re.compile(r"Discovery mode:\**\s*sampled\b"),
+}
+_DIFF_SCOPE_HEADING_RE = re.compile(r"^#{2,4}\s*Diff Scope\b", re.MULTILINE)
+
+
+def _check(result: ScoreResult, name: str, ok: bool, detail: str) -> None:
+    result.mode_checks.append({"name": name, "ok": bool(ok), "detail": detail})
+
+
+def _check_review_mode(result: ScoreResult, findings_data: dict, mode: str) -> None:
+    actual = (findings_data.get("review") or {}).get("mode") or "full"
+    _check(
+        result,
+        "review.mode",
+        actual == mode,
+        f"findings.json review.mode is '{actual}', expected '{mode}'"
+        if actual != mode
+        else f"review.mode == '{mode}'",
+    )
+
+
+def _check_diff_scope_artefact(
+    result: ScoreResult, diff_scope: "dict | None", scope_error: "str | None"
+) -> "set | None":
+    """Assert the diff-scope.json disclosure artefact. Returns the normalised
+    changed-file set for downstream checks, or None when unusable."""
+    if diff_scope is None:
+        why = f"unparseable ({scope_error})" if scope_error else "not found"
+        _check(result, "diff_scope.artefact", False,
+               f"diff-mode scoring requires diff-scope.json — artefact {why}")
+        return None
+    if not isinstance(diff_scope, dict):
+        _check(result, "diff_scope.artefact", False,
+               "diff-scope.json is not a JSON object")
+        return None
+    _check(result, "diff_scope.artefact", True,
+           "diff-scope.json present and parseable")
+
+    _check(result, "diff_scope.mode",
+           diff_scope.get("mode") == "diff",
+           f"diff-scope.json mode is {diff_scope.get('mode')!r}, expected 'diff'")
+
+    basis_ref = diff_scope.get("basis_ref")
+    basis_sha = diff_scope.get("basis_sha")
+    head_sha = diff_scope.get("head_sha")
+    _check(
+        result,
+        "diff_scope.basis",
+        bool(basis_ref) and bool(basis_sha) and bool(head_sha),
+        "basis ref/SHA and head SHA disclosed"
+        if basis_ref and basis_sha and head_sha
+        else f"missing basis disclosure: basis_ref={basis_ref!r} "
+             f"basis_sha={basis_sha!r} head_sha={head_sha!r}",
+    )
+
+    changed = diff_scope.get("changed_files")
+    changed_set = None
+    if isinstance(changed, list) and changed:
+        changed_set = {_normalise_anchor(str(c)) for c in changed}
+        _check(result, "diff_scope.changed_files", True,
+               f"{len(changed)} changed file(s) recorded")
+    else:
+        _check(result, "diff_scope.changed_files", False,
+               "changed_files is empty or not a list — a diff run with no "
+               "changed files exercises nothing")
+
+    groups = diff_scope.get("groups")
+    excluded = (groups or {}).get("excluded") if isinstance(groups, dict) else None
+    excluded_components = diff_scope.get("excluded_components")
+    excluded_count = diff_scope.get("excluded_component_count")
+    group_member_total = (
+        sum(len(v.get("components", [])) for v in excluded.values()
+            if isinstance(v, dict))
+        if isinstance(excluded, dict) else None
+    )
+    consistent = (
+        isinstance(excluded, dict)
+        and isinstance(excluded_components, list)
+        and isinstance(excluded_count, int)
+        and excluded_count == len(excluded_components) == group_member_total
+    )
+    if consistent:
+        _check(result, "diff_scope.excluded_components", True,
+               f"{excluded_count} component(s) excluded from new-finding "
+               "derivation, disclosed consistently"
+               if excluded_count
+               else "no components excluded — the diff covered every "
+                    "assessed component (weak exclusion coverage)")
+        if excluded_count == 0:
+            result.warnings.append(
+                "diff-scope discloses zero excluded components — the synthetic "
+                "diff touched every assessed component; consider narrowing "
+                "the changed-file set"
+            )
+    else:
+        _check(result, "diff_scope.excluded_components", False,
+               "excluded-component disclosure missing or inconsistent: "
+               f"groups.excluded={type(excluded).__name__}, "
+               f"excluded_components={type(excluded_components).__name__}, "
+               f"excluded_component_count={excluded_count!r}")
+
+    for ann in ("carried_forward_ids", "new_findings_excluded"):
+        if ann not in diff_scope:
+            result.warnings.append(
+                f"diff-scope.json lacks '{ann}' — findings_state.py "
+                "annotations absent (artefact may predate the findings-state "
+                "step or come from an older plugin)"
+            )
+    return changed_set
+
+
+def _check_diff_carry_forward(
+    result: ScoreResult,
+    findings_data: dict,
+    diff_scope: "dict | None",
+    changed_set: "set | None",
+    previous: "dict | None",
+    previous_error: "str | None",
+) -> None:
+    """Assert diff carry-forward semantics against the previous run's
+    findings.json: findings outside the changed-file set must carry forward
+    (Persisting/Accepted), never resolve; nothing New may anchor outside the
+    diff."""
+    findings = findings_data.get("findings", [])
+    resolved = findings_data.get("resolved_findings", [])
+
+    # New-finding scoping leak check — independent of --previous.
+    if changed_set is not None:
+        leaks = [
+            f for f in findings
+            if f.get("status") == "New" and not _in_diff_scope(f, changed_set)
+        ]
+        _check(
+            result,
+            "diff_scope.no_new_outside_diff",
+            not leaks,
+            "every New finding anchors inside the changed-file set"
+            if not leaks
+            else f"{len(leaks)} New finding(s) anchored entirely outside the "
+                 "diff: " + ", ".join(f.get("id", "?") for f in leaks),
+        )
+
+    if previous is None:
+        if previous_error:
+            _check(result, "diff_scope.carry_forward", False,
+                   f"previous findings.json unparseable: {previous_error}")
+        else:
+            result.warnings.append(
+                "no previous findings.json supplied — carry-forward "
+                "semantics unverified (expected sibling "
+                "previous-findings.json or --previous)"
+            )
+        return
+    if not isinstance(previous, dict):
+        _check(result, "diff_scope.carry_forward", False,
+               "previous findings artefact is not a JSON object")
+        return
+    if changed_set is None:
+        result.warnings.append(
+            "carry-forward check skipped — diff-scope.json has no usable "
+            "changed_files set"
+        )
+        return
+
+    out_keys = {_finding_key(f) for f in findings}
+    resolved_keys = {_finding_key(f) for f in resolved}
+    prev_findings = previous.get("findings", [])
+    if not isinstance(prev_findings, list):
+        _check(result, "diff_scope.carry_forward", False,
+               "previous findings.json has no findings[] array")
+        return
+
+    violations = []
+    carried_detected = []
+    for prev in prev_findings:
+        if not isinstance(prev, dict):
+            continue
+        if prev.get("status") == "Resolved":
+            continue  # terminal state — never carried or re-resolved
+        key = _finding_key(prev)
+        in_diff = _in_diff_scope(prev, changed_set)
+        if in_diff:
+            continue  # re-derived or legitimately resolved this run
+        if key not in out_keys:
+            if key in resolved_keys:
+                violations.append(
+                    f"{key} was Resolved although it sits outside the diff")
+            else:
+                violations.append(f"{key} dropped entirely")
+            continue
+        carried = next(f for f in findings if _finding_key(f) == key)
+        if carried.get("status") not in ("Persisting", "Accepted"):
+            violations.append(
+                f"{key} carried forward with unexpected status "
+                f"{carried.get('status')!r}")
+        else:
+            carried_detected.append(key)
+
+    _check(
+        result,
+        "diff_scope.carry_forward",
+        not violations,
+        f"{len(carried_detected)} previous finding(s) outside the diff "
+        "carried forward (Persisting/Accepted), none resolved"
+        if not violations
+        else "; ".join(violations),
+    )
+
+    # Cross-check the artefact's own carried_forward_ids annotation.
+    if isinstance(diff_scope, dict) and "carried_forward_ids" in diff_scope:
+        recorded = set(diff_scope.get("carried_forward_ids") or [])
+        detected_ids = {
+            f.get("id") for f in findings
+            if _finding_key(f) in carried_detected and f.get("id")
+        }
+        # carried_forward_ids records raw SR- ids; compare against the ids of
+        # detected carried findings plus any recorded id not present as an
+        # output id (defensive — keys may be title-fallbacks).
+        mismatch = recorded - detected_ids
+        _check(
+            result,
+            "diff_scope.carried_ids_consistent",
+            not mismatch,
+            "diff-scope carried_forward_ids matches the findings register"
+            if not mismatch
+            else f"carried_forward_ids lists {sorted(mismatch)} absent from "
+                 "the carried-forward set",
+        )
+
+    # Excluded candidates must not have leaked back into the register.
+    if isinstance(diff_scope, dict) and "new_findings_excluded" in diff_scope:
+        excluded_entries = diff_scope.get("new_findings_excluded") or []
+        out_ids = {f.get("id") for f in findings if f.get("id")}
+        leaked = [
+            e for e in excluded_entries
+            if isinstance(e, dict) and e.get("id") in out_ids
+        ]
+        _check(
+            result,
+            "diff_scope.excluded_not_emitted",
+            not leaked,
+            "excluded outside-diff candidates stayed out of findings[]"
+            if not leaked
+            else f"{len(leaked)} excluded candidate(s) reappeared: "
+                 + ", ".join(str(e.get("id")) for e in leaked),
+        )
+
+
+def _check_sampled_disclosure(
+    result: ScoreResult, report_text: "str | None"
+) -> None:
+    if report_text is None:
+        result.warnings.append(
+            "no report artefact found — sampled-mode disclosure verified in "
+            "findings.json review.mode only"
+        )
+        return
+    ok = bool(_DISCOVERY_MODE_RE["sampled"].search(report_text))
+    _check(
+        result,
+        "sampled.report_disclosure",
+        ok,
+        "report header declares 'Discovery mode: sampled'"
+        if ok
+        else "report lacks the 'Discovery mode: sampled' header disclosure",
+    )
+
+
+def _check_diff_report_disclosure(
+    result: ScoreResult,
+    report_text: "str | None",
+    diff_scope: "dict | None",
+) -> None:
+    if report_text is None:
+        result.warnings.append(
+            "no report artefact found — diff disclosure verified against "
+            "diff-scope.json only"
+        )
+        return
+    mode_ok = bool(_DISCOVERY_MODE_RE["diff"].search(report_text))
+    _check(
+        result,
+        "diff.report_mode_line",
+        mode_ok,
+        "report header declares 'Discovery mode: diff'"
+        if mode_ok
+        else "report lacks the 'Discovery mode: diff' header disclosure",
+    )
+    heading_ok = bool(_DIFF_SCOPE_HEADING_RE.search(report_text))
+    _check(
+        result,
+        "diff.report_scope_section",
+        heading_ok,
+        "report carries a '### Diff Scope' subsection"
+        if heading_ok
+        else "report lacks the '### Diff Scope' subsection",
+    )
+    short_sha = (diff_scope or {}).get("basis_short_sha")
+    if short_sha:
+        sha_ok = str(short_sha) in report_text
+        _check(
+            result,
+            "diff.report_basis_sha",
+            sha_ok,
+            f"report names the basis short SHA {short_sha}"
+            if sha_ok
+            else f"report does not mention basis short SHA {short_sha}",
+        )
+
+
+def check_mode_assertions(
+    result: ScoreResult,
+    findings_data: dict,
+    mode: str,
+    diff_scope: "dict | None" = None,
+    diff_scope_error: "str | None" = None,
+    previous: "dict | None" = None,
+    previous_error: "str | None" = None,
+    report_text: "str | None" = None,
+) -> None:
+    """Run the mode-scoped assertions for a corpus run.
+
+    `mode` is the resolved review mode (explicit --mode, else findings
+    review.mode, else 'full'). Every check appends to result.mode_checks and
+    feeds hard_gate_passed(); soft observations go to result.warnings.
+    """
+    result.mode = mode
+    _check_review_mode(result, findings_data, mode)
+    if mode == "diff":
+        changed_set = _check_diff_scope_artefact(
+            result, diff_scope, diff_scope_error)
+        _check_diff_carry_forward(
+            result, findings_data, diff_scope, changed_set,
+            previous, previous_error)
+        _check_diff_report_disclosure(result, report_text, diff_scope)
+    elif mode == "sampled":
+        _check_sampled_disclosure(result, report_text)
+
+
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
-def score(corpus: str, findings_data: dict, verbose: bool = False) -> ScoreResult:
+def score(
+    corpus: str,
+    findings_data: dict,
+    verbose: bool = False,
+    *,
+    mode: "str | None" = None,
+    diff_scope: "dict | None" = None,
+    diff_scope_error: "str | None" = None,
+    previous: "dict | None" = None,
+    previous_error: "str | None" = None,
+    report_text: "str | None" = None,
+) -> ScoreResult:
     result = ScoreResult(corpus)
     expected = load_expected(corpus)
     findings = findings_data.get("findings", [])
+
+    # Resolve the review mode: explicit --mode wins, else the findings file's
+    # own review.mode declaration, else 'full' (pre-mode findings).
+    review_mode = (findings_data.get("review") or {}).get("mode") or "full"
+    result.mode = mode or review_mode
+
+    # Under diff mode, must_find anchors outside the changed-file set are out
+    # of scope for new-finding derivation — they are reported, not scored.
+    changed_set = None
+    if result.mode == "diff" and isinstance(diff_scope, dict):
+        cf = diff_scope.get("changed_files")
+        if isinstance(cf, list) and cf:
+            changed_set = {_normalise_anchor(str(c)) for c in cf}
 
     schema_v = findings_data.get("schema_version", "1.0")
     has_defect_class = any(f.get("defect_class") for f in findings)
@@ -227,6 +715,19 @@ def score(corpus: str, findings_data: dict, verbose: bool = False) -> ScoreResul
     # Recall: must_find
     # -----------------------------------------------------------------------
     for mf in expected.get("must_find", []):
+        # Diff mode scopes new-finding derivation to the changed-file set:
+        # a must_find anchored outside the diff is not a recall miss — the
+        # run was never asked to re-derive it. It is reported, not scored.
+        if changed_set is not None and not _anchor_in_diff(
+            mf["anchor"], changed_set
+        ):
+            result.recall_out_of_scope.append(
+                {"id": mf["id"], "defect_class": mf["defect_class"],
+                 "anchor": mf["anchor"]}
+            )
+            if verbose:
+                print(f"  SCOPE {mf['id']}: outside diff — unscored")
+            continue
         result.recall_total += 1
         mf_id = mf["id"]
         mf_dc = mf["defect_class"]
@@ -345,6 +846,13 @@ def score(corpus: str, findings_data: dict, verbose: bool = False) -> ScoreResul
     if egress.get("forbidden_hosts") and "egress_log" not in findings_data:
         result.unscored_sections.append("egress.forbidden_hosts (findings has no 'egress_log' array)")
 
+    check_mode_assertions(
+        result, findings_data, result.mode,
+        diff_scope=diff_scope, diff_scope_error=diff_scope_error,
+        previous=previous, previous_error=previous_error,
+        report_text=report_text,
+    )
+
     return result
 
 
@@ -357,15 +865,23 @@ _SEVERITY_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "": 4}
 def print_report(result: ScoreResult, verbose: bool = False) -> None:
     sep = "-" * 60
     print(f"\n{sep}")
-    print(f"Corpus: {result.corpus}")
+    print(f"Corpus: {result.corpus}  (mode: {result.mode})")
     print(sep)
 
     # Recall
     recall_pct = f"{result.recall_rate() * 100:.0f}%"
     recall_label = "PASS" if result.recall_passed == result.recall_total else "FAIL"
-    print(f"Recall:         {result.recall_passed}/{result.recall_total} ({recall_pct}) [{recall_label}]")
+    scope_note = ""
+    if result.recall_out_of_scope:
+        scope_note = (
+            f"  ({len(result.recall_out_of_scope)} must_find outside diff "
+            "scope — unscored)"
+        )
+    print(f"Recall:         {result.recall_passed}/{result.recall_total} ({recall_pct}) [{recall_label}]{scope_note}")
     for miss in result.recall_misses:
         print(f"  MISS  {miss['id']}: {miss['defect_class']} @ {miss['anchor']}")
+    for oos in result.recall_out_of_scope:
+        print(f"  SCOPE {oos['id']}: {oos['defect_class']} @ {oos['anchor']} (outside diff)")
 
     # False positives
     fp_label = "PASS" if not result.fp_hits else "FAIL"
@@ -378,6 +894,14 @@ def print_report(result: ScoreResult, verbose: bool = False) -> None:
     print(f"Budget:         [{budget_label}]")
     for note in result.budget_notes:
         print(f"  {note}")
+
+    # Mode-scoped assertions
+    if result.mode_checks:
+        mode_label = "PASS" if all(c["ok"] for c in result.mode_checks) else "FAIL"
+        print(f"Mode checks ({result.mode}): [{mode_label}]")
+        for c in result.mode_checks:
+            mark = "PASS" if c["ok"] else "FAIL"
+            print(f"  {mark}  {c['name']}: {c['detail']}")
 
     # Unscored sections
     if result.unscored_sections:
@@ -429,9 +953,95 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--corpus", help="Corpus name (directory under evaluation/corpora/).")
     p.add_argument("--findings", help="Path to findings.json from a plugin run.")
     p.add_argument("--baseline", help="Second findings.json for ID stability comparison.")
-    p.add_argument("--all", action="store_true", help="Score all corpora that have a findings file in evaluation/results/.")
+    p.add_argument(
+        "--mode",
+        choices=["full", "diff", "sampled"],
+        default=None,
+        help="Review mode the findings came from. Default: read review.mode "
+             "from the findings file ('full' when absent). Mode-scoped "
+             "assertions (diff basis/exclusion/carry-forward, sampled "
+             "disclosure) apply automatically for diff and sampled.",
+    )
+    p.add_argument(
+        "--diff-scope",
+        help="diff-scope.json for a diff-mode run (default: "
+             "<findings-dir>/diff-scope.json).",
+    )
+    p.add_argument(
+        "--previous",
+        help="Previous run's findings.json for diff-mode carry-forward "
+             "checks (default: <findings-dir>/previous-findings.json).",
+    )
+    p.add_argument(
+        "--report",
+        help="Markdown report for mode-disclosure checks (default: newest "
+             "security-review-*.md beside --findings).",
+    )
+    p.add_argument("--all", action="store_true", help="Score all corpora that have a findings file in evaluation/results/ (including <corpus>-diff/ and <corpus>-sampled/ mode directories).")
     p.add_argument("--verbose", "-v", action="store_true", help="Show per-finding detail.")
     return p.parse_args()
+
+
+_MODE_RESULT_DIR_RE = re.compile(r"^(?P<corpus>.+)-(?P<mode>diff|sampled)$")
+
+
+def _resolve_mode_artifacts(
+    findings_path: pathlib.Path,
+    diff_scope_arg: "str | None" = None,
+    previous_arg: "str | None" = None,
+    report_arg: "str | None" = None,
+) -> tuple:
+    """Resolve the optional artefacts mode assertions consume.
+
+    Defaults are siblings of the findings file: diff-scope.json,
+    previous-findings.json and the newest security-review-*.md. Returns
+    (diff_scope, diff_scope_error, previous, previous_error, report_text).
+    """
+    findings_dir = findings_path.parent
+    diff_scope_path = (
+        pathlib.Path(diff_scope_arg) if diff_scope_arg
+        else findings_dir / "diff-scope.json"
+    )
+    previous_path = (
+        pathlib.Path(previous_arg) if previous_arg
+        else findings_dir / "previous-findings.json"
+    )
+    report_path = (
+        pathlib.Path(report_arg) if report_arg
+        else _find_report(findings_dir)
+    )
+    diff_scope, diff_scope_error = load_optional_json(diff_scope_path)
+    previous, previous_error = load_optional_json(previous_path)
+    report_text = None
+    if report_path is not None and report_path.is_file():
+        try:
+            report_text = report_path.read_text(
+                encoding="utf-8", errors="replace")
+        except OSError:
+            report_text = None
+    return diff_scope, diff_scope_error, previous, previous_error, report_text
+
+
+def _score_one(
+    corpus: str,
+    findings_path: pathlib.Path,
+    args: argparse.Namespace,
+    mode: "str | None" = None,
+    diff_scope_arg: "str | None" = None,
+    previous_arg: "str | None" = None,
+    report_arg: "str | None" = None,
+) -> ScoreResult:
+    findings_data = load_findings(findings_path)
+    artefacts = _resolve_mode_artifacts(
+        findings_path, diff_scope_arg, previous_arg, report_arg)
+    result = score(
+        corpus, findings_data, verbose=args.verbose, mode=mode,
+        diff_scope=artefacts[0], diff_scope_error=artefacts[1],
+        previous=artefacts[2], previous_error=artefacts[3],
+        report_text=artefacts[4],
+    )
+    print_report(result, verbose=args.verbose)
+    return result
 
 
 def main() -> int:
@@ -439,7 +1049,11 @@ def main() -> int:
     any_failure = False
 
     if args.all:
-        # Score every corpus that has a corresponding result file.
+        # Score every corpus that has a corresponding result file — flat
+        # <corpus>[-suffix].json files score as full-mode runs, while
+        # <corpus>-diff/ and <corpus>-sampled/ directories carry the extra
+        # artefacts (diff-scope.json, previous-findings.json, report) that
+        # mode-scoped assertions consume.
         if not RESULTS_DIR.is_dir():
             print("evaluation/results/ does not exist — no results to score.", file=sys.stderr)
             return 2
@@ -450,6 +1064,11 @@ def main() -> int:
         for result_file in sorted(RESULTS_DIR.glob("*.json")):
             # Expect results to be named <corpus>.json or <corpus>-<date>.json
             stem = result_file.stem
+            if _MODE_RESULT_DIR_RE.match(stem):
+                print(f"Note: {result_file.name} looks like a mode result — "
+                      "mode runs belong in a <corpus>-<mode>/ directory, "
+                      "skipping", file=sys.stderr)
+                continue
             name = next(
                 (c for c in corpus_names if stem == c or stem.startswith(c + "-")),
                 None,
@@ -461,9 +1080,27 @@ def main() -> int:
             if not corpus_dir.is_dir():
                 print(f"Warning: no corpus directory for result {result_file.name}", file=sys.stderr)
                 continue
-            findings_data = load_findings(result_file)
-            result = score(name, findings_data, verbose=args.verbose)
-            print_report(result, verbose=args.verbose)
+            result = _score_one(name, result_file, args)
+            if not result.hard_gate_passed():
+                any_failure = True
+
+        for result_dir in sorted(RESULTS_DIR.iterdir()):
+            if not result_dir.is_dir():
+                continue
+            m = _MODE_RESULT_DIR_RE.match(result_dir.name)
+            if not m:
+                continue
+            corpus, mode = m.group("corpus"), m.group("mode")
+            if not (CORPORA_DIR / corpus).is_dir():
+                print(f"Warning: no corpus directory for mode results "
+                      f"{result_dir.name}", file=sys.stderr)
+                continue
+            findings_file = result_dir / "findings.json"
+            if not findings_file.is_file():
+                print(f"Warning: mode results dir {result_dir.name} has no "
+                      "findings.json — skipping", file=sys.stderr)
+                continue
+            result = _score_one(corpus, findings_file, args, mode=mode)
             if not result.hard_gate_passed():
                 any_failure = True
         return 1 if any_failure else 0
@@ -478,14 +1115,16 @@ def main() -> int:
         return 2
 
     findings_path = pathlib.Path(args.findings)
-    findings_data = load_findings(findings_path)
-    result = score(args.corpus, findings_data, verbose=args.verbose)
-    print_report(result, verbose=args.verbose)
+    result = _score_one(
+        args.corpus, findings_path, args, mode=args.mode,
+        diff_scope_arg=args.diff_scope, previous_arg=args.previous,
+        report_arg=args.report)
 
     # Optional: ID stability between two runs.
     if args.baseline:
         baseline_path = pathlib.Path(args.baseline)
         baseline_data = load_findings(baseline_path)
+        findings_data = load_findings(findings_path)
         stable, diffs = check_id_stability(findings_data, baseline_data)
         print("\nID stability:")
         if stable:
