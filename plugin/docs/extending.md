@@ -22,9 +22,10 @@ After any change, from the development repository's root:
 
 ```bash
 python tools/validate-sec-review-plugin.py
+python tools/run_tests.py    # every tests/test_*.py, one process each, per-file pass/fail
 ```
 
-It checks frontmatter validity, tool and model names, permission-rule grammar, description length, agent-target resolution, hook safety, stale reference links, and **version parity between `plugin/.devin-plugin/plugin.json` and `plugin/README.md`**.
+The validator checks frontmatter validity, tool and model names, permission-rule grammar, description length, agent-target resolution, hook safety, stale reference links, and **version parity between `plugin/.devin-plugin/plugin.json` and `plugin/README.md`**.
 
 ## Adding a new threat-modelling framework or assessment standard
 
