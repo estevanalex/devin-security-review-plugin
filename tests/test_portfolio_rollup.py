@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Regression tests for plugin/scripts/portfolio_rollup.py (WP-D, Q18).
+r"""Regression tests for plugin/scripts/portfolio_rollup.py.
 
 Asserts:
 
@@ -59,7 +59,7 @@ def _write_findings(path: Path, repo: str, session: str,
             "session_id": session,
             "review_date": "2026-10-06",
             "mode": "full",
-            "plugin_version": "1.1.0",
+            "plugin_version": "0.1.0",
         },
         "findings": findings,
     }), encoding="utf-8")

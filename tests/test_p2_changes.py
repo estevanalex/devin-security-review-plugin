@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the P2 batch (pre-1.0.0 live field review).
+"""Regression tests for the P2 batch.
 
 Asserts:
 
@@ -18,7 +18,7 @@ Asserts:
 6. scout_repo's pnpm-lock.yaml seeder emits importer->package depends_on
    edges and snapshot package nodes.
 7. aggregate_threat_groups.py emits duplicate_clusters for same-evidence /
-   similar-title findings (the attache-next 13-dup class).
+   similar-title findings (the field-run 13-dup class).
 
 Usage
 -----

@@ -57,6 +57,9 @@ Why both matter:
 /security-architecture-review:review --since main /path/to/repo
 /security-architecture-review:review --since
 
+# Force sampled coverage on a repository of any size (explicit-request narrowing)
+/security-architecture-review:review --sampled /path/to/repo
+
 # Combined
 /security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo
 
@@ -76,6 +79,52 @@ finding resolved — each with a reason and an accountable owner) and never
 overwrites a recorded decision: a duplicate id is refused with the existing
 decision stated. `accepted-risk` and `false-positive` render the finding
 `Accepted` on the next run — presented, never hidden.
+
+## Re-runs and findings delta
+
+Re-running a review against the same output directory tracks delta automatically: when a previous run's `findings.json` is present there, the driver passes it as `--previous` to the aggregation and findings-state steps (`sec_review.py` wires this itself — there is no `--previous` flag on the review command). That is what produces the `New` / `Persisting` / `Resolved` / `Accepted` statuses and the report's "Resolved Since Last Review" section. The delta basis is always the `findings.json` in the same output directory — `<repo>/.devin/sec-review/` by default, or the `--out` directory — the same place this run's `findings.json` is written, so repeat runs delta against each other and `--out` relocates the whole chain.
+
+Pointing the delta at a `findings.json` in a *different* location is a deferred path with no current consumer; the underlying scripts (`aggregate_threat_groups.py`, `findings_state.py`) still accept `--previous` for direct invocation.
+
+## Business context (`context.json`)
+
+`<repo>/.devin/sec-review/context.json` is user-owned business context the
+review reads when present: application type, exposure, operators, data
+classes, and an optional `fields.assets[]` list. The plugin keeps it fresh
+through a six-state lifecycle (absent/fresh/stale-calendar/stale-drift/
+inferred/confirmed) maintained by `context_state.py`; `--interactive` runs
+pause to confirm inferred fields. Its absence is disclosed in the report —
+it never blocks a run.
+
+Each `fields.assets[]` entry follows the `arch-graph.json` asset shape and
+may carry an optional **`criticality`**:
+
+```json
+{
+  "id": "asset:orders",
+  "name": "Orders",
+  "data_classes": ["financial", "pii"],
+  "worst_case": "Exposure or manipulation of financial tenant data.",
+  "stored_in": ["datastore:orders"],
+  "criticality": "crown-jewel"
+}
+```
+
+- **Enum:** `crown-jewel` | `standard` | `low` — deliberately *not*
+  `high`/`medium`/`low`, which already mean risk ratings in the findings
+  register. `validate_user_inputs.py` flags any other value as an input
+  error before subagents run.
+- **Effect:** criticality feeds Impact reasoning in the threat-model and QA
+  passes and the report narrative — a `crown-jewel` asset can justify a
+  one-band Impact increase with a stated business reason, `low` a one-band
+  decrease only where the data classification already supports it.
+  `standard` scores the same as no criticality but records that a human
+  assessed the asset.
+- **Scope:** prose reasoning only. `criticality` is never emitted into
+  `findings.json`, and absent means current behaviour — existing
+  `context.json` files need no changes.
+- **Provenance:** only `context.json` assets may declare it; assets the
+  plugin infers or Discovery proposes never carry the field.
 
 ## Exporting findings
 
@@ -113,6 +162,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 | `--interactive` | Pause after the DFD step for confirmation or corrections, and again at final finding/attack-path triage. |
 | `--out <path>` | Write the report, work directory, and `findings.json` here instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repository regardless. |
 | `--since <ref>` | Diff-scoped review: new-finding derivation is scoped to the files changed since the merge-base of `<ref>` and `HEAD`. With no ref, the basis defaults to the merge-base against the upstream branch; a repo with no upstream must pass an explicit ref. Discovery and the DFD still describe the whole repository — only *new* findings are diff-scoped, and the run fails at preflight (rather than silently running full) when no basis resolves. No fetch is performed; only local refs are consulted. The report's Scope and Context records the basis ref, resolved SHA and the components excluded from new-finding derivation. |
+| `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run, and the report discloses partial coverage and its basis. |
 
 ## Positional argument
 
@@ -122,10 +172,10 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 
 ## Console output
 
-The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry.
+The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry. (The Coverage and Limitations exec-call disclosure is a guardrail boundary statement inserted mechanically at assembly, not run telemetry.)
 
 ```
-Security Architecture Review — acme-api @ 4f2a1cd · session 9c1f0ab2
+Security Architecture Review — acme-api @ 4f2a1cd · session a1b2c3d4
 Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
 
 Phase              Subagent                    Model
@@ -159,8 +209,8 @@ non-destructively aggregates, and then consolidates the per-group outputs.
 ▸ Report QA — report-qa-subagent (sonnet)
 ✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
 
-Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-9c1f0ab2.md
-Session: 9c1f0ab2 — quote this for a follow-up DFD correction or a comment on a
+Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-a1b2c3d4.md
+Session: a1b2c3d4 — quote this for a follow-up DFD correction or a comment on a
 specific finding.
 Models used: discovery gpt-5.6-luna-high · dfd gpt-5.6-luna-high · threat-model gpt-5.6-luna-high · threat-model-qa gpt-5.6-terra-medium · qa sonnet
 Run cost: run /session-stats to see the credits / ACUs this session consumed.

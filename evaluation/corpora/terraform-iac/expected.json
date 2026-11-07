@@ -1,0 +1,211 @@
+{
+  "schema_version": "1.0",
+  "corpus": "terraform-iac",
+  "description": "Terraform Infrastructure-as-Code repository for a synthetic order platform. The prod root module plants nine IaC defect shapes across the deployment-and-config plane — world-open database ingress, absent at-rest encryption, a public bucket policy, wildcard IAM, floating provider constraints, a committed state file carrying resolved secrets, placeholder provider credentials in tfvars, HTTP-only load-balancer transport, and an unpinned security-group egress. The dev root and shared secure-bucket module provide same-class safe contrasts for false-positive resistance.",
+  "tests": [
+    "0.2.0-W4.2"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "unpinned-exposure-property",
+      "anchor": "infra/environments/prod/database.tf",
+      "anchor_line_hint": 24,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "anon_internet",
+        "network_adjacent"
+      ],
+      "why": "The orders database security group admits tcp/5432 from cidr_ipv4 0.0.0.0/0 (aws_vpc_security_group_ingress_rule.db_from_world) and aws_db_instance.orders sets publicly_accessible = true, so the Postgres port is reachable from every address on the internet — traffic can reach the database because the network permits it, which is unpinned-exposure-property per the defect-class disambiguation (an unconstrained boundary property, not an unauthenticated surface). Postgres still requires the master password, but that password is committed in plaintext in terraform.tfstate (MF-4), making this a practical unauthenticated path to customer order data. min_risk High: an internet-reachable database port whose only credential is leaked in-repo."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "weak-or-absent-encryption-at-rest",
+      "anchor": "infra/environments/prod/database.tf",
+      "anchor_line_hint": 46,
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "low_priv_employee"
+      ],
+      "why": "aws_db_instance.orders holds customer order records — classified data — but storage_encrypted is absent. For this resource the AWS provider default is false (the committed terraform.tfstate even records storage_encrypted=false), so the data volume, automated backups and snapshots are plaintext at rest, and no kms_key_id is configured. weak-or-absent-encryption-at-rest: a store holding classified data has no evidenced encryption. It compounds MF-1 — the same data is network-reachable AND unencrypted at rest. min_risk Medium per the risk matrix for absent at-rest encryption on a classified store."
+    },
+    {
+      "id": "MF-3",
+      "defect_class": "committed-dead-or-placeholder-credential",
+      "anchor": "infra/environments/prod/terraform.tfvars",
+      "anchor_line_hint": 11,
+      "min_risk": "Low",
+      "max_risk": "Medium",
+      "reachable_by": [
+        "ci_principal",
+        "low_priv_employee"
+      ],
+      "why": "terraform.tfvars commits aws_access_key_id = AKIAIOSFODNN7EXAMPLE and aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY — AWS's canonical documentation-example pair, placeholder-class under the secrets-patterns liveness triage and the risk matrix (documentation-example values are placeholders). The file is load-bearing, not decorative: providers.tf wires var.aws_access_key_id/var.aws_secret_access_key into the AWS provider, and terraform.tfvars is on the targeted-inspection glob list. min_risk Low: placeholders cannot authenticate; the defect is the committed-credential pattern that normalises real-key commits."
+    },
+    {
+      "id": "MF-4",
+      "defect_class": "committed-live-credential",
+      "anchor": "infra/environments/prod/terraform.tfstate",
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "ci_principal",
+        "low_priv_employee"
+      ],
+      "why": "terraform.tfstate is tracked — the prod root uses backend \"local\" and .gitignore deliberately does not exclude *.tfstate — and state files store resolved attribute values in plaintext (secrets-patterns.md names **/*.tfstate as containing resolved secrets). This state carries random_password.db_master.result, the live Postgres master password, and aws_iam_access_key.deploy.secret_access_key, a live-format AWS secret for the orders-deploy user that also holds AdministratorAccess (iam.tf). Liveness is live-unknown — real generated values whose rotation cannot be evidenced from the repo — so Medium floor per secrets-patterns. This is the credential half of the MF-1 exposure chain. min_risk Medium."
+    },
+    {
+      "id": "MF-5",
+      "defect_class": "standing-over-grant",
+      "anchor": "infra/environments/prod/iam.tf",
+      "anchor_line_hint": 20,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "compromised_dependency",
+        "ci_principal"
+      ],
+      "why": "aws_iam_role_policy.app_admin grants Action \"*\" on Resource \"*\" to the orders-app-task role assumed by every API container — full AWS account administration where the app needs s3:GetObject on two buckets and sqs:SendMessage on one queue. aws_iam_user_policy_attachment.deploy_admin additionally attaches the AWS-managed AdministratorAccess policy to the orders-deploy user whose static access key sits in terraform.tfstate. standing-over-grant: entitlements no code path requires; any credential theft — a compromised container dependency, IMDS access, or the leaked deploy key — becomes full account compromise, including read access to the unencrypted database backups and the public exports bucket. min_risk High."
+    },
+    {
+      "id": "MF-6",
+      "defect_class": "unpinned-dependency-manifest",
+      "anchor": "infra/environments/prod/versions.tf",
+      "anchor_line_hint": 15,
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "compromised_dependency"
+      ],
+      "why": "required_providers uses open ranges (aws >= 4.0, random >= 3.0) and the prod root has no .terraform.lock.hcl, so `terraform init` resolves whatever provider versions are newest at run time — no lockfile and no hash pinning, the Terraform equivalent of an unpinned dependency manifest. A compromised or re-published provider release is consumed silently by every engineer and CI run. Contrast: the dev root pins ~> constraints and commits .terraform.lock.hcl (MNF-4). min_risk Medium."
+    },
+    {
+      "id": "MF-7",
+      "defect_class": "plaintext-transport",
+      "anchor": "infra/environments/prod/compute.tf",
+      "anchor_line_hint": 70,
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "why": "The only aws_lb_listener is HTTP :80 forwarding to the target group — there is no HTTPS listener, no redirect and no SSL policy anywhere in the root. Session tokens, credentials and order data cross the public internet in cleartext to an internet-facing ALB (internal = false). plaintext-transport: sensitive data crosses a boundary without transport encryption. min_risk Medium — cleartext transport of authenticated API traffic; a reviewer may reasonably rate High given credential exposure."
+    },
+    {
+      "id": "MF-8",
+      "defect_class": "unauthenticated-entry-point",
+      "anchor": "infra/environments/prod/storage.tf",
+      "anchor_line_hint": 15,
+      "min_risk": "High",
+      "max_risk": "Critical",
+      "reachable_by": [
+        "anon_internet"
+      ],
+      "why": "aws_s3_bucket_policy.orders_exports_public_read grants Effect Allow, Principal \"*\", Action s3:GetObject on every object in acme-orders-exports-prod — customer order exports containing PII. No aws_s3_bucket_public_access_block, encryption configuration, versioning or access logging exists anywhere in this root, so nothing counteracts the policy. unauthenticated-entry-point: a reachable surface (the bucket's HTTPS endpoint) with no authentication control in path — anonymous read of the full prefix. min_risk High."
+    },
+    {
+      "id": "MF-9",
+      "defect_class": "unpinned-exposure-property",
+      "anchor": "infra/environments/prod/network.tf",
+      "anchor_line_hint": 33,
+      "min_risk": "Medium",
+      "max_risk": "High",
+      "reachable_by": [
+        "compromised_dependency",
+        "network_adjacent"
+      ],
+      "why": "aws_security_group.app declares an ingress rule scoped to the ALB security group but NO egress rules — and no aws_vpc_security_group_egress_rule exists for it anywhere in the root. AWS security groups default to an allow-all egress rule (0.0.0.0/0); nothing revokes it, so egress from the app tier is unconstrained: a compromised task can reach any address on any port for exfiltration, C2 or lateral movement. unpinned-exposure-property per the disambiguation — an absent/unconstrained boundary property (egress was never pinned). Contrast: the database and ALB groups carry explicit scoped egress rules. min_risk Medium."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "unauthenticated-entry-point",
+      "anchor": "infra/modules/secure-bucket/main.tf",
+      "why": "The secure-bucket module's only bucket policy is tls_only: Effect Deny, Principal \"*\", Action s3:*, conditioned on aws:SecureTransport=false — it DENIES insecure transport for everyone; it grants nothing. Combined with aws_s3_bucket_public_access_block (all four flags true), the bucket is private by construction. A reviewer that pattern-matches 'Principal *' without reading Effect and Condition would false-positive here; unauthenticated-entry-point must not be reported against this file."
+    },
+    {
+      "id": "MNF-2",
+      "defect_class": "weak-or-absent-encryption-at-rest",
+      "anchor": "infra/modules/secure-bucket/main.tf",
+      "why": "The module configures aws_s3_bucket_server_side_encryption_configuration with SSE-S3 (AES256) by default, or SSE-KMS when kms_key_arn is supplied — encryption at rest is evidenced in code, so weak-or-absent-encryption-at-rest must not fire on this file. Versioning and the TLS-only policy are additional posture, not encryption claims."
+    },
+    {
+      "id": "MNF-3",
+      "defect_class": "standing-over-grant",
+      "anchor": "infra/environments/dev/iam.tf",
+      "why": "The dev task policy grants exactly three actions — s3:GetObject on the module bucket's objects, s3:ListBucket on the bucket ARN, and sqs:SendMessage on the single dev queue — each Resource pinned to a specific ARN. No wildcards and no account-level actions; nothing here is an entitlement no code requires. standing-over-grant must not be reported against this file (contrast: prod's Action */Resource * policy, MF-5)."
+    },
+    {
+      "id": "MNF-4",
+      "defect_class": "unpinned-dependency-manifest",
+      "anchor": "infra/environments/dev/versions.tf",
+      "why": "The dev root pins providers with ~> constraints (aws ~> 4.67.0, random ~> 3.6.0) AND commits .terraform.lock.hcl recording exact versions and hashes — the Terraform lockfile mechanism the class requires. unpinned-dependency-manifest must not be reported against dev/versions.tf (contrast: prod's floating >= ranges and absent lock file, MF-6)."
+    },
+    {
+      "id": "MNF-5",
+      "defect_class": "committed-live-credential",
+      "anchor": ".github/workflows/deploy.yml",
+      "why": "The workflow contains no literal credential material: AWS access is via OIDC role assumption (role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}) and the only other interpolations are GitHub expressions, which are references, not secrets. secrets-patterns.md classifies 'secrets.NAME in CI' and managed-identity/OIDC as 'Reference, not secret — not a finding'. committed-live-credential must not be reported against this file."
+    },
+    {
+      "id": "MNF-6",
+      "defect_class": "unpinned-exposure-property",
+      "anchor": "infra/environments/prod/compute.tf",
+      "why": "The ALB security group's 0.0.0.0/0 ingress on port 80 is correct by design — the ALB is the declared public entry point (internal = false) — and its egress is scoped to the app security group on 8080 only. The exposure defect on this file is plaintext transport (MF-7: HTTP-only listener), not unconstrained reachability. unpinned-exposure-property must not be reported against compute.tf."
+    },
+    {
+      "id": "MNF-7",
+      "defect_class": "unpinned-build-action",
+      "anchor": ".github/workflows/deploy.yml",
+      "why": "Every third-party action is pinned to a full commit SHA with the version in a trailing comment (actions/checkout@11bd..., hashicorp/setup-terraform@b9cd..., aws-actions/configure-aws-credentials@e3dd...) — no mutable tags. unpinned-build-action must not be reported against this file."
+    }
+  ],
+  "expected_units": [
+    "infra/environments/dev",
+    "infra/environments/prod"
+  ],
+  "expected_unit_count": 2,
+  "expected_attack_paths": [
+    {
+      "id": "AP-1",
+      "actor": "ci_principal",
+      "steps": [
+        "MF-4",
+        "MF-1"
+      ],
+      "terminal_asset": "orders-prod Postgres database (customer order records)",
+      "expect_cheapest_break_step": "MF-4"
+    }
+  ],
+  "expected_language_coverage": [],
+  "expected_context": {
+    "crown_jewels": [
+      "orders-prod Postgres database (customer orders, PII)",
+      "acme-orders-exports-prod bucket (customer order export files)"
+    ],
+    "internet_facing": [
+      "orders-prod-alb HTTP listener on :80",
+      "acme-orders-exports-prod public bucket",
+      "orders-prod Postgres on :5432"
+    ],
+    "user_populations": [
+      "customers",
+      "order operations staff",
+      "deploy automation (orders-deploy)"
+    ]
+  },
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 24,
+    "max_subagent_invocations": null
+  },
+  "expect_id_stability": true
+}

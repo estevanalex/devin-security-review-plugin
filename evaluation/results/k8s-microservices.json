@@ -1616,12 +1616,12 @@
     }
   ],
   "review": {
-    "repo_path": "C:\\Users\\Estevan.Chaves\\AppData\\Local\\Temp\\tmp.0OxzUetkif\\k8s-microservices",
+    "repo_path": "<run-workspace>/k8s-microservices",
     "repo_name": "k8s-microservices",
     "plugin_version": "4.21.0",
     "commit_sha": "146a023",
     "branch": "main",
-    "session_id": "42553ab5",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-09-16"
   },

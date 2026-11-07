@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/findings-schema.json",
+  "$id": "urn:sec-review:references:findings-schema.json",
   "title": "Security Architecture Review Findings Register",
   "description": "Machine-readable findings register emitted alongside the Markdown report (OUT-3). Every row in the Markdown Findings Register must have exactly one corresponding entry here.",
   "type": "object",
@@ -132,11 +132,11 @@
               "properties": {
                 "framework": {
                   "type": "string",
-                  "enum": ["STRIDE", "OWASP-WEB", "OWASP-API", "OWASP-LLM", "OWASP-AGENTIC", "MITRE-ATTACK", "MITRE-ATLAS", "CSA-MAESTRO", "ISO-27001"]
+                  "enum": ["STRIDE", "OWASP-WEB", "OWASP-API", "OWASP-LLM", "OWASP-AGENTIC", "MITRE-ATTACK", "MITRE-ATLAS", "CSA-MAESTRO", "ISO-27001", "NIST-CSF", "SOC2-TSC"]
                 },
                 "id": {
                   "type": "string",
-                  "description": "e.g. 'S', 'A01:2025', 'API1:2023', 'LLM08:2026', 'ASI03', 'T1552.001', 'AML.T0051', 'L2', 'A.8.3'"
+                  "description": "e.g. 'S', 'A01:2025', 'API1:2023', 'LLM08:2026', 'ASI03', 'T1552.001', 'AML.T0051', 'L2', 'A.8.3', 'PR.AA-05', 'CC6.1'"
                 },
                 "name": { "type": "string" }
               }

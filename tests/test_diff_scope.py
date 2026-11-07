@@ -263,7 +263,7 @@ def test_findings_state_diff_mode() -> None:
         preflight_json.write_text(json.dumps({
             "mode": "diff",
             "repo_path": str(root / "repo"),
-            "plugin_version": "1.1.0",
+            "plugin_version": "0.1.0",
             "head_sha": "bbbbbbb",
             "session_id": "deadbeef",
         }), encoding="utf-8")

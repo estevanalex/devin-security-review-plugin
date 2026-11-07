@@ -1,12 +1,15 @@
 ---
 name: report-qa
-version: "1.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
-author: "APAC Information Security"
+updated: "November 2026"
+author: "Security Architecture Review contributors"
 changelog: >
-  v1.1.0 — Version bump alongside the 1.1.0 release; no behavioural change to this skill.
-  v1.0.0 — Initial release.
+  v0.2.0 — Audit checklist extended: detection-guidance presence sweep and
+  sampled quality check on every register row's Mitigation cell, the
+  dependency-vulnerability scope disclosure, and the exec-call telemetry
+  disclosure in Coverage and Limitations.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Step 4 of the security architecture review — read-only QA audit of the assembled
@@ -108,7 +111,8 @@ quality-gate failure.
 Follow the twelve-part checklist in your subagent profile: citation integrity,
 attack path end-to-end verification, scope completeness and actionability,
 absence-claim honesty, scoring, repository-evidenced dependency claims, framework
-coverage, mitigation quality, structure and consistency, prohibited register,
+coverage, mitigation quality (including the detection-guidance presence sweep
+and sampled quality check), structure and consistency, prohibited register,
 duplication and padding, and manifest/report reconciliation.
 
 For every entry in `### Attack Paths`, verify the **whole chain**, not just that
@@ -120,7 +124,35 @@ the quality gate**, even when the mechanical ID checks passed.
 
 For dependency findings, check every claim stands on repository evidence —
 no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this
-pipeline has no advisory data source to verify one.
+pipeline has no advisory data source to verify one. And check the Appendix's
+Coverage and Limitations carries the dependency-vulnerability disclosure:
+assessment out of scope (the two deprecated dependency defect classes; no
+advisory feed, OUT-14), the package inventory captured in `arch-graph.json`,
+and the SBOM export plus a downstream scanner as the intended path — its
+absence is a defect to record, and `validate_report.py` already fails the
+structural gate on it, so spend the reading pass on whether the wording
+carries all three elements.
+
+Check the same subsection carries the exec-call telemetry disclosure:
+`finalize_report.py` inserts it mechanically at assembly, so it must state
+either the recorded `exec` tool-call count or an explicit **unavailable on
+this surface** state — never a vague or missing statement — together with
+the guardrail boundary (exec calls counted and disclosed only, never
+blocked; target-code execution instruction-bound, not mechanically
+enforced). A missing disclosure, a fabricated-looking count with no
+"unavailable" fallback wording, or wording that implies exec calls are
+blocked is a defect to record; `validate_report.py` fails the structural
+gate on the first two.
+
+For detection guidance (`references/evidence-rules.md`, "Detection guidance"):
+sweep **every** register row's `Mitigation` cell for a detection clause — a
+concrete signal or an explicit "no detection surface applies" with justification
+— then judge *quality* on the citation-sampling positions (all `Critical`/`High`,
+every 5th `Medium`, `Low` not sampled — declare it). A named signal must be
+concrete and grounded in the repository's actual logging and telemetry surfaces,
+not a generic "monitor for anomalies"; open the cited surface where the clause
+names one. Record both counts in the manifest
+(`detection_guidance_presence`, `detection_guidance_quality`).
 
 ### 4. Reconcile manifest counts
 

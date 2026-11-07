@@ -1,12 +1,14 @@
 ---
 name: threat-model
-version: "1.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
-author: "APAC Information Security"
+updated: "November 2026"
+author: "Security Architecture Review contributors"
 changelog: >
-  v1.1.0 — Version bump alongside the 1.1.0 release; no behavioural change to this skill.
-  v1.0.0 — Initial release.
+  v0.2.0 — Mitigations must carry detection guidance; Impact reasoning
+  consumes declared asset `criticality`; `verification` hints may cite
+  pinned ASVS 5.0.0 requirement IDs.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Step 3 of the security architecture review — threat modelling and findings
@@ -298,14 +300,19 @@ though the control were effective.
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
 `Critical` only for High × High. Impact claims must follow the data
-classification from Discovery.
+classification from Discovery. Where an affected `arch-graph.json` asset
+carries a declared `criticality` (`crown-jewel`/`standard`/`low`, propagated
+from `context.json` by `identify_assets.py`), the Impact rationale must name
+the asset and its criticality and apply the "Declared asset criticality" rule
+in `references/risk-matrix.md`; absent criticality changes nothing.
 
 The **Likelihood** rationale must answer the `question_to_verify` from the
 `security_finding_candidate` or the DFD bypass question, e.g. "Is there an
 allow-list of permitted types?" → "No; `Type.GetType` is called on the user value
 at `CommandController.cs:76` and passed to `JsonConvert.DeserializeObject` at
 line 95 with no binder." The **Impact** rationale must tie the loss to a data
-class, volume, and blast radius from Discovery.
+class, volume, and blast radius from Discovery — and, where the affected asset
+declares a `criticality`, name it and the business reason it moved the score.
 
 ### 5. Write repo-state-aware mitigations (OUT-8)
 
@@ -313,6 +320,25 @@ Smallest change that closes the gap, building on an existing repository pattern 
 cite it. No architectural rewrites where an incremental fix exists. Flag
 **"greenfield control, no existing pattern to extend"** where nothing exists to
 build on.
+
+Every mitigation also carries **detection guidance** inside
+`mitigation.recommendation` — it renders in the register's `Mitigation` cell and
+flows into `findings.json` and the SARIF/work-item exports unchanged; no schema
+field is added. Name the concrete detection signal that would evidence
+exploitation or its recurrence — a log line, metric, alert, or detection rule
+grounded in the repository's actual logging and telemetry surfaces — or state
+explicitly that no detection surface applies, with a one-line justification. See
+"Detection guidance" in `references/evidence-rules.md`.
+
+The optional `verification` field states what proves the fix worked — the
+concrete check a reader can run after mitigation. When the check is a
+standard, published condition, cite the canonical requirement for the
+finding's `defect_class` from `references/frameworks/owasp-asvs.md` in the
+version-qualified form `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
+`ASVS v5.0.0-8.2.2`). Read the bundled file rather than recalling IDs, cite
+only requirements present in it, and never use the superseded 4.x
+`V`-prefixed form. `verification` is prose inside the finding — ASVS takes no
+`categories[].framework` value.
 
 ### 6. Write the three output files
 

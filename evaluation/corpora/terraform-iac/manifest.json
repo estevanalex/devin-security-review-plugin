@@ -1,0 +1,12 @@
+{
+  "name": "terraform-iac",
+  "description": "Synthetic Terraform IaC repository: prod root module with planted exposure, encryption, IAM, pinning, credential and transport defects plus a secure dev root and shared bucket module as safe contrasts.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [
+        { "message": "Initial commit", "include_all": true }
+      ]
+    }
+  }
+}

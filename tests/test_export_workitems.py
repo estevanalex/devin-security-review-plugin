@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""Regression tests for plugin/scripts/export_workitems.py (WP-D, Q8).
+r"""Regression tests for plugin/scripts/export_workitems.py.
 
 Asserts:
 
@@ -72,7 +72,7 @@ def _write_findings(tmp: Path, findings: list) -> Path:
     path.write_text(json.dumps({
         "schema_version": "3.0",
         "review": {"repo_path": "x", "review_date": "2026-10-06",
-                   "mode": "full", "plugin_version": "1.1.0"},
+                   "mode": "full", "plugin_version": "0.1.0"},
         "findings": findings,
     }), encoding="utf-8")
     return path

@@ -1,12 +1,13 @@
 ---
 name: discovery
-version: "1.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
-author: "APAC Information Security"
+updated: "November 2026"
+author: "Security Architecture Review contributors"
 changelog: >
-  v1.1.0 — Version bump alongside the 1.1.0 release; no behavioural change to this skill.
-  v1.0.0 — Initial release.
+  v0.2.0 — Proposed assets must not self-declare `criticality`; it is
+  human-declared via `context.json` only and never inferred by Discovery.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Steps 1–2 of the security architecture review — Architecture Discovery and
@@ -355,7 +356,9 @@ clearly distinct, also emit a full `assets` object (same shape as
 `arch-graph-schema.json`'s `assets[]` items) with `stored_in` set to the store
 names or graph node IDs if known. `identify_assets.py` resolves store names to
 graph node IDs; every proposed asset needs `evidence`, `worst_case`, `data_classes`,
-and `name`. Default source is `declared_only`.
+and `name`. Default source is `declared_only`. Never set `criticality` on a
+proposed asset — it is human-declared via `context.json` only, not something
+Discovery infers.
 
 ### 7. Security-control deep sweep (OUT-10 enrichment)
 

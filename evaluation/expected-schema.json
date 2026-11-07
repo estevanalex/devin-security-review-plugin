@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/evaluation/expected-schema.json",
+  "$id": "urn:sec-review:evaluation:expected-schema.json",
   "title": "Golden Corpus Ground Truth",
   "description": "Ground truth for one evaluation corpus. scripts/evaluate.py scores a review run against this file. Matching is on defect_class plus file anchor, never on prose: a scoring harness that matched titles would reward wording and punish rewording, which is the opposite of what it is for.",
   "type": "object",

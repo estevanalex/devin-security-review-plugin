@@ -55,7 +55,7 @@ Produce a table. Every row needs a citation on each side it exists.
 | Entitlement | Enforced in code | Declared in config/IaC | Verdict |
 |---|---|---|---|
 | `AdeAdmin` policy | `Controllers/AdminController.cs:22` | not found | **Enforced, never granted** — unreachable or falls through |
-| `Cim:AllowedAdminScopes` | `Auth/ScopeCheck.cs:41` | `appsettings.Production.json:18` (empty) | **Granted empty** — see fail-open, `deployment-and-config-plane.md` |
+| `App:AllowedAdminScopes` | `Auth/ScopeCheck.cs:41` | `appsettings.Production.json:18` (empty) | **Granted empty** — see fail-open, `deployment-and-config-plane.md` |
 | `Reports.ReadAll` | not found | `infra/app-roles.bicep:31` | **Granted, never checked** — over-broad entitlement |
 ```
 

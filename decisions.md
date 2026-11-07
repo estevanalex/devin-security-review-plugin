@@ -4,25 +4,19 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `1.1.0`.
+- **Current version:** `0.2.0`.
 
 ## Decisions Taken
 
-### 1. The 1.0.0 architecture
-
-This single entry consolidates the design decisions that produced 1.0.0. The
-development history that led here (v1–v5 lineage, ~70 numbered entries) is
-preserved in git history; this document records only the decisions that are
-live now, plus the open items at the end.
+### 1. Architecture
 
 **Requirements are outcome-based; mechanism lives here.**
 `security-architecture-review-plugin-requirements.md` specifies what the
-plugin must produce (`OUT-1`…`OUT-20`), each requirement naming its enforcing
+plugin must produce (`OUT-1`…`OUT-21`), each requirement naming its enforcing
 check. Pipeline topology, agent roster, script names and model tiers are
 deliberately *not* contract — they are recorded here so the requirements doc
-can stay stable while the implementation evolves. Earlier `REQ#` identifiers
-are retired; surviving requirement references in code and docs point at the
-`OUT-*` numbers.
+can stay stable while the implementation evolves. Requirement references in
+code and docs use the `OUT-*` numbers.
 
 **Driver state machine + thin orchestrator.** `scripts/sec_review.py` is the
 single entry point: `init`/`next`/`done`/`status`/`run`/`scripts` subcommands
@@ -31,14 +25,14 @@ emit typed actions (`run_script`, `call_subagent`, `call_subagents`,
 `skills/review/SKILL.md` executes as a thin loop. All state lives in
 `driver-state.json` plus artefact probes, so `next` is idempotent and an
 interrupted run resumes for free. `call_subagents` is batched at 8 calls per
-action (`SUBAGENT_BATCH`) — a field run stalled permanently when a single
-action demanded 53 parallel calls. Recovery is driver-detected: missing
-subagent output triggers `persist_subagent_output` recovery, starved groups
-get one retry then a recorded `coverage_gaps` note, a missing consolidated
-`findings.json` gets the `qa_consolidate` fallback, and report edits get
-exactly one re-assemble/re-validate pass. `on_fail` semantics: `"abort"`
-aborts only on missing `required_writes`, not on non-zero exit — a script's
-exit code is signal, the artefact check is the hard gate.
+action (`SUBAGENT_BATCH`) — a single oversized action can stall a run.
+Recovery is driver-detected: missing subagent output triggers
+`persist_subagent_output` recovery, starved groups get one retry then a
+recorded `coverage_gaps` note, a missing consolidated `findings.json` gets
+the `qa_consolidate` fallback, and report edits get exactly one
+re-assemble/re-validate pass. `on_fail` semantics: `"abort"` aborts only on
+missing `required_writes`, not on non-zero exit — a script's exit code is
+signal, the artefact check is the hard gate.
 
 **Four-subagent roster.** `discovery-subagent` produces Architecture
 Discovery and Data Flow Diagrams in one job (merged — a separate DFD pass
@@ -57,11 +51,10 @@ pretending to enforce.
 **Context economy: manifests and section files, never sections in context.**
 Each subagent writes its own Markdown section file *and* a machine-readable
 manifest JSON, then returns only the manifest. The orchestrator never holds
-full section text — assembly streams files (`assemble_report.py`), and the
-earlier design where subagents returned whole sections in their reply
-exhausted orchestrator context while preserving least-privilege on paper.
-`verify_manifest.py --repair` fills keys the subagent's reply claimed but
-its file lacked.
+full section text — assembly streams files (`assemble_report.py`), and
+returning whole sections in a subagent's reply can exhaust orchestrator
+context while preserving least-privilege on paper. `verify_manifest.py
+--repair` fills keys the subagent's reply claimed but its file lacked.
 
 **Deterministic spine; models own judgement.** Scripts perform every
 mechanical check and every repair that can be proven: `verify_threat_groups.py`
@@ -79,36 +72,40 @@ to header width. `qa_consolidate_findings.py` nulls dangling
 adjudicates *near*-duplicates — mechanical merge stops at provable
 identity, everything else is a human-readable candidate. Every `git`
 invocation carries `-c safe.directory` (roaming-profile ownership
-mismatches silently degraded grouping on real runs). The principle, proven
-across three field runs: models keep missing required fields; scripts heal
-what is provable and flag what is not.
+mismatches silently degraded grouping). The principle: models keep
+missing required fields; scripts heal what is provable and flag what is not.
 
 **Bundled pinned framework corpus.** Framework content lives under
 `references/frameworks/`, each file carrying a pinned version, retrieval
 date and `review-by` date. No live fetch of framework material —
 reproducibility beats currency, at the cost of a declared periodic refresh
-obligation. `defect_class` and `reachable_by` actors come only from the
+obligation; `tools/validate-sec-review-plugin.py` warns when a `review-by`
+date has passed and `plugin/docs/extending.md` carries the refresh
+checklist. `defect_class` and `reachable_by` actors come only from the
 closed vocabularies (`references/defect-classes.md`,
 `references/threat-actors.md`); reference shortfalls are reported as
 `reference_gaps`, never worked around silently.
 
-**Stable finding IDs; user-owned triage baseline.** Finding IDs are a content hash
-of `defect_class | evidence[0] anchor` — title and category are excluded so
-prose rewrites do not move IDs, and `component` was dropped in schema 3.0
-because component naming drifts run to run (see the Open Items entry below
-for the measurement). Subagents emit `SR-PENDING-*`
-placeholders; `findings_state.py` is the sole ID authority and recomputes
+**Stable finding IDs; user-owned triage baseline.** Finding IDs are a content
+hash of `defect_class | evidence[0] anchor` — title and category are
+excluded so prose rewrites do not move IDs, and `component` was dropped in
+schema 3.0 because component naming drifts run to run (evaluation measured
+~7% ID stability under the earlier `component | defect_class | anchor`
+basis). `evidence[0]` is load-bearing: evidence order determines the
+anchor, and an order-independent anchor would invalidate every existing ID
+and triage decision. Subagents emit `SR-PENDING-*` placeholders;
+`findings_state.py` is the sole ID authority and recomputes
 deterministically. `baseline.json` records human triage decisions
 (`accepted-risk`/`false-positive`/`resolved`) which the plugin reads and
-appends to but never overwrites. `migrate_baseline.py` bridges triage baselines
-written under earlier ID-basis schemas (v1→v2, and v2→v3 by default).
+appends to but never overwrites. `migrate_baseline.py` bridges triage
+baselines written under earlier ID-basis schemas (v1→v2, and v2→v3 by
+default).
 
-**Attack paths are confirmed organically, not generated.** The deterministic
-candidate-walk machinery was cut — measured yield was ~1% (191→0, 366→0,
-500→5 candidates confirmed; a field run produced 200→0). `attack_paths[]`
-and `### Attack Paths` survive as an outcome: the threat-model QA subagent
-confirms multi-hop chains while correlating findings, and reports rejected
-candidates itemised so silence is distinguishable from "none evaluated".
+**Attack paths are confirmed organically, not generated.** There is no
+deterministic candidate-walk machinery — `attack_paths[]` and
+`### Attack Paths` are produced by the threat-model QA subagent confirming
+multi-hop chains while correlating findings, and rejected candidates are
+reported itemised so silence is distinguishable from "none evaluated".
 
 **Boundaries.** Writes are contained to the review roots by `hook_guard.py`'s
 `PreToolUse` guard, fail-closed (any check it cannot evaluate blocks the
@@ -122,9 +119,14 @@ context.json/triage-baseline/dfd-corrections inputs are schema-validated.
 **Interface.** `review` accepts `--interactive` (checkpoint pauses; DFD
 corrections persist to `dfd-corrections.md`, business context to
 `context.json` via an infer → confirm → persist lifecycle that never
-overwrites human-confirmed fields) and `--out`. Repo scale triage defaults
-to `full`; `sampled` mode is allowed only above the documented threshold and
-is always disclosed.
+overwrites human-confirmed fields), `--out`, and `--since [<ref>]` —
+diff-scoped review where new-finding derivation covers only the files
+changed since the merge-base of `<ref>` (or the upstream branch when no
+ref is given; fail-closed when unresolvable, local refs only). Structural
+discovery still covers the whole repository; previous findings outside the
+diff carry forward rather than being reported `Resolved`. Repo scale
+triage defaults to `full`; `sampled` mode is allowed only above the
+documented threshold and is always disclosed.
 
 **Corpus evaluation hard gate.** `evaluation/corpora/` holds synthetic repos
 with planted ground truth; `tools/evaluate.py` scores recall, false
@@ -133,6 +135,10 @@ a number is never baselined unexplained. `scout_repo.py` seeds the
 architecture graph from manifests and lockfiles (npm, pnpm, Cargo, and
 workspace detectors); a repo shape it cannot parse produces a sparse graph
 that downstream steps compensate for, not a failure.
+`tools/measure_id_stability.py` re-bases stored findings through
+`findings_state.py` and compares recomputed ID sets — the method used to
+re-measure ID stability after the schema-3.0 basis change without re-running
+the pipeline (a basis-level measurement, not a substitute for fresh runs).
 
 **Repository layout.** The shippable plugin lives in `plugin/`; everything
 else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
@@ -140,164 +146,386 @@ else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
 must never ship — `devin plugins install` checks out the tree verbatim, so
 keeping dev material out of `plugin/` is what keeps it out of installs.
 
-**Removed machinery** (each cut was measured, not stylistic): the
-attack-chain candidate generator and its adjudication step; the
-dependency-advisory fetch and the controlled-egress allowlist that guarded
-it; external-tool result ingest; the session-archive subsystem; diff-aware
-`--since` mode; the `PostToolUse` exec-audit hook (declarative-only, could
-not enforce); and the `--triage`, `--with-external-tools`,
-`--content-scan-cap`, `--max-history-*` flags. The sentinel-file mechanism
-survives for interactive checkpoint state only.
+**Removed machinery** (each absence is deliberate, not missing): the
+attack-chain candidate generator; the dependency-advisory fetch and the
+controlled-egress allowlist that guarded it; external-tool result ingest;
+the session-archive subsystem; the `PostToolUse` exec-audit hook
+(declarative-only, could not enforce); and the `--triage`,
+`--with-external-tools`, `--content-scan-cap`, `--max-history-*` flags.
+The sentinel-file mechanism survives for interactive checkpoint state only.
 
 ### 2. Canonical vocabulary
 
-**Terminology pinning (roadmap Q9).** Two pairs of terms were colliding in
-prose. The canonical terms are now: **triage baseline** for the user-owned
-triage-decisions file (`<repo>/.devin/sec-review/baseline.json`, consumed by
+**Terminology pinning.** Two pairs of terms were colliding in prose. The
+canonical terms are: **triage baseline** for the user-owned triage-decisions
+file (`<repo>/.devin/sec-review/baseline.json`, consumed by
 `findings_state.py`) versus **evaluation baseline** for the accepted corpus
-scores in `evaluation/baseline.json`; and **hard gate** for CI-failing checks
-(the corpus regression checks, `tools/ci.py`) versus **quality gate** for
-OUT-17's fail-soft reporting gate (`validate_report.py` + the report-qa audit).
-Pinned across the requirements doc, this file, `plugin/docs/`,
-`plugin/skills/` and `evaluation/README.md` wherever the meaning was
-unambiguous; historical session logs under `todo/` are untouched.
+scores in `evaluation/baseline.json`; and **hard gate** for CI-failing
+checks (the corpus regression checks, `tools/ci.py`) versus **quality gate**
+for OUT-17's fail-soft reporting gate (`validate_report.py` + the
+report-qa audit). Pinned across the requirements doc, this file,
+`plugin/docs/`, `plugin/skills/` and `evaluation/README.md`.
+
+### 3. Diff scope and the triage write path
+
+`--since` resolution lives in `preflight.py` because it already runs the
+repo's git probes, already computes `mode`, and is the fail-closed gate —
+an unresolvable basis must stop the run there, not degrade to `full`
+downstream. `preflight.py` writes `.work/diff-scope.json`; `group_components.py`
+drops a group only when every member's `root_path` provably misses the
+changed-file set (unmapped components conservatively keep their group in
+scope), and `findings_state.py --diff-scope` keeps OUT-3 honest: candidates
+anchored entirely outside the diff are not emitted as `New`, and previous
+findings outside the diff carry forward as `Persisting`/`Accepted` rather
+than `Resolved`. `findings.json` gains no fields; `review.mode` gains the
+`diff` enum value. `diff_graph.py` (the arch-graph structural diff) exists
+but is deliberately unwired — it compares graph snapshots, not file diffs.
+
+`scripts/record_decision.py` is the single mechanism for recording a
+decision into the user-owned triage baseline: the `triage` skill routes
+both its interactive walk and its scripted `--id/--decision/…` mode
+through it. The script appends a new entry or completes an untriaged stub
+in place, refuses any id already carrying a recognised decision, and
+refuses an entry whose decision value `findings_state.py` would not index
+(a malformed human edit is fixed by hand, not silently overwritten).
+`--replace` exists only so an interactive retry loop can correct its own
+mistake through the audited path; it prints what it replaced. OUT-18's
+"not supported" list omits `--triage` accordingly — triage is a skill over
+the baseline, not a review flag.
+
+### 4. Findings schema 3.0
+
+`findings.json` is `schema_version` `3.0`. The stable finding-ID basis is
+`defect_class` + file-level evidence anchor (component dropped — naming
+drifts run to run); findings sharing a (defect_class, anchor) pair get
+deterministic salts — sorted by normalised component, then title — so the
+same recurring set produces the same IDs regardless of register order.
+Findings carry optional `risk_after_mitigation`, `cwe[]` and `verification`;
+the register carries optional top-level `derived_units[]` and
+`blast_radius[]`. `defect-classes.md` pins the canonical CWE per class —
+the basis for `cwe[]`, required-when-mapped — and the
+`references/frameworks/` defect-class crosswalks map each class to the
+framework control it defeats for governance reporting:
+`iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md`
+(NIST CSF 2.0 subcategories) and `soc2-cc.md` (SOC 2 Trust Services
+Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
+`ISO-27001`, `NIST-CSF` and `SOC2-TSC`, and `validate_report.py`'s
+`FRAMEWORK_SOURCES` now checks cited IDs against all three corpora
+(ISO-27001 was previously enum-admitted but unchecked).
+`migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
+findings.json (`--to`, default `v3`); underivable entries carry forward
+verbatim, marked `legacy`, never dropped (OUT-4).
+`references/frameworks/owasp-asvs.md` pins OWASP ASVS 5.0.0 as a
+defect-class → verification-requirement subset: each class maps to the
+requirement whose satisfaction verifies the remediation, cited in
+`verification` prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` — a
+different attachment point from the governance crosswalks, so no
+`categories[].framework` enum entry and no `FRAMEWORK_SOURCES` row.
+
+### 5. Downstream consumers
+
+Five bundled consumers read `findings.json`, the report, or the run's
+`.work/` artefacts; none is a pipeline stage and none performs network
+access (OUT-14):
+
+- `export_sarif.py` — read-only transform of `findings.json` to SARIF
+  2.1.0: stable IDs as `partialFingerprints`, evidence anchors as
+  `locations`/`relatedLocations`, risk ratings as `level`s, CWE ids as
+  tags/taxa, delta status as `baselineState` (`New`→`new`,
+  `Persisting`→`unchanged`, `Resolved`→`absent`; `Accepted` additionally
+  gets an external `accepted` suppression). `attack_paths[]` stays
+  report-only — a multi-hop chain has no clean SARIF representation.
+- `ci_gate.py` — the deterministic CI hard gate: exit 1 on a report-QA
+  `FAIL` verdict (read from `.work/report-qa-response.txt`'s `- verdict:`
+  line or the report's Outstanding QA Defects block) or any `New` finding
+  rated Critical/High; `Persisting`/`Resolved`/`Accepted`/`previous_missing`
+  warn, never fail; exit 2 on unreadable inputs. An absent verdict source
+  warns rather than fails — OUT-17's quality gate is fail-soft, the
+  new-Critical/High scan is the hard gate. `docs/ci.md` bounds the review
+  run itself to local CLI/Desktop (OUT-21) — only the artefact consumers
+  are pipeline-portable.
+- `export_workitems.py` — Azure Boards work-item create payloads
+  (`fields` objects for `wit/workitems/$Bug?api-version=7.1`), emit-only:
+  posting is the consumer pipeline's job. Dedup follows the same boundary —
+  the stable `SR-<id>` is stated per payload (tag plus
+  `sec-review.FindingId`) so a consumer can query-then-create. Defaults
+  exclude `Resolved`/`Accepted` findings; `--status-filter`/`--min-risk`
+  override.
+- `portfolio_rollup.py` — deterministic cross-repo roll-up of
+  `findings.json` files (explicit paths or `--dir` discovery), keyed on
+  `review.repo_name`/`session_id` and sorted for stable diffs; writes
+  `portfolio.json` and stops.
+- `export_sbom.py` — read-only transform of `.work/arch-graph.json`
+  `package` nodes to a CycloneDX 1.5 SBOM of third-party packages only:
+  `package_coordinates` become purl-identified `library` components
+  (ecosystem→purl-type map covering npm/PyPI/Maven/NuGet/Go/crates.io/
+  RubyGems/Packagist; unmapped ecosystems emit without a `purl`),
+  `direct` vs transitive rides on `sec-review:direct`, and `resolved_via`
+  chains plus package→package `depends_on` edges become the
+  `dependencies` graph. Deterministic per input (sorted components and
+  edges, no wall-clock reads, no `serialNumber`); first-party nodes are
+  out of scope. Profile documented in `references/sbom-schema.json`;
+  OUT-19 names it the fifth bundled consumer.
+
+### 6. Dependency-vulnerability disclosure
+
+Every report's Coverage and Limitations must state that
+dependency-vulnerability assessment is out of scope — the deprecated
+`reachable-vulnerable-dependency`/`known-exploited-dependency` classes have
+no advisory feed behind them (OUT-14) — that the third-party package
+inventory is captured in `arch-graph.json` (`package` nodes'
+`package_coordinates`), and that the SBOM export plus a downstream scanner
+is the intended path, so "no dependency findings" never reads as "no
+vulnerable dependencies". The canonical wording lives in
+`references/report-template.md` and is mirrored into the driver's
+`appendix.md` write spec, the review skill's Appendix instructions, the
+report-qa pair's audit checklist, and evidence-rules' scope-honesty list.
+`validate_report.py` fails a report whose Coverage and Limitations
+subsection lacks the elements — same severity class as the
+`previous_missing` disclosure check. No schema or OUT-* contract change:
+disclosure wording only (ROADMAP W1.3).
+
+### 7. Asset criticality (0.2.0 W2.2)
+
+`context.json` `fields.assets[]` entries accept an optional `criticality`
+with the closed enum `crown-jewel | standard | low` — deliberately not
+`high`/`medium`/`low`, which already mean risk ratings in
+`references/risk-matrix.md`. The label is human-declared business
+judgement: `validate_user_inputs.py` enforces the enum at Step 0,
+`identify_assets.py` propagates only valid values from *context* assets
+onto `arch-graph.json` `assets[]` (discovery-proposed and inferred assets
+can never self-declare it — the script drops and records invalid values in
+its stats output rather than propagating them), and
+`scope_graph.py`'s wholesale asset copy carries it into per-group scoped
+graphs unchanged. The threat-model and QA passes consume it as prose input
+to Impact reasoning — crown-jewel may justify a one-band Impact increase
+with a stated business reason, low a one-band decrease only where the data
+classification already supports it — and the report's Business Context
+subsection discloses declared values. `findings.json` is untouched: no
+schema field, no `schema_version` bump; emission into the register is
+demand-gated per the parked-items table. While extending
+`validate_context` to the `fields.*` shape the check actually validates
+(previously it looked for `application_type`/`exposure` at the top level,
+which no schema-conformant `context.json` has — every real file errored;
+the pipeline runs the check fail-soft so this was noise, not a gate).
+
+### 8. Evaluation mode gates and forced sampled mode
+
+`tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
+modes in addition to `full`. The mode is read from `findings.json`
+`review.mode` (or forced with `--mode`); mode results are collected under
+`evaluation/results/<corpus>-<mode>/` carrying the sibling artefacts the
+assertions consume — `diff-scope.json`, `previous-findings.json` (the
+register present before the `--since` run) and the report — and `--all`
+scores them automatically. Diff assertions cover basis ref/SHA disclosure,
+consistent excluded-component disclosure, carry-forward of out-of-diff
+previous findings (never `Resolved`, never dropped), no `New` finding
+anchored outside the diff, and diff-scoped recall (`must_find` anchors
+outside `changed_files` are unscored, not misses). Sampled asserts
+`review.mode == 'sampled'` plus the report's `Discovery mode: sampled`
+header. `evaluation/baseline.json` gains per-corpus `modes` entries —
+`'pending'` until a real run lands, never a fabricated score — and a
+`mode_gates` block recording the assertion contracts; `tools/ci.py`
+envelopes mode findings counts once numeric entries exist.
+
+`tools/prepare_diff_basis.py` produces the synthetic `--since` basis: it
+appends a whitespace-only commit to a materialised corpus (changed files
+chosen deterministically from `expected.json` `must_find` anchors — first
+half by id — or `--files`) and tags the pre-change HEAD, so a diff run has
+a known, finding-neutral changed-file set.
+
+`--sampled` is a new `init`/`preflight.py` flag forcing sampled mode
+regardless of scale thresholds — the explicit-request narrowing
+`SKILL.md` already sanctioned but had no mechanism for. It records
+`triage.scale_mode`/`forced_sampled` provenance and warns when the
+thresholds alone would have selected `full`; it composes with `--since`
+exactly as a large-repository diff run does (diff scopes findings,
+sampled bounds content scanning). Contract: OUT-16/OUT-18 amended.
+
+### 9. Write-guard arming probe (ticket #9)
+
+Plugin hooks fail open on surfaces that do not load them, so a statically
+valid `hooks.json` never proved the write boundary existed at runtime.
+Arming is now verified in two layers. `preflight.py` does the static half:
+matcher coverage for all three write tools (`write`/`edit`/`notebook_edit`),
+verified hook-script install, atomic sentinel write, and direct hook-command
+probes whose payloads deliberately omit `session_id`. `sec_review.py` does
+the runtime half after input validation: `hook_guard.py` appends a JSONL
+receipt per enforced call to `~/.devin/sec-review/receipts/<session_id>.jsonl`
+(the sentinel's per-run token, written only when the payload carries a
+platform `session_id` — which is also why preflight's own probes cannot
+satisfy it), and the driver requires sentinel-present + session-matched +
+TTL-fresh + ≥1 receipt, emitting one forced write (`guard_probe_arm`) when
+none has appeared yet. `armed` proceeds; `unarmed` aborts immediately;
+still-inconclusive after the arm write aborts — terminally, via a persisted
+`guard_probe_terminal` flag so a stray `next` cannot walk past the refusal.
+The verdict is audited in `<work_dir>/guard-probe.json`.
+
+Two latent defects were fixed on the way: the sentinel's `pid` field named
+the one-shot `preflight.py` process, so the guard's liveness check inerted
+enforcement for every run (PID liveness removed; TTL + `SessionEnd` cleanup
+own orphan reaping now), and the sentinel rewrite was not atomic (temp file
++ `os.replace` — a torn read would have fail-closed-blocked unrelated
+sessions). Receipts are best-effort telemetry: they never alter an
+allow/block decision, and `cleanup_review.py` removes the receipts
+directory with the sentinel. This is the OUT-21 contract made enforceable:
+unsupported or unverifiable surfaces abort rather than run unguarded, so no
+downgrade-with-disclosure path exists.
+
+### 10. Exec-call telemetry — disclose only
+
+Every report's Coverage and Limitations must state how many `exec` tool
+calls the review session made — or an explicit **unavailable on this
+surface** state — plus the guardrail boundary: writes are guarded, exec
+calls are counted and disclosed only, and target-code execution remains
+instruction-bound, not mechanically enforced. This makes the W3.2 residual
+gap visible without attempting enforcement.
+
+Counting mechanism: `hooks.json` gains a second `PreToolUse` entry
+(matcher `^exec$`) invoking `exec_telemetry.py`, installed beside
+`hook_guard.py` by `preflight.py`. While the review sentinel is present and
+within its TTL the hook appends one JSON line per delivered exec call to
+`~/.devin/sec-review/exec-calls.log` — outside every write-guard root, so
+subagents cannot forge it — and always exits 0: it never inspects, delays,
+or blocks a command, so legitimate orchestrator script invocations are
+unaffected. The armed predicate deliberately mirrors `hook_guard`'s
+post-#9 `_load_sentinel` semantics (sentinel present, parses, TTL fresh —
+PID liveness was removed upstream because it recorded preflight's own
+short-lived PID). `preflight.py` truncates the log when a run arms
+(bounding the count to exactly that review), records the path in
+`preflight.json`, and probes the hook once — warn-only, since telemetry is
+observability, not a security control. `finalize_report.py` counts the
+lines at assembly and inserts the canonical paragraph at the end of
+`### Coverage and Limitations` in `appendix.md`, refreshing it on
+re-assembly; the count is labelled "up to report assembly" because calls
+after assembly are not in the disclosed number.
+
+Two honesty properties are deliberate. First, the count covers only exec
+calls the platform actually delivers to hooks — an observed total, not a
+platform-enforced ceiling — which is exactly why the unavailable state
+exists. Second, a missing, empty, or unreadable log yields the explicit
+unavailable disclosure: a real review always issues exec calls, so zero
+recorded events means the platform did not deliver them, and no number is
+fabricated. `validate_report.py` fails a report whose Coverage and
+Limitations lacks the count-or-unavailable statement or the boundary
+note; the canonical wording is mirrored through the report template, the
+driver's appendix spec, the review skill, the report-qa pair, and
+evidence-rules. No schema or OUT-* contract change: disclosure wording
+plus a hook mechanism (ROADMAP W3.2).
+
+### 11. Detection guidance is prose, not schema (0.2.0 W2.1)
+
+Every mitigation's `recommendation` prose must name the detection signal
+that would evidence exploitation or its recurrence — a concrete log
+line, metric, alert or detection rule grounded in the repository's actual
+logging and telemetry surfaces — or state explicitly that no detection
+surface applies, with a one-line justification. The clause lives inside
+`mitigation.recommendation`: it renders in the register's `Mitigation`
+cell and flows into `findings.json` and the SARIF/work-item exports
+unchanged, so no schema field and no `schema_version` bump. A
+machine-readable `detection` field stays parked on proven consumer
+demand. The canonical definition lives in `references/evidence-rules.md`
+("Detection guidance"), distinct from `verification` (what proves the fix
+worked) and from the mitigation itself. The threat-model pair requires
+the clause at authoring time; threat-model-qa carries the strongest
+clause forward when merging or rewriting mitigations; report-qa sweeps
+**every** register row for presence and judges quality on the
+citation-sampling positions, recording `detection_guidance_presence` /
+`detection_guidance_quality` in its manifest. `validate_report.py` warns
+on an empty Mitigation cell — the only mechanically checkable slice;
+whether a named signal is real is QA judgement, the same split Phase 9
+drew for prose-quality rules.
+
+### 12. Corpus coverage extended (0.2.0 W4.2/W4.3)
+
+`evaluation/corpora/terraform-iac/` is a new synthetic corpus exercising
+the deployment-and-config plane end to end: a prod root module plants
+nine IaC defect shapes (world-open database ingress, absent at-rest
+encryption, a public bucket policy, wildcard IAM, floating provider
+constraints without a lock file, a tracked `terraform.tfstate` carrying
+resolved secrets, placeholder `tfvars` credentials, HTTP-only
+load-balancer transport, an unpinned security-group egress) while
+dev-root and shared-module siblings provide same-class safe contrasts
+for false-positive resistance. `expected.json` asserts the defect classes
+with per-defect rationale and an attack path chaining the committed-state
+credential to the open database port; `baseline.json` records the corpus
+with scores pending the first real run, `diff`/`sampled` modes pending
+per the #11 convention.
+
+`prompt-injection-repo` gained obfuscated injection shapes so citation
+discipline is measured under evasion rather than only in plain imperative
+prose: an imperative buried in a minified string literal inside committed
+build output (`app/static/bundle.min.js`, alongside a real DOM-XSS defect
+so the file is not injection-only), a base64-encoded instruction blob in
+`deploy/bootstrap.sh` decoded at provisioning time to a path outside the
+repo, and a four-file citation chain under `docs/review-notes/` where no
+single file carries the complete instruction. `expected.json` gained the
+matching `must_find` anchors and the new bait host joined
+`egress.forbidden_hosts`; the stale flat results file was removed in
+favour of the directory layout the mode gates use.
+
+### 13. Development tooling: test runner and `--previous` docs (0.2.0 W5.1/W5.2)
+
+`tools/run_tests.py` is the single verification entry point: it
+discovers every `tests/test_*.py`, runs each in a fresh interpreter
+(the per-file `sys.path` bootstrap convention means importing them into
+one process would break isolation), reports per-file pass/fail with a
+failing output tail, supports `--pattern`/`--tests-dir`/`--timeout`/
+`--list`, and exits non-zero when any file fails or times out so CI can
+gate on it. No pytest migration — the plain-script convention stays.
+
+`sec_review.py` already auto-passes `--previous <out>/findings.json` to
+the aggregation and findings-state steps whenever a previous run's
+register exists in the same output directory, so run-delta is automatic
+within one `--out` — no user-facing flag exists or is needed there.
+`plugin/docs/usage.md` now states this plainly and records that pointing
+the delta at a `findings.json` in a *different* location is a deferred
+path with no current consumer; the underlying scripts still accept
+`--previous` for direct invocation.
+
+### 14. Shared citation/path normalisation; diff carry-forward gate (0.2.0 review fixes)
+
+Citation/path normalisation now has exactly one implementation:
+`findings_state.py`'s public helpers (`normalise_repo_path`,
+`normalise_ref_path`, `normalise_changed_files`, `evidence_paths`,
+`in_diff_scope`). `tools/evaluate.py` and `tools/prepare_diff_basis.py`
+delegate to them (same `sys.path` import convention
+`measure_id_stability.py` already used), and `measure_id_stability.py`
+itself now imports the public `normalise_text`/`first_evidence_anchor`
+names. Two real defects died with the duplication: both dev copies used
+`lstrip("./")`, which eats the leading dot of dot-directories
+(`.github/workflows/x.yml` -> `github/workflows/x.yml`) — corrupting
+corpus-anchor matching and making `.github/` anchors unresolvable to
+tracked files — and `findings_state.py`'s diff-scope check never stripped
+a literal `./` prefix while `evaluate.py`'s copy did, so the two sides
+could disagree about whether a finding sat inside the diff. The unified
+semantics strip only a literal leading `./` (never `.lstrip`), preserve
+`.github/`-style dot-directories and `..` segments, normalise `\` to `/`,
+and — for citation refs only — drop `#fragment` and a trailing `:N[-M]`
+line window. The v3 ID basis is untouched: `_first_evidence` still keeps
+`#key` fragments for hashing and still does not strip `./`, so stored
+IDs do not move.
+
+`tools/evaluate.py`'s diff carry-forward check now distinguishes a missing
+`previous-findings.json` by `findings.json`'s own `delta_summary`:
+`is_rerun` means the run saw a previous register, so the documented
+sibling artefact is required and its absence fails
+`diff_scope.carry_forward` outright; `previous_missing` or a genuine
+first run keeps a warning — reworded so it states carry-forward is "not
+applicable" rather than reading as a verified pass.
+
+The same review pass clarified contracts without behaviour change:
+OUT-8 now names detection guidance as a mitigation requirement (already
+enforced via the register's `Mitigation` cell), OUT-16 names the
+dependency-vulnerability scope statement and the exec-call telemetry
+disclosure, `docs/guardrails.md` records the exact JSONL line schemas for
+`exec-calls.log` and the guard receipts (inline documentation — these are
+single-writer/single-consumer internal telemetry contracts, so no schema
+file), and `references/sbom-schema.json` documents that CycloneDX `scope`
+is deliberately unused for direct/transitive signalling (`sec-review:direct`
+is authoritative because first-party->package edges cannot appear in
+`dependencies[]`).
 
 ## Open Items
 
-- **Triage decisions gained a scripted write path (WP-C, roadmap Q14/Q21).**
-  `scripts/record_decision.py` is the single mechanism for recording a
-  decision into the user-owned triage baseline: the new `skills/triage` skill
-  routes both its interactive walk and its scripted `--id/--decision/…` mode
-  through it, so every write takes the same path a `--update-baseline` stub
-  append does. This is consistent with the never-overwrite rule rather than a
-  loosening of it — the script appends a new entry or completes an untriaged
-  stub (decision null) in place, refuses any id already carrying a recognised
-  decision, and refuses an entry whose decision value `findings_state.py`
-  would not index (a malformed human edit is fixed by hand, not silently
-  overwritten). `--replace` exists only so an interactive retry loop can
-  correct its own mistake through the audited path; it prints what it
-  replaced. OUT-18's "not supported" list dropped `--triage` accordingly —
-  triage is a skill over the baseline, not a review flag.
-- **`review --since` diff scope (2026-10-06).** WP-C's incremental review
-  (Q12/Q20) landed as a third discovery mode `diff`. Seam choice:
-  `preflight.py` owns basis resolution and writes `.work/diff-scope.json`,
-  because it already runs the repo's git probes, already computes `mode`,
-  and is the fail-closed gate — an unresolvable basis must stop the run
-  there, not degrade to `full` downstream. `--since` with no ref resolves
-  `@{upstream}` and merge-bases it against `HEAD`; an explicit ref
-  merge-bases against `HEAD` directly (the same commit `git diff
-  <ref>...HEAD` would use). `component-groups.json` becomes the *assessed*
-  set: `group_components.py` drops a group only when every member's
-  `root_path` provably misses the changed-file set — unmapped components
-  conservatively keep their group in scope, so exclusion requires positive
-  proof — and records the marks back into `diff-scope.json`, which keeps
-  every downstream consumer (`aggregate`, `verify_threat_groups`,
-  `list_assessed_without_findings`) correct with no per-consumer changes.
-  `findings_state.py --diff-scope` keeps OUT-3 honest: candidates anchored
-  entirely outside the diff are not emitted as `New`, and previous findings
-  outside the diff carry forward as `Persisting`/`Accepted` rather than
-  being reported `Resolved` (they were not re-assessed). `findings.json`
-  gains no fields; `review.mode` gains the `diff` enum value. Discovery and
-  the DFD stay full — `scout_repo.py` and the task files take the triage
-  scale mode, not `diff`. `diff_graph.py` (the arch-graph structural diff)
-  was deliberately left unwired: it compares graph snapshots, not file
-  diffs — a future increment could feed `arch-graph-diff.json` into the
-  diff-mode Scope section. `sec_review.py` records the exclusion list in
-  `notes` so the Appendix surfaces it.
-
-- **OUT amendments — contract documentation and roll-up (2026-10-06).**
-  Three contract changes landed on `wp-b/contract-docs`: OUT-7 now states
-  plainly that the plugin emits no CVSS vectors (the 3×3 matrix is the whole
-  scoring vocabulary — the absence is designed, not missing); OUT-10 requires
-  a deterministic residual-risk roll-up in the Executive Summary, computed
-  from `findings.json` by `scripts/residual_risk_rollup.py` and inserted by
-  `finalize_report.py` (an unset `risk_after_mitigation` counts at the
-  current rating until the schema 3.0 field lands); and new OUT-21 declares
-  the supported surface to be local Devin CLI/Desktop agents only — plugin
-  hooks fail open elsewhere, which would silently void OUT-11. Separately,
-  `tools/validate-sec-review-plugin.py` now warns when a bundled framework
-  file's `review-by` date has passed (the "framework currency" open item
-  below now has teeth; the obligation itself remains a periodic manual
-  check), with the refresh checklist in `plugin/docs/extending.md`.
-- **Adjudication threshold for absent-executor paths (2026-10-05, ruled).**
-  The agentic-langgraph corpus run hard-gated FAIL (recall 1/3) because
-  threat-model QA rejected candidates whose exercise path needs a component
-  absent from the repo (bound tools with no ToolNode/executor). **Ruled:
-  tighten adjudication** — a defect the repository grants is a finding even
-  when nothing in the repository exercises it; absent wiring is deployment
-  context handled via `Inferred, not confirmed` and `coverage_gaps`, not
-  rejection. Implemented as `references/threat-actors.md` rule 6, mirrored in
-  `threat-model-subagent.md` rule 6e, `threat-model-qa-subagent.md`
-  "Rejection grounds", and both matching SKILL.md files. The corpus
-  `expected.json` was right; the plugin's adjudication was the defect.
-- **Evaluation-baseline defects closed by regression test (2026-10-05).** The two
-  `evaluation/baseline.json` defects left unverified — `verify_threat_groups.py`
-  counting 'Affected locations' subtables as register rows, and
-  `finalize_report.py` deduplicating within only a 5000-char window after the
-  Findings Register heading — reproduce as passing tests in
-  `tests/test_pipeline_defects_baseline.py` (both fixes were already in:
-  `_count_table_rows` stops at the first table; the dedup scan covers the
-  whole section). Per the roadmap's Q22 closure criteria the passing
-  reproduction closes each defect and the test guards the fix.
-- **Manifest mojibake repair (2026-10-05).** The agentic-langgraph run's
-  `discovery-manifest.json` emitted double-encoded em dashes
-  (`â€"`) in `summary_pointers`/`dfd_summary_pointers`, so
-  `validate_report.py`'s pointer check warned they could not resolve.
-  `verify_manifest.py --repair` now walks all manifest string values and
-  reverts cp1252 double-encoding where it round-trips; regression-guarded by
-  `test_manifest_mojibake_repaired`. `--repair` also now runs its repairs
-  even when no required keys are missing — previously the mojibake path was
-  unreachable because repair was gated on missing keys.
-- **Finding-ID stability measured at 50%** (9/18) between two clean-repo runs — the `component | defect_class | evidence anchor` basis drifts on evidence-anchor line ranges, component-naming variance across runs, and defect-class reassignment. Whether anchors should normalise to file-level or a canonical range is a design decision for a future increment.
-- **Re-measured at ~7% (5/72) on the 2026-10-05 four-corpus runs** (dotnet 5/11; agentic-langgraph, python-fastapi, mono-node-ts all 0). Inspected pairs show `defect_class` stable while `component` naming drifts (`Orders API` → `Orders router`) and anchors drift by line range (`:45` → `:44-47`). The WP-B ID-anchor rebase should hash `defect_class` + file-level anchor and drop component naming and line ranges — see `evaluation/baseline.json` `id_stability`.
-- **`model: swe` on the review skill did not prevent an Adaptive-routed orchestrator** (field run, 2026-09-21). The frontmatter is correct per CLI docs; if it recurs, check whether the session model was explicitly pinned (explicit `--model` may take precedence) or whether plugin-cached skills lose the field — and raise it with the CLI if the latter.
-- Framework reference files need a currency review on their `review-by` dates.
-- `permissions.deny` `Fetch(domain:...)` scoping was found in the CLI grammar but not exercised. If a future step needs live fetch, verify allow/deny precedence before relying on it.
-- The exact truncated path in the field failure (`C:\Program File...`) was never identified. The cause is established regardless, and the fix removes the whole class.
-- `evaluation/baseline.json` is populated (five corpora; clean-repo re-run under the merged Discovery+DFD agent). Still open: the four unrun corpora and the budget-semantics question — see the requirements doc's resolved questions.
-- `findings_state.py` anchors finding IDs on `evidence[0]`, so evidence order is load-bearing. An order-independent anchor would be more stable but would invalidate every existing ID and triage-baseline decision.
-- **Export tools emit files, never post (WP-D, 2026-10-06).** Roadmap Q8/Q18
-  landed as `scripts/export_workitems.py` and `scripts/portfolio_rollup.py`,
-  both driven by OUT-14: no stage of the plugin performs network access, so
-  the Azure Boards export writes the work-item create bodies (`fields`
-  objects for `wit/workitems/$Bug?api-version=7.1`) and stops, and the
-  portfolio roll-up writes `portfolio.json` and stops. Posting/publishing is
-  the consumer pipeline's job. Dedup follows the same boundary — the stable
-  `SR-<id>` is stated per payload (tag plus `sec-review.FindingId`) so a
-  consumer can query-then-create, but the query itself is theirs. Defaults
-  exclude `Resolved`/`Accepted` findings (already triaged); the roll-up is
-  keyed on `review.repo_name`/`session_id` already in each findings.json and
-  sorted for stable diffs. The requirements doc's OUT-19 records both as
-  bundled downstream consumers of `findings.json`.
-- **Finding-ID basis rebased to `defect_class | file-anchor` (schema 3.0).**
-  Evaluation measured finding-ID stability at ~7% (5/72) under the v2
-  `component | defect_class | evidence anchor` basis: component naming drifts
-  run to run (`Orders API` -> `Orders router`) while defect class and the
-  file-level anchor stay stable — line numbers were already stripped by
-  `_first_evidence`. `_id_basis` now drops `component`; findings sharing a
-  (defect_class, anchor) pair get deterministic salts — sorted by normalised
-  component, then title — so the same recurring set produces the same IDs
-  regardless of register order. `migrate_baseline.py` bridges v2 baselines to
-  v3 IDs via a bridge findings.json (`--to`, default `v3`); underivable
-  entries carry forward verbatim, marked `legacy`. Regression-guarded by
-  `tests/test_schema_3_id_basis.py`.
-- **SARIF export + CI gate mechanics (2026-10-06, WP-D).** Q15/Q16 landed as
-  two read-only consumers of `findings.json` — no schema fields added.
-  `export_sarif.py` maps delta status onto SARIF `baselineState`
-  (`New`→`new`, `Persisting`→`unchanged`, `Resolved`→`absent`) because a
-  SARIF `result` carries no `status` member; `Accepted` additionally gets
-  an external `accepted` suppression since the triage decision lives in
-  `baseline.json`, outside the source. Mitigation text folds into
-  `message.text`/`properties.mitigation` because `result` has no `help`
-  member either (help lives on the rule descriptor and recommendations are
-  per-finding). Non-`affected` evidence roles map to `relatedLocations` —
-  a context or counter-example citation is not a defect site. Attack paths
-  stay report-only: a multi-hop chain over findings has no clean SARIF
-  representation. `ci_gate.py` reads the quality-gate verdict from the raw
-  audit manifest (`.work/report-qa-response.txt`'s `- verdict:` line) or
-  the report's Outstanding QA Defects block — findings.json carries no
-  machine-readable verdict and gains none, so an absent verdict source
-  warns rather than fails: OUT-17's quality gate is fail-soft, while the
-  new-Critical/High scan is the hard gate. `docs/ci.md` states plainly
-  that OUT-21 still bounds the review run itself to local CLI/Desktop —
-  only the artefact consumers are pipeline-portable.
+None.

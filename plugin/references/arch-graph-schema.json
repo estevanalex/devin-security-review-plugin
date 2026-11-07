@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/arch-graph-schema.json",
+  "$id": "urn:sec-review:references:arch-graph-schema.json",
   "title": "Architecture Graph",
   "description": "Explicit architecture graph for a security architecture review. Seeded deterministically by scout_repo.py (nodes, package/module edges, dependency edges, data-store nodes), enriched with evidence and edged with flows by the Discovery subagent (which owns the DFD job), and annotated with controls and actors by the Threat Model subagent. Consumed by scripts/render_dfd.py (deterministic Mermaid) and by the threat-model QA subagent (attack-path confirmation, blast radius, controls).",
   "type": "object",
@@ -109,6 +109,11 @@
             "type": "string",
             "enum": ["confirmed_context", "inferred", "declared_only"],
             "description": "Provenance of the asset classification -- ties back to context.json when confirmed by a human."
+          },
+          "criticality": {
+            "type": "string",
+            "enum": ["crown-jewel", "standard", "low"],
+            "description": "Optional business criticality, present only when a human declared it on the matching context.json assets[] entry and identify_assets.py propagated it. Deliberately not high|medium|low -- those words mean risk ratings (references/risk-matrix.md). Feeds Impact reasoning in the threat-model/QA passes and report narrative only; never emitted into findings.json. Assets the plugin inferred itself never carry this field -- criticality is user-declared, not model-assigned."
           },
           "evidence": {
             "type": "array",

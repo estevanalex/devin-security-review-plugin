@@ -43,8 +43,7 @@ Mapping
   register carrying Resolved findings emits them with `baselineState:
   absent`.
 * `attack_paths[]` is deliberately NOT exported: a multi-hop chain over
-  findings has no clean SARIF representation. Attack paths stay report-only
-  (roadmap Q15); the skipped count is reported in the summary.
+  findings has no clean SARIF representation. Attack paths stay report-only; the skipped count is reported in the summary.
 
 `--repo` names the reviewed checkout: its URI becomes
 `originalUriBaseIds.SRCROOT` and every artifact location is emitted
@@ -72,10 +71,7 @@ BASELINE_STATES = {
     "Resolved": "absent",
 }
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
-INFORMATION_URI = (
-    "https://dev.azure.com/access-devops/APAC%20Product%20Security"
-    "/_git/apac-devin-sec-review-plugin"
-)
+INFORMATION_URI = "https://example.com/security-architecture-review"
 CWE_HELP_URI = "https://cwe.mitre.org/data/definitions/{}.html"
 FINGERPRINT_KEY = "sec-review/v3"
 

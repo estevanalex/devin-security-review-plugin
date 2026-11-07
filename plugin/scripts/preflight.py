@@ -5,6 +5,7 @@ Usage
 -----
     preflight.py --repo <path> [--plugin-root <path>] [--out <dir>]
                  [--preflight-json <path>] [--skip-sentinel] [--since [<ref>]]
+                 [--sampled]
 
 Emits a JSON object on stdout describing everything the orchestrator needs, and
 exits non-zero when the review must not proceed. When `--preflight-json` is given,
@@ -62,12 +63,19 @@ def _sha256(path: Path) -> str:
 SENTINEL = Path.home() / ".devin" / "sec-review-active.json"
 GUARD_DIR = Path.home() / ".devin" / "sec-review"
 GUARD_DEST = GUARD_DIR / "hook_guard.py"
+# Exec-call telemetry log (ticket #10): exec_telemetry.py appends one JSON
+# line per observed exec tool call while the sentinel is armed;
+# finalize_report.py counts the lines and discloses the total in the
+# report's Coverage and Limitations. Lives outside every write-guard root so
+# review subagents cannot forge it with the write tool.
+EXEC_CALLS_LOG = GUARD_DIR / "exec-calls.log"
 
 # PreToolUse/SessionEnd hooks cannot reference files inside the
 # plugin directly (Devin exposes no plugin-root variable to hook commands), so
 # preflight installs these to a stable home-directory location on every run.
 HOOK_SCRIPTS = (
     "hook_guard.py",
+    "exec_telemetry.py",
     "cleanup_review.py",
 )
 
@@ -259,6 +267,19 @@ def write_diff_scope(work_dir: Path, basis: dict, changed_files: list,
 
 
 # ------------------------------------------------------------------- triage
+def _select_mode(file_count: int, service_count: int,
+                 forced_sampled: bool = False) -> str:
+    """Effective review mode: 'sampled' when the scale thresholds trip or
+    --sampled forces it, else 'full'. 'diff' is applied separately by the
+    --since block, which only scopes new-finding derivation."""
+    if forced_sampled:
+        return "sampled"
+    if (file_count > FILE_COUNT_THRESHOLD
+            or service_count > SERVICE_COUNT_THRESHOLD):
+        return "sampled"
+    return "full"
+
+
 def classify_services(repo: Path, files: list[str]) -> dict:
     """Count independently deployable units, not project manifests.
 
@@ -429,20 +450,71 @@ def probe_interpreter(name: str) -> dict:
 
 
 # ----------------------------------------------------------------- hook test
-def extract_hook_command(hooks_path: Path) -> tuple[str | None, str | None]:
-    """Return (command, error) for the PreToolUse write guard in hooks.json."""
+# The write tools the guard must cover. hooks.json's PreToolUse matcher is
+# checked against each of these at preflight; the runtime guard probe then
+# proves the platform actually dispatches the hook during the session.
+WRITE_TOOL_NAMES = ("write", "edit", "notebook_edit")
+
+
+def extract_hook_command(hooks_path: Path,
+                         matcher_token: str = "write") -> tuple[str | None, str | None]:
+    """Return (command, error) for the PreToolUse hook whose matcher contains
+    ``matcher_token`` in hooks.json."""
     try:
         hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return None, f"cannot read {hooks_path}: {exc}"
-    for entry in hooks.get("PreToolUse", []):
-        if "write" not in entry.get("matcher", ""):
+    entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
             continue
-        for hook in entry.get("hooks", []):
-            cmd = hook.get("command")
-            if cmd:
-                return cmd, None
-    return None, "no PreToolUse hook matching 'write' found in hooks.json"
+        if matcher_token not in str(entry.get("matcher", "")):
+            continue
+        for hook in entry.get("hooks") or []:
+            if isinstance(hook, dict) and hook.get("command"):
+                return hook["command"], None
+    return None, f"no PreToolUse hook matching '{matcher_token}' found in hooks.json"
+
+
+def check_write_tool_coverage(hooks_path: Path) -> list[str]:
+    """Return a list of problems, empty when every write tool name is covered
+    by some PreToolUse matcher's regex.
+
+    ``extract_hook_command`` only proves *a* write-ish hook exists; this
+    checks the matcher actually covers the full write-tool set the session
+    can use. A matcher that misses ``edit`` or ``notebook_edit`` leaves those
+    writes unguarded — exactly the silent fail-open OUT-21 exists to refuse.
+    The runtime guard probe remains the authoritative check (a platform that
+    renames tools or never dispatches hooks still fails there); this is the
+    cheap static pre-filter.
+    """
+    try:
+        hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"cannot read {hooks_path}: {exc}"]
+    entries = hooks.get("PreToolUse") if isinstance(hooks, dict) else None
+    if not isinstance(entries, list):
+        return [f"{hooks_path} has no PreToolUse hook list — the write guard "
+                "cannot be registered"]
+    problems: list[str] = []
+    for tool in WRITE_TOOL_NAMES:
+        covered = False
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            matcher = entry.get("matcher", "")
+            try:
+                rx = re.compile(str(matcher))
+            except re.error:
+                continue  # invalid regex is the validator's/other check's job
+            if rx.search(tool):
+                covered = True
+                break
+        if not covered:
+            problems.append(
+                f"no PreToolUse matcher covers the '{tool}' tool — writes via "
+                "it would bypass the guard")
+    return problems
 
 
 def run_hook(command: str, payload: dict) -> tuple[int, str]:
@@ -466,6 +538,31 @@ def run_hook(command: str, payload: dict) -> tuple[int, str]:
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, f"failed to execute: {exc}"
     return proc.returncode, ((proc.stderr or "") + (proc.stdout or "")).strip()
+
+
+def _nonempty_lines(path: Path) -> int:
+    """Count non-blank lines in a text file; 0 when unreadable."""
+    try:
+        return sum(
+            1 for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
+    except OSError:
+        return 0
+
+
+def _write_sentinel(payload: dict) -> None:
+    """Write the sentinel atomically (temp file + os.replace).
+
+    hook_guard.py fails closed on an unparseable sentinel, so a torn read
+    while this file is being rewritten would block an unrelated session's
+    write. The replace keeps readers seeing either the old or the new file,
+    never a partial one.
+    """
+    SENTINEL.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SENTINEL.with_name(SENTINEL.name + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    os.replace(tmp, SENTINEL)
 
 
 # ---------------------------------------------------------------------- main
@@ -496,6 +593,13 @@ def main(argv: list[str]) -> int:
         help="diff-scoped review: with <ref>, new-finding derivation is scoped "
              "to files changed since the merge-base of <ref> and HEAD; bare "
              "--since resolves the basis from the upstream branch",
+    )
+    ap.add_argument(
+        "--sampled",
+        action="store_true",
+        help="force sampled review mode regardless of the scale thresholds "
+             "(explicit-request narrowing and evaluation runs); the report "
+             "still discloses partial coverage",
     )
     args = ap.parse_args(argv[1:])
 
@@ -643,11 +747,15 @@ def main(argv: list[str]) -> int:
     else:
         effective_service_count = max(service_count, derived_unit_count)
 
-    mode = (
-        "sampled"
-        if file_count > FILE_COUNT_THRESHOLD or effective_service_count > SERVICE_COUNT_THRESHOLD
-        else "full"
-    )
+    scale_mode = _select_mode(file_count, effective_service_count)
+    mode = _select_mode(file_count, effective_service_count, args.sampled)
+    if args.sampled and scale_mode == "full":
+        pf.warn(
+            "--sampled: forced sampled mode although the scale thresholds "
+            f"alone (file_count={file_count}, effective_service_count="
+            f"{effective_service_count}) would select 'full'. Coverage is "
+            "partial by request — the report must disclose it."
+        )
     pf.data["triage"] = {
         "file_count": file_count,
         "service_count": service_count,
@@ -657,6 +765,8 @@ def main(argv: list[str]) -> int:
         "file_threshold": FILE_COUNT_THRESHOLD,
         "service_threshold": SERVICE_COUNT_THRESHOLD,
         "mode": mode,
+        "scale_mode": scale_mode,
+        "forced_sampled": bool(args.sampled),
     }
     pf.data["mode"] = mode
 
@@ -714,6 +824,13 @@ def main(argv: list[str]) -> int:
 
     # ---- 6. install the hook scripts where hooks.json looks for them
     GUARD_DIR.mkdir(parents=True, exist_ok=True)
+    # hook_guard.py appends probe receipts under <guard_dir>/receipts/ while a
+    # review is armed; create it now so an unwritable location fails here
+    # rather than silently starving the runtime guard probe.
+    try:
+        (GUARD_DIR / "receipts").mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        pf.fail(f"cannot create receipts directory {GUARD_DIR / 'receipts'}: {exc}")
     installed_hooks: dict[str, str] = {}
     for hook_name in HOOK_SCRIPTS:
         hook_src = plugin_root / "scripts" / hook_name
@@ -727,10 +844,16 @@ def main(argv: list[str]) -> int:
             # runs below regardless.
             if _sha256(hook_src) != _sha256(hook_dest):
                 shutil.copyfile(hook_src, hook_dest)
+            if _sha256(hook_src) != _sha256(hook_dest):
+                pf.fail(
+                    f"installed hook script {hook_name} at {hook_dest} does "
+                    "not match the plugin copy — the guard that would run is "
+                    "not the one this plugin ships")
             installed_hooks[hook_name] = str(hook_dest)
         except OSError as exc:
             pf.fail(f"cannot install hook script {hook_name} to {hook_dest}: {exc}")
     pf.data["guard_path"] = str(GUARD_DEST)
+    pf.data["guard_dir"] = str(GUARD_DIR)
     pf.data["installed_hooks"] = installed_hooks
 
     # ---- 7. interpreters. hooks.json invokes `python` by name, so that specific
@@ -790,9 +913,13 @@ def main(argv: list[str]) -> int:
 
     # ttl_seconds: review sessions are expected to complete in under 4 hours.
     # A sentinel older than this is treated as orphaned (its session crashed).
-    # pid: the PID of this preflight process (os.getpid()) lets hook_guard.py
-    # check whether the owning process is still alive. On crash/kill the guard
-    # will then refuse to activate, which is equivalent to having no sentinel.
+    # session_id: this run's token; hook_guard.py names its probe receipts
+    #   <guard_dir>/receipts/<session_id>.jsonl with it, which is how the
+    #   driver proves the platform dispatched the hook during this session.
+    # Orphan reaping is TTL- plus SessionEnd-cleanup-based: an earlier ``pid``
+    # field named this one-shot process, which exits before the first review
+    # write, so hook_guard.py's liveness check disarmed the guard for every
+    # run. It was removed; do not reintroduce a process-liveness field here.
     sentinel_payload = {
         "ns_dir": str(ns_dir),
         "work_dir": str(work_dir),
@@ -802,28 +929,49 @@ def main(argv: list[str]) -> int:
         "started": started,
         "session_id": session_id,
         "ttl_seconds": 14400,
-        "pid": os.getpid(),
     }
     if not pf.errors and not args.skip_sentinel:
         try:
-            SENTINEL.parent.mkdir(parents=True, exist_ok=True)
-            SENTINEL.write_text(json.dumps(sentinel_payload, indent=2), encoding="utf-8")
+            _write_sentinel(sentinel_payload)
             sentinel_written = True
         except OSError as exc:
             pf.fail(f"cannot write sentinel {SENTINEL}: {exc}")
     elif args.skip_sentinel:
         # Still needed for a meaningful hook test; restored/removed below.
         try:
-            SENTINEL.parent.mkdir(parents=True, exist_ok=True)
-            SENTINEL.write_text(json.dumps(sentinel_payload, indent=2), encoding="utf-8")
+            _write_sentinel(sentinel_payload)
             sentinel_written = True
         except OSError as exc:
             pf.fail(f"cannot write sentinel {SENTINEL}: {exc}")
+
+    # Exec-call telemetry (ticket #10): arm a fresh log for this run. The
+    # exec_telemetry.py hook appends one line per observed exec call while
+    # the sentinel is armed; truncating here bounds the count to exactly
+    # this review -- lines left by an earlier or crashed run are discarded.
+    # A failure here is warn-only: the report then discloses the count as
+    # unavailable rather than failing the review.
+    if sentinel_written:
+        try:
+            EXEC_CALLS_LOG.parent.mkdir(parents=True, exist_ok=True)
+            EXEC_CALLS_LOG.write_text("", encoding="utf-8")
+            pf.data["exec_calls_log"] = str(EXEC_CALLS_LOG)
+        except OSError as exc:
+            pf.warn(f"cannot initialise exec-call telemetry log {EXEC_CALLS_LOG}: {exc}")
 
     # ---- 10. test the HOOK, not just the script
     hooks_path = plugin_root / "hooks.json"
     command, err = extract_hook_command(hooks_path)
     hook_result = {"command": command, "allow_exit": None, "block_exit": None, "detail": ""}
+
+    # Static pre-filter for the runtime guard probe: every write tool the
+    # session can use must match some PreToolUse matcher, or those writes
+    # bypass the guard entirely. The probe itself (driver-side, after the
+    # first real write) remains the authoritative check.
+    coverage_problems = check_write_tool_coverage(hooks_path)
+    hook_result["matcher_coverage"] = coverage_problems or "ok"
+    for problem in coverage_problems:
+        pf.fail(f"hook matcher coverage: {problem}")
+
     if err:
         pf.fail(err)
     elif sentinel_written:
@@ -843,6 +991,10 @@ def main(argv: list[str]) -> int:
         details = []
         results = {}
         for label, target, expected in probes:
+            # Payloads intentionally carry no session_id: hook_guard.py only
+            # writes probe receipts for payloads that have one, so these
+            # self-checks exercise the guard without leaving receipts that
+            # could satisfy the driver's runtime guard probe.
             code, detail = run_hook(
                 command, {"tool_name": "write", "tool_input": {"file_path": str(target)}}
             )
@@ -860,6 +1012,46 @@ def main(argv: list[str]) -> int:
         hook_result["detail"] = " | ".join(details)[:800]
 
     pf.data["hook_test"] = hook_result
+
+    # ---- 10b. exec telemetry probe (disclose-only, so warn never fail)
+    # The ^exec$ PreToolUse hook must exit 0 and append one line to the
+    # telemetry log. A broken counter does not endanger the review -- the
+    # report then declares the count unavailable -- but a silent dead hook
+    # would make every report carry that disclosure, so surface it here.
+    exec_telemetry_result = {
+        "command": None, "exit": None, "counted": False, "detail": "",
+    }
+    exec_command, exec_hook_err = extract_hook_command(hooks_path, "exec")
+    if exec_hook_err:
+        exec_telemetry_result["detail"] = exec_hook_err
+        pf.warn(exec_hook_err)
+    elif sentinel_written and EXEC_CALLS_LOG.is_file():
+        exec_telemetry_result["command"] = exec_command
+        before = _nonempty_lines(EXEC_CALLS_LOG)
+        code, detail = run_hook(
+            exec_command,
+            {"tool_name": "exec", "tool_input": {"command": "preflight telemetry probe"}},
+        )
+        exec_telemetry_result["exit"] = code
+        exec_telemetry_result["counted"] = _nonempty_lines(EXEC_CALLS_LOG) > before
+        if code != 0:
+            exec_telemetry_result["detail"] = f"hook exit {code}: {detail[:200]}"
+            pf.warn(f"exec telemetry hook returned {code}: {detail[:200]}")
+        elif not exec_telemetry_result["counted"]:
+            exec_telemetry_result["detail"] = (
+                "hook exited 0 but appended no telemetry event"
+            )
+            pf.warn(
+                "exec telemetry hook ran but recorded no event; the report "
+                "will disclose the exec-call count as unavailable"
+            )
+        # The probe is not a review exec call: reset the log so the
+        # disclosed count covers only calls made while the review runs.
+        try:
+            EXEC_CALLS_LOG.write_text("", encoding="utf-8")
+        except OSError:
+            pass
+    pf.data["exec_telemetry"] = exec_telemetry_result
 
     # ---- 11. never leave a sentinel behind on failure
     if (pf.errors or args.skip_sentinel) and sentinel_written:

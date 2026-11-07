@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for the P1 deterministic-repair batch (pre-1.0.0 live
-field review).
+"""Regression tests for the deterministic-repair batch.
 
 Asserts:
 

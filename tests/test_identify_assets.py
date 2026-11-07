@@ -19,7 +19,7 @@ class TestIdentifyAssets(unittest.TestCase):
     def test_data_store_from_edges(self):
         graph = {
             "nodes": [
-                {"id": "datastore:compose:docker-compose.yml:postgres", "kind": "data_store", "name": "PostgreSQL aoattachenext"},
+                {"id": "datastore:compose:docker-compose.yml:postgres", "kind": "data_store", "name": "PostgreSQL orders"},
                 {"id": "app/X", "kind": "component", "name": "X"},
             ],
             "edges": [
@@ -70,7 +70,7 @@ class TestIdentifyAssets(unittest.TestCase):
             "nodes": [{"id": "datastore_compose_docker_compose_yml_postgres", "kind": "data_store", "name": "postgres"}],
             "edges": [],
         }
-        discovery = {"tenancy_negative_test": [{"data_store": "PostgreSQL aoattachenext", "unscoped_found": True, "evidence": []}]}
+        discovery = {"tenancy_negative_test": [{"data_store": "PostgreSQL orders", "unscoped_found": True, "evidence": []}]}
         context = {"fields": {"data_classes": {"value": ["pii", "financial"]}}}
         assets, stats = identify_assets.identify_assets(graph, discovery, context)
         self.assertEqual(stats["matched_discovery_stores"], 1)
@@ -176,6 +176,94 @@ class TestIdentifyAssets(unittest.TestCase):
         self.assertEqual(len(assets), 1)
         self.assertEqual(assets[0]["source"], "confirmed_context")
         self.assertEqual(stats["confirmed_context"], 1)
+        self.assertNotIn("criticality", assets[0])
+
+    def test_context_asset_criticality_propagates(self):
+        """A valid declared criticality on a context.json asset is carried
+        onto the arch-graph asset so threat-model/QA passes can see it."""
+        graph = {
+            "nodes": [
+                {"id": "datastore:env:DATABASE_URL", "kind": "data_store", "name": "PostgreSQL"},
+            ],
+            "edges": [],
+        }
+        context = {
+            "fields": {
+                "assets": {
+                    "value": [{
+                        "id": "asset:orders",
+                        "name": "Orders",
+                        "data_classes": ["financial"],
+                        "worst_case": "Exposure of financial tenant data.",
+                        "stored_in": ["PostgreSQL"],
+                        "criticality": "crown-jewel",
+                    }],
+                    "source": "confirmed",
+                },
+            },
+        }
+        assets, stats = identify_assets.identify_assets(graph, None, context)
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0]["criticality"], "crown-jewel")
+        self.assertEqual(assets[0]["source"], "confirmed_context")
+        self.assertEqual(stats["criticality_propagated"], 1)
+        self.assertEqual(stats["criticality_invalid"], [])
+
+    def test_context_asset_invalid_criticality_not_propagated(self):
+        """Values outside crown-jewel|standard|low — including the risk-rating
+        words high/medium — are dropped and recorded, never propagated."""
+        graph = {
+            "nodes": [
+                {"id": "datastore:env:DATABASE_URL", "kind": "data_store", "name": "PostgreSQL"},
+            ],
+            "edges": [],
+        }
+        for bad in ("high", "medium", "critical", "Crown-Jewel", 3, ["low"]):
+            context = {
+                "fields": {
+                    "assets": {
+                        "value": [{
+                            "id": "asset:orders",
+                            "name": "Orders",
+                            "data_classes": ["financial"],
+                            "worst_case": "Exposure of financial tenant data.",
+                            "stored_in": ["PostgreSQL"],
+                            "criticality": bad,
+                        }],
+                        "source": "confirmed",
+                    },
+                },
+            }
+            assets, stats = identify_assets.identify_assets(graph, None, context)
+            self.assertEqual(len(assets), 1)
+            self.assertNotIn("criticality", assets[0])
+            self.assertEqual(stats["criticality_propagated"], 0)
+            self.assertEqual(stats["criticality_invalid"], ["asset:orders"])
+
+    def test_discovery_asset_cannot_self_declare_criticality(self):
+        """Criticality is human-declared via context.json only; a
+        discovery-proposed asset carrying the field does not propagate it."""
+        graph = {
+            "nodes": [
+                {"id": "datastore:env:DATABASE_URL", "kind": "data_store", "name": "PostgreSQL"},
+            ],
+            "edges": [],
+        }
+        discovery = {
+            "assets": [{
+                "id": "asset:contacts",
+                "name": "Contacts",
+                "data_classes": ["pii"],
+                "worst_case": "Exposure of personal information for data subjects.",
+                "stored_in": ["PostgreSQL"],
+                "evidence": ["data/schema/contacts.sql:8-14"],
+                "criticality": "crown-jewel",
+            }],
+        }
+        assets, stats = identify_assets.identify_assets(graph, discovery, None)
+        self.assertEqual(len(assets), 1)
+        self.assertNotIn("criticality", assets[0])
+        self.assertEqual(stats["criticality_propagated"], 0)
 
 
 if __name__ == "__main__":

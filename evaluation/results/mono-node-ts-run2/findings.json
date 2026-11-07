@@ -957,12 +957,12 @@
   ],
   "rejected": [],
   "review": {
-    "repo_path": "C:\\Repositories\\corpus-work\\mono-node-ts-run2",
+    "repo_path": "<run-workspace>/mono-node-ts-run2",
     "repo_name": "mono-node-ts-run2",
     "plugin_version": "1.1.0",
     "commit_sha": "cd7b8bb",
     "branch": "main",
-    "session_id": "4b5c1355",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-10-05"
   },

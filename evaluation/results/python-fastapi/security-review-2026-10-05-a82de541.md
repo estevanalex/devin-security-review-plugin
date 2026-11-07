@@ -1,10 +1,10 @@
 # Security Architecture Review — python-fastapi
 
-**Repository:** `C:\Repositories\corpus-work\python-fastapi`
+**Repository:** `<run-workspace>/python-fastapi`
 **Review date:** 2026-10-05
 **Commit:** `e55dd16`
 **Branch:** `main`
-**Session:** `a82de541`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 
@@ -559,5 +559,5 @@ Residual items from the Step 6 report QA audit (verdict PASS):
 |---|---|
 | Findings register (JSON) | `.devin/sec-review/findings.json` |
 | Triage baseline | `.devin/sec-review/baseline.json` |
-| This report | `.devin/sec-review/security-review-2026-10-05-a82de541.md` |
+| This report | `.devin/sec-review/security-review-2026-10-05-<session-id>.md` |
 | Working set | `.devin/sec-review/.work/` (discovery manifest, DFD, arch graph, per-group outputs, QA manifests) |

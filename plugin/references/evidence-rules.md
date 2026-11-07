@@ -168,10 +168,65 @@ Required statements when applicable:
 - Directories or file types not examined.
 - Components identified but not analysed in depth.
 - Any analysis blocked by unreadable, generated, or binary content.
+- Dependency-vulnerability scope (**every run**): the deprecated
+  `reachable-vulnerable-dependency` and `known-exploited-dependency` defect
+  classes are out of scope — the plugin performs no advisory lookups
+  (OUT-14). The third-party package inventory is captured in
+  `arch-graph.json`, and the SBOM export plus a downstream vulnerability
+  scanner is the intended path; the absence of dependency findings must
+  never read as the absence of vulnerable dependencies.
+- Exec-call telemetry (**every run**): the report states how many `exec`
+  tool calls the review session made — or that the count is unavailable on
+  this surface — and that exec calls are counted and disclosed only, never
+  blocked; target-code execution remains instruction-bound, not mechanically
+  enforced. `finalize_report.py` inserts this mechanically; do not state a
+  count the hook log does not support.
 
 "No findings in this area" and "this area was not reviewed" mean entirely
 different things to someone deciding whether to ship. Never let the report blur
 them.
+
+## Detection guidance
+
+Every finding's mitigation guidance carries a **detection clause**: the signal
+that would evidence exploitation or its recurrence — or an explicit statement
+that no detection surface applies.
+
+The clause lives in the finding's mitigation prose: `mitigation.recommendation`
+in `findings.json`, rendered as the register's `Mitigation` cell, and carried
+verbatim into the SARIF and work-item exports. Two acceptable forms:
+
+- **A concrete detection signal**, grounded in the repository's actual logging
+  and telemetry surfaces — the log line, metric, alert, or detection rule a
+  blue-team consumer could wire up. "The denied-read audit row at
+  `lib/audit.ts:88` gains a `tenant_mismatch` flag; alert on it." Name the
+  surface the repository already runs — an audit log, a metric, an existing
+  alert — not a generic "monitor for anomalies", which tells a reader nothing
+  they can act on.
+- **An explicit none-applicable statement with its justification**: "No
+  detection surface applies — this is a build-time pin with no runtime
+  observable." A bare "no detection" is an unevidenced absence claim and fails
+  the same standard as any other (see "The three claim types").
+
+Detection guidance is not the fix, and it is not `verification` — verification
+proves the mitigation worked; the detection clause names what would have caught
+the exploitation. Where the repository has no logging or telemetry surface to
+anchor the signal to, say so and name the minimal signal that would have to be
+added; that gap is itself worth a finding.
+
+## Verification citations
+
+`verification` — the optional field stating what proves the mitigation worked —
+may cite a published-standard requirement when the check is a standard,
+published condition. The bundled ASVS subset
+(`references/frameworks/owasp-asvs.md`) maps each `defect_class` to the
+requirement whose satisfaction verifies the remediation; cite it in the
+version-qualified form `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
+`ASVS v5.0.0-8.2.2`). The bundled file is the sole authority — never invent,
+approximate, or recall an ASVS ID, never use the superseded 4.x `V`-prefixed
+form, and cite only requirements present in the file. `verification` is prose
+inside the finding: ASVS is not a `categories[].framework` value — the
+citation lives in `verification` only.
 
 ## Output hygiene: control characters
 

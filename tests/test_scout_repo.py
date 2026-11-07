@@ -292,7 +292,7 @@ def test_npm_lockfile_deps_no_dangling_edges_without_workspace() -> None:
     -- relying entirely on `_detect_npm_pnpm_workspaces()` having already created
     that node, which it only does for a package.json that declares "workspaces" or
     is a workspace member. A standalone package (its own package-lock.json, no
-    workspace linkage -- exactly `attachenext-vite-app` in a real review) got zero
+    workspace linkage -- exactly `orders-vite-app` in a real review) got zero
     nodes and every one of its dependency edges was dangling: on one real run this
     produced 103,087 "dangling edge" validator errors from a single package.json.
     """

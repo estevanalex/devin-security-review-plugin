@@ -43,8 +43,13 @@ the tables below. An identifier is any value in a first column formatted as
 The `CWE` column pins the canonical CWE ID for each class — the basis for `cwe[]`
 on findings, required-when-mapped from schema 3.0. `—` marks a class with no
 sensible CWE; the per-finding disclosure for those classes is part of the
-schema-3.0 contract, not this file. The Annex A crosswalk for governance
-reporting lives in `references/frameworks/iso-27001-annex-a.md`.
+schema-3.0 contract, not this file. The governance crosswalks for compliance
+reporting live in `references/frameworks/` — `iso-27001-annex-a.md`
+(ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md` (NIST CSF 2.0) and `soc2-cc.md`
+(SOC 2 Trust Services Criteria). `references/frameworks/owasp-asvs.md` is the
+ASVS 5.0.0 verification subset — each class maps to the requirement a finding's
+`verification` cites; it is not a governance crosswalk and takes no
+`categories[].framework` value.
 
 ---
 
@@ -208,8 +213,8 @@ reporting lives in `references/frameworks/iso-27001-annex-a.md`.
 
 | Deprecated ID | Replacement | Version |
 |---|---|---|
-| `reachable-vulnerable-dependency` | none — requires an advisory feed, which the plugin does not perform | 1.0.0 |
-| `known-exploited-dependency` | none — requires KEV data, which the plugin does not fetch | 1.0.0 |
+| `reachable-vulnerable-dependency` | none — requires an advisory feed, which the plugin does not perform | 0.1.0 |
+| `known-exploited-dependency` | none — requires KEV data, which the plugin does not fetch | 0.1.0 |
 
 Record deprecations here with the replacement class and the version in which
 the change landed, so an ID migration can be reconstructed later.

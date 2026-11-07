@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for scripts/record_decision.py (WP-C triage write path).
+"""Regression tests for scripts/record_decision.py.
 
 Asserts:
 

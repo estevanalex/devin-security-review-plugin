@@ -22,9 +22,10 @@ After any change, from the development repository's root:
 
 ```bash
 python tools/validate-sec-review-plugin.py
+python tools/run_tests.py    # every tests/test_*.py, one process each, per-file pass/fail
 ```
 
-It checks frontmatter validity, tool and model names, permission-rule grammar, description length, agent-target resolution, hook safety, stale reference links, and **version parity between `plugin/.devin-plugin/plugin.json` and `plugin/README.md`**.
+The validator checks frontmatter validity, tool and model names, permission-rule grammar, description length, agent-target resolution, hook safety, stale reference links, and **version parity between `plugin/.devin-plugin/plugin.json` and `plugin/README.md`**.
 
 ## Adding a new threat-modelling framework or assessment standard
 
@@ -37,6 +38,10 @@ It checks frontmatter validity, tool and model names, permission-rule grammar, d
 7. **Bump the version** in `plugin/.devin-plugin/plugin.json`, `CHANGELOG.md`, `plugin/README.md` and every `plugin/skills/*/SKILL.md` if this is a release change, and record the change in `decisions.md`.
 
 If the framework does not alter requirements but only adds reference material, declare it in the relevant skill's Reference Files table and add the file to `plugin/references/frameworks/`.
+
+**Defect-class crosswalks are different.** Governance crosswalks — files that map each `defect_class` to a framework control for compliance reporting (`iso-27001-annex-a.md`, `nist-csf-2.0.md`, `soc2-cc.md`) — are *not* per-component lenses: do not add them to `applicable_frameworks`, the threat-model Reference Files table, or `plugin/scripts/sec_review.py`'s framework defaults. They attach through `findings.json`'s `categories[].framework` instead: add the framework ID to the enum in `plugin/references/findings-schema.json`, an extraction entry in `FRAMEWORK_SOURCES` in `plugin/scripts/validate_report.py`, a row in `plugin/references/frameworks/README.md`'s Currency table, and completeness coverage in `tests/test_crosswalks.py`.
+
+**Verification references are different again.** `owasp-asvs.md` maps each `defect_class` to the ASVS requirement whose satisfaction verifies the remediation — it attaches through the finding's `verification` prose (`ASVS v5.0.0-<id>`), not `categories[]`. It needs no schema enum entry and no `FRAMEWORK_SOURCES` entry; it does need a Currency-table row, completeness coverage in `tests/test_crosswalks.py`, and a row in `tools/validate-sec-review-plugin.py`'s expected-reference list.
 
 ### Refreshing a `review-by` date
 

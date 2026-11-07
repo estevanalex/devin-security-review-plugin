@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/repo-index-schema.json",
+  "$id": "urn:sec-review:references:repo-index-schema.json",
   "title": "Repository Index",
   "description": "Deterministic, stack-agnostic file inventory of the reviewed repository, written to <work_dir>/repo-index.json by scripts/scout_repo.py's build_index() (plus one field added by main() after build_index() returns -- see 'repo_facts_path' below). This is the single source of truth for repository layout that the Discovery, DFD and threat-model subagents read instead of re-discovering the tree through ad-hoc glob/grep passes. Every tracked path (per 'git ls-files') appears exactly once in 'files'; category membership is informational and additive, not exclusive -- a path is placed in the single most specific category that matched (see CATEGORY_PATTERNS in scripts/scout_repo.py), and does not appear in more than one category list.",
   "type": "object",

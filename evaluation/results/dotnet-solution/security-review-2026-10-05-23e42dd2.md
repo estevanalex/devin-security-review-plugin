@@ -1,10 +1,10 @@
 # Security Architecture Review — dotnet-solution
 
-**Repository:** `C:\Repositories\corpus-work\dotnet-solution`
+**Repository:** `<run-workspace>/dotnet-solution`
 **Review date:** 2026-10-05
 **Commit:** `b1f212f`
 **Branch:** `main`
-**Session:** `23e42dd2` — the report file, session archive, and `review.session_id` in `findings.json` all use this identifier.
+**Session:** `<session-id>` — the report file, session archive, and `review.session_id` in `findings.json` all use this identifier.
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 
@@ -592,7 +592,7 @@ None recorded — pending the Step 6 QA gate run.
 
 ### Artefacts
 
-- `security-review-20261005-23e42dd2.md` — this report
+- `security-review-20261005-<session-id>.md` — this report
 - `.work/findings.json` — machine-readable findings register (9 findings)
 - `.work/arch-graph.json` — architecture graph (10 nodes, 6 added edges, 19 controls, 7 actors, 5 assets)
 - `.work/discovery-manifest.json`, `.work/threat-model-manifest.json` — section manifests

@@ -180,7 +180,7 @@ Per finding:
 ```markdown
 **`config/appsettings.Production.json:14`** — PostgreSQL connection string with
 inline password, authenticating to the primary application database
-(`Host=prod-db.internal`). **Live — likely active**: referenced by
+(`Host=orders-db.internal`). **Live — likely active**: referenced by
 `Startup.cs:52` in the default configuration path. No key vault reference
 present in this environment file, unlike `appsettings.Staging.json:14`
 which uses `@Microsoft.KeyVault(...)`.

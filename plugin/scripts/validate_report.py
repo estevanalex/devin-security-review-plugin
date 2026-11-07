@@ -19,8 +19,11 @@ Scope
 -----
 Deterministic, mechanical checks only: section presence and order, Mermaid fence
 and subgraph balance, findings table shape, ID uniqueness, register/JSON
-agreement, universal scoring, citation coverage, and — when the manifests are
-supplied — upstream manifest consistency. Manifest checks cover
+agreement, universal scoring, citation coverage, required coverage disclosures
+(the dependency-vulnerability scope statement and the exec-call telemetry
+disclosure in Coverage and Limitations),
+and — when the manifests are supplied — upstream manifest consistency.
+Manifest checks cover
 `security_finding_candidates` shape, `flows[]`/`flows_total` agreement, threat-model
 candidate counts (`candidates_processed`/`confirmed`/`rejected`/`unverified`),
 `flows_used` bounds, `findings_total` against `findings.json`, and `summary_pointers`
@@ -493,6 +496,14 @@ class Report:
                 self.warn(f"line {line_no}: finding {fid} has no effort estimate")
             if not values[idx["Status"]].strip():
                 self.warn(f"line {line_no}: finding {fid} has no delta status (OUT-3)")
+            if not values[idx["Mitigation"]].strip():
+                self.warn(
+                    f"line {line_no}: finding {fid} has an empty 'Mitigation' cell -- "
+                    "the mitigation is the required carrier of detection guidance "
+                    "(a concrete detection signal, or an explicit 'no detection "
+                    "surface applies' with justification; references/evidence-rules.md), "
+                    "so an empty cell cannot satisfy it"
+                )
 
         # Register must be sorted by risk, highest first.
         seen_ranks = []
@@ -545,6 +556,134 @@ class Report:
             self.warn(
                 "Appendix has no 'Outstanding QA Defects' subsection. OUT-17 "
                 "requires the QA outcome be stated, even when the gate passed clean."
+            )
+
+    def check_dependency_scope_disclosure(self) -> None:
+        """Coverage and Limitations must disclose the dependency-vulnerability
+        scope boundary (ROADMAP W1.3).
+
+        "No dependency findings" must never read as "no vulnerable
+        dependencies": every report states that dependency-vulnerability
+        assessment is out of scope (the deprecated
+        `reachable-vulnerable-dependency` / `known-exploited-dependency`
+        classes — the plugin performs no advisory lookups, OUT-14), that the
+        third-party package inventory is captured in `arch-graph.json`, and
+        that the SBOM export plus a downstream scanner is the intended path.
+        Same severity class as `check_previous_missing_disclosure`: a
+        required disclosure whose absence actively misleads a reader.
+        """
+        section = self._subsection_text("Coverage and Limitations")
+        if not section.strip():
+            self.error(
+                "Appendix has no '### Coverage and Limitations' subsection -- "
+                "OUT-16 requires coverage limitations to be disclosed there, "
+                "including the dependency-vulnerability scope statement"
+            )
+            return
+        lowered = section.lower()
+        elements = {
+            "dependency-vulnerability scope statement": bool(
+                re.search(r"dependenc", lowered)
+                and re.search(r"vulnerab|cve|advisor|kev|exploit", lowered)
+                and re.search(
+                    r"out of scope|not (?:in )?scope|not assessed|"
+                    r"not covered|not evaluated|not performed|not checked|"
+                    r"not tested|not scanned|no advisory|without (?:an )?"
+                    r"advisory|outside (?:the )?scope|beyond (?:the )?scope|"
+                    r"does not|cannot|can't|won't|omits?",
+                    lowered,
+                )
+            ),
+            "package-inventory capture in arch-graph.json": bool(
+                re.search(r"arch-graph|architecture graph|package_coordinates",
+                          lowered)
+                or (
+                    re.search(r"package", lowered)
+                    and re.search(r"inventor", lowered)
+                )
+            ),
+            "SBOM/downstream-scanner intended path": bool(
+                re.search(
+                    r"sbom|cyclonedx|scanner|downstream|export_sbom|"
+                    r"vulnerability scan",
+                    lowered,
+                )
+            ),
+        }
+        missing = [name for name, present in elements.items() if not present]
+        if missing:
+            self.error(
+                "Coverage and Limitations does not carry the "
+                "dependency-vulnerability disclosure -- missing element(s): "
+                + ", ".join(missing)
+                + ". Every report must state that dependency-vulnerability "
+                "assessment is out of scope (the deprecated "
+                "reachable-vulnerable-dependency / known-exploited-dependency "
+                "classes; no advisory feed, OUT-14), that the package "
+                "inventory is captured in arch-graph.json, and that the SBOM "
+                "export plus a downstream scanner is the intended path"
+            )
+
+    def check_exec_telemetry_disclosure(self) -> None:
+        """Coverage and Limitations must disclose the session's exec-call
+        telemetry (ticket #10 / ROADMAP W3.2).
+
+        Every report states how many ``exec`` tool calls the review session
+        made — or says plainly that the count is unavailable on this
+        surface — and states the guardrail boundary: exec calls are counted
+        and disclosed, never blocked; writes are guarded, while target-code
+        execution remains instruction-bound, not mechanically enforced. The
+        count is inserted mechanically by ``finalize_report.py``; a missing
+        or hand-written disclosure fails here.
+        """
+        section = self._subsection_text("Coverage and Limitations")
+        if not section.strip():
+            self.error(
+                "Appendix has no '### Coverage and Limitations' subsection -- "
+                "OUT-16 requires coverage limitations to be disclosed there, "
+                "including the exec-call telemetry statement"
+            )
+            return
+        lowered = section.lower()
+        elements = {
+            "exec calls named as the counted surface": bool(
+                re.search(r"\bexec\b", lowered)
+            ),
+            "exec-call count or explicit unavailable state": bool(
+                re.search(
+                    r"\b\d[\d,]*\b[^\n]{0,120}\bexec\b|"
+                    r"\bexec\b[^\n]{0,120}\b\d[\d,]*\b",
+                    lowered,
+                )
+                or re.search(
+                    r"unavailable|not available|unknown|cannot be (?:counted|"
+                    r"determined|measured|reported)|no (?:exec[- ]call )?count|"
+                    r"not (?:delivered|exposed|reported|enforced)",
+                    lowered,
+                )
+            ),
+            "disclose-only / instruction-bound boundary note": bool(
+                re.search(
+                    r"never blocked|not mechanically enforced|"
+                    r"instruction-bound|disclosed only|counted and disclosed|"
+                    r"counted-and-disclosed|no enforcement|does not block|"
+                    r"not enforced",
+                    lowered,
+                )
+            ),
+        }
+        missing = [name for name, present in elements.items() if not present]
+        if missing:
+            self.error(
+                "Coverage and Limitations does not carry the exec-call "
+                "telemetry disclosure -- missing element(s): "
+                + ", ".join(missing)
+                + ". Every report must state how many exec tool calls the "
+                "review session made, or explicitly that the count is "
+                "unavailable on this surface, and must state that exec "
+                "calls are counted and disclosed only -- writes are "
+                "guarded, while target-code execution remains "
+                "instruction-bound, not mechanically enforced"
             )
 
     def check_inference_labels(self) -> None:
@@ -1302,7 +1441,10 @@ ACTOR_ROW_RE = re.compile(r"^\|\s*`([a-z0-9_]+)`", re.MULTILINE)
 # bare single letter in its "Category reference" table; the OWASP lists are
 # year-qualified (A05:2025, API4:2023, LLM01:2026); OWASP-AGENTIC uses ASI-nn;
 # MITRE-ATT&CK uses T-nnnn(.nnn) and TA-nnnn; MITRE-ATLAS namespaces the same
-# shape under 'AML.'; CSA-MAESTRO uses its seven layer codes L1..L7.
+# shape under 'AML.'; CSA-MAESTRO uses its seven layer codes L1..L7; the three
+# governance crosswalks use Annex A 'A.<n>.<n>' controls (ISO-27001), CSF 2.0
+# '<FN>.<CAT>-<nn>' subcategories (NIST-CSF), and TSC '<series>.<n>' criteria
+# (SOC2-TSC -- CC/PI/A/C/P series prefixes).
 FRAMEWORK_SOURCES: dict[str, tuple[str, re.Pattern]] = {
     "STRIDE": ("stride-per-element.md", re.compile(r"^\|\s*([STRIDE])\s*\|", re.MULTILINE)),
     "OWASP-WEB": ("owasp-web-top10.md", re.compile(r"\bA\d{2}:20\d{2}\b")),
@@ -1312,6 +1454,9 @@ FRAMEWORK_SOURCES: dict[str, tuple[str, re.Pattern]] = {
     "MITRE-ATTACK": ("mitre-attack-subset.md", re.compile(r"\bT[A]?\d{4}(?:\.\d{3})?\b")),
     "MITRE-ATLAS": ("mitre-atlas-techniques.md", re.compile(r"\bAML\.(?:TA?)\d+(?:\.\d+)?\b")),
     "CSA-MAESTRO": ("csa-maestro-layers.md", re.compile(r"\bL[1-7]\b")),
+    "ISO-27001": ("iso-27001-annex-a.md", re.compile(r"\bA\.\d+\.\d+\b")),
+    "NIST-CSF": ("nist-csf-2.0.md", re.compile(r"\b(?:GV|ID|PR|DE|RS|RC)\.[A-Z]{2}-\d{2}\b")),
+    "SOC2-TSC": ("soc2-cc.md", re.compile(r"\b(?:CC\d{1,2}|PI\d{1,2}|[ACP]\d{1,2})\.\d{1,2}\b")),
 }
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d+\b")
@@ -1674,6 +1819,8 @@ def main() -> int:
     rep.check_citations()
     rep.check_banned_phrases()
     rep.check_qa_section()
+    rep.check_dependency_scope_disclosure()
+    rep.check_exec_telemetry_disclosure()
     rep.check_inference_labels()
     rep.check_control_characters()
     rep.check_component_inventory_table()

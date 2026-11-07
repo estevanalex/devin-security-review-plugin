@@ -1,10 +1,14 @@
 ---
 name: review
-version: "1.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
-author: "APAC Information Security"
-changelog: "See CHANGELOG.md for version history."
+updated: "November 2026"
+author: "Security Architecture Review contributors"
+changelog: >
+  v0.2.0 — `--sampled` flag for forced sampled mode; guard-presence probe
+  abort handling; the Appendix spec gains the dependency-vulnerability
+  and exec-call telemetry disclosures.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Run a static, design-time security architecture review and threat model against a
@@ -13,7 +17,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled] [<repo-path>]"
 user-invocable: true
 model: swe
 triggers:
@@ -47,7 +51,7 @@ not to decide what runs next.
 2. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled]
 ```
 
 It prints `<work_dir>` on stderr and the first action as JSON on stdout.
@@ -100,6 +104,7 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--interactive` | Three checkpoints, surfaced as `ask_user` actions: context and scope after Discovery, DFD corrections after Data Flow, findings triage after consolidation |
 | `--out <path>` | Write the report, findings and work directory there instead of `<repo>/.devin/sec-review/` (OUT-18). The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repo — they are per-repository state, not run output |
 | `--since [<ref>]` | Diff-scoped review (OUT-18). New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
+| `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `<repo-path>` | Target repository; defaults to cwd |
 
 ## Run banner
@@ -149,8 +154,15 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   omitted subsection.
 - **Appendix** — Methodology, Coverage and Limitations (distinguish
   *not present* / *declared only* / *sampled*, each with its method or
-  n-of-N basis), Outstanding QA Defects (the driver's `notes_for_appendix`
-  plus whatever Step-6 remediation could not fix — verbatim), Artefacts.
+  n-of-N basis; plus the dependency-vulnerability disclosure —
+  dependency-vulnerability assessment out of scope, the package inventory
+  captured in `arch-graph.json`, and the SBOM export + downstream scanner
+  as the intended path, per `references/report-template.md`), Outstanding
+  QA Defects (the driver's `notes_for_appendix` plus whatever Step-6
+  remediation could not fix — verbatim), Artefacts.
+  The exec-call telemetry disclosure is inserted mechanically by
+  `finalize_report.py` at assembly — do not write or restate an exec-call
+  count yourself.
   The discovery summary's `#### 4. Platform assumptions` table is *moved*
   into Scope and Context — replace the original with a one-line
   cross-reference; never ship both copies.
@@ -198,8 +210,8 @@ The todo list tracks step state; these lines carry the numbers.
 Default to full coverage. Never switch to `sampled`, downgrade a subagent
 model, skip a phase, or reduce the framework list to save cost — the only
 legitimate narrowing is preflight's own `mode: sampled` (`file_count >
-150,000` or `service_count > 20`), an explicit `--since` diff scope, or an
-explicit user request.
+150,000` or `service_count > 20`), an explicit `--sampled` request, an
+explicit `--since` diff scope, or an explicit user request.
 
 **Context discipline — the core design constraint.** Subagents write section
 files and return short manifests. Never read a full section file into context;
@@ -225,6 +237,14 @@ sentinel (`~/.devin/sec-review-active.json`) arms the write guard and is
 removed by the `cleanup` action — if you abandon a run early, run
 `cleanup_review.py` yourself first, or later sessions find writes mysteriously
 blocked.
+
+The driver verifies the guard is *actually armed* for this session before any
+subagent starts: `hook_guard.py` leaves a receipt per enforced call and the
+driver aborts (`guard_probe`) when none appears after a guaranteed write —
+meaning the platform is not dispatching plugin hooks on this surface. Treat
+that abort as final: report its errors verbatim, run the cleanup, and stop.
+Supported surfaces are local Devin CLI and Devin Desktop only; anywhere else
+the probe refuses by design.
 
 If `preflight.json`'s `legacy_artifacts` is non-empty, an old-layout review
 exists: **read** the legacy `baseline`/`corrections` (triage baseline and DFD
@@ -281,9 +301,11 @@ behaviour, not only the subagents'.
 
 ## Shell discipline
 
-The PreToolUse hook guards writes, not `exec`. For cross-platform portability,
-run bundled Python scripts and plain `git` — including `python -c` one-liners,
-which produce `ParserError`/`UnicodeEncodeError` on Windows.
+The PreToolUse hook guards writes; `exec` calls are counted and disclosed in
+the report's Coverage and Limitations, never blocked. For cross-platform
+portability, run bundled Python scripts and plain `git` — including
+`python -c` one-liners, which produce `ParserError`/`UnicodeEncodeError` on
+Windows.
 
 | Don't | Why |
 |---|---|
