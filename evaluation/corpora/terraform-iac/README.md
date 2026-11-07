@@ -186,5 +186,11 @@ root module (no backend), so it is not a unit.
 - `terraform.tfstate` is a trimmed state document: it carries the
   secret-bearing attributes and enough resource context to be credible, not
   every attribute a real `terraform apply` would record.
+- Module coverage is via the local-path `secure-bucket` module — local path
+  modules carry no version constraint by design, so the pinning defect (MF-6)
+  is exercised at the provider-manifest level (`required_providers` +
+  absent `.terraform.lock.hcl`), which is the same
+  `unpinned-dependency-manifest` class. No remote/registry module source is
+  planted.
 - Scores in `evaluation/baseline.json` remain `pending` until a real plugin
   run lands; nothing here fabricates recall or false-positive numbers.
