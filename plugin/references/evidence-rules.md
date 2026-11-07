@@ -175,6 +175,12 @@ Required statements when applicable:
   `arch-graph.json`, and the SBOM export plus a downstream vulnerability
   scanner is the intended path; the absence of dependency findings must
   never read as the absence of vulnerable dependencies.
+- Exec-call telemetry (**every run**): the report states how many `exec`
+  tool calls the review session made — or that the count is unavailable on
+  this surface — and that exec calls are counted and disclosed only, never
+  blocked; target-code execution remains instruction-bound, not mechanically
+  enforced. `finalize_report.py` inserts this mechanically; do not state a
+  count the hook log does not support.
 
 "No findings in this area" and "this area was not reviewed" mean entirely
 different things to someone deciding whether to ship. Never let the report blur
@@ -207,6 +213,20 @@ proves the mitigation worked; the detection clause names what would have caught
 the exploitation. Where the repository has no logging or telemetry surface to
 anchor the signal to, say so and name the minimal signal that would have to be
 added; that gap is itself worth a finding.
+
+## Verification citations
+
+`verification` — the optional field stating what proves the mitigation worked —
+may cite a published-standard requirement when the check is a standard,
+published condition. The bundled ASVS subset
+(`references/frameworks/owasp-asvs.md`) maps each `defect_class` to the
+requirement whose satisfaction verifies the remediation; cite it in the
+version-qualified form `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
+`ASVS v5.0.0-8.2.2`). The bundled file is the sole authority — never invent,
+approximate, or recall an ASVS ID, never use the superseded 4.x `V`-prefixed
+form, and cite only requirements present in the file. `verification` is prose
+inside the finding: ASVS is not a `categories[].framework` value — the
+citation lives in `verification` only.
 
 ## Output hygiene: control characters
 

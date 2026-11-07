@@ -41,6 +41,8 @@ If the framework does not alter requirements but only adds reference material, d
 
 **Defect-class crosswalks are different.** Governance crosswalks — files that map each `defect_class` to a framework control for compliance reporting (`iso-27001-annex-a.md`, `nist-csf-2.0.md`, `soc2-cc.md`) — are *not* per-component lenses: do not add them to `applicable_frameworks`, the threat-model Reference Files table, or `plugin/scripts/sec_review.py`'s framework defaults. They attach through `findings.json`'s `categories[].framework` instead: add the framework ID to the enum in `plugin/references/findings-schema.json`, an extraction entry in `FRAMEWORK_SOURCES` in `plugin/scripts/validate_report.py`, a row in `plugin/references/frameworks/README.md`'s Currency table, and completeness coverage in `tests/test_crosswalks.py`.
 
+**Verification references are different again.** `owasp-asvs.md` maps each `defect_class` to the ASVS requirement whose satisfaction verifies the remediation — it attaches through the finding's `verification` prose (`ASVS v5.0.0-<id>`), not `categories[]`. It needs no schema enum entry and no `FRAMEWORK_SOURCES` entry; it does need a Currency-table row, completeness coverage in `tests/test_crosswalks.py`, and a row in `tools/validate-sec-review-plugin.py`'s expected-reference list.
+
 ### Refreshing a `review-by` date
 
 `python tools/validate-sec-review-plugin.py` warns when a bundled framework file's `review-by` date has passed. When it does:

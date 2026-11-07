@@ -327,6 +327,16 @@ grounded in the repository's actual logging and telemetry surfaces — or state
 explicitly that no detection surface applies, with a one-line justification. See
 "Detection guidance" in `references/evidence-rules.md`.
 
+The optional `verification` field states what proves the fix worked — the
+concrete check a reader can run after mitigation. When the check is a
+standard, published condition, cite the canonical requirement for the
+finding's `defect_class` from `references/frameworks/owasp-asvs.md` in the
+version-qualified form `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
+`ASVS v5.0.0-8.2.2`). Read the bundled file rather than recalling IDs, cite
+only requirements present in it, and never use the superseded 4.x
+`V`-prefixed form. `verification` is prose inside the finding — ASVS takes no
+`categories[].framework` value.
+
 ### 6. Write the three output files
 
 1. `<work_dir>/threat-model-summary.md` — the Threat Model section and the Active Findings register table, in the fixed column order.

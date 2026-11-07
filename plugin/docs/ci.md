@@ -9,11 +9,15 @@ the findings in a form code-scanning surfaces can render.
 The supported runtime surface is **local Devin CLI and Devin Desktop agents**
 (OUT-21 in the requirements spec): plugin hooks are documented to fail open
 on surfaces where they do not load, which would silently void the
-fail-closed write boundary. A review driven by a hosted CI runner is outside
+fail-closed write boundary — so the review driver now *proves* arming at run
+start (guard probe: sentinel plus a hook receipt for the session) and aborts
+when it cannot. A review driven by a hosted CI runner is outside
 that surface — honest options are a **self-hosted agent** where the Devin CLI
 runs as a local agent with the plugin installed, or a pipeline that consumes
 `findings.json` produced by a review run elsewhere (the artefact is portable;
-only the run itself carries the surface constraint).
+only the run itself carries the surface constraint). On an unsupported
+surface the run now stops with a guard-probe error instead of proceeding
+unguarded — that abort is the designed behaviour, not a bug to retry around.
 
 `ci_gate.py` and `export_sarif.py` are plain stdlib-Python consumers of
 `findings.json`, and `export_sbom.py` is the same kind of emit-only

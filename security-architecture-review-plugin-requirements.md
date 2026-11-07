@@ -90,7 +90,7 @@ Each report section answers its question with cited evidence:
 
 ### OUT-11 — Write containment (fail-closed)
 
-Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation.
+Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation. The write guard's arming is part of the boundary: a run does not proceed on the assumption that hooks loaded — it is verified at run start (OUT-21).
 
 ### OUT-12 — No execution, no live access
 
@@ -112,7 +112,7 @@ The plugin reviews the target repository. It does not act on, modify, or exfiltr
 
 ### OUT-21 — Supported surface
 
-The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so a review driven from any other surface (cloud sessions, CI runners, hosted environments) is out of scope, not degraded-but-supported. Stating the limit is the requirement; a surface that cannot honour the boundaries in this section does not run the plugin.
+The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so the plugin does not merely disclaim other surfaces, it detects them. At preflight and again once input validation has produced a real write, the driver verifies the write guard is actually armed for the session: the hook is registered and its matcher covers the session's write tools, the sentinel is writable and session-matched, and the hook has left machine evidence of dispatching on a real tool call. A determined-unsupported surface **and** an inconclusive probe both abort the run with a clear error — the boundary is never run unverified, and downgrade-with-disclosure is not an option while arming cannot be proven. Stating the limit is therefore backed by enforcement: a surface that cannot honour the boundaries in this section does not run the plugin.
 
 ---
 

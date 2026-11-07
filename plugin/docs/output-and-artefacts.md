@@ -9,6 +9,7 @@
 | Work directory | `<output-dir>/.work/` | Section files, manifest JSONs, task files, `repo-index.json`, `repo-facts.json`, and deltas. Fixed-path, reused across runs |
 | Triage baseline (user-owned) | `<repo>/.devin/sec-review/baseline.json` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
 | DFD corrections (user-owned) | `<repo>/.devin/sec-review/dfd-corrections.md` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
+| Exec-call telemetry log | `~/.devin/sec-review/exec-calls.log` | Internal hook telemetry, not a report artefact: one JSON line per `exec` tool call observed while the sentinel is armed, truncated by `preflight.py` at each run's start and counted by `finalize_report.py` for the Coverage and Limitations disclosure. Outside every write-guard root so subagents cannot forge it |
 
 `<output-dir>` defaults to `<repo>/.devin/sec-review/`. Consider adding `.devin/sec-review/` to `.gitignore`; the plugin will remind you if it is not covered.
 
@@ -57,6 +58,7 @@ candidates so they do not have to discover the repository shape from scratch.
 | Anchored findings | `<output-dir>/.work/findings-anchored.json` | `findings-aggregated.json` after `scripts/anchor_findings.py` has mapped each finding's evidence to graph nodes/edges and filled `rationale.graph_node` / `rationale.graph_edge` |
 | QA decisions | `<output-dir>/.work/qa-decisions.json` | Subagent-driven QA consolidation decisions consumed by `qa_consolidate_findings.py` |
 | Section plan | `<output-dir>/.work/sections.json` | Canonical section files in report order, produced by `plan_sections.py` for `assemble_report.py` |
+| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run (OUT-11/OUT-21) |
 
 ## Subagent artefacts
 

@@ -215,6 +215,12 @@ Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
 `migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
 findings.json (`--to`, default `v3`); underivable entries carry forward
 verbatim, marked `legacy`, never dropped (OUT-4).
+`references/frameworks/owasp-asvs.md` pins OWASP ASVS 5.0.0 as a
+defect-class → verification-requirement subset: each class maps to the
+requirement whose satisfaction verifies the remediation, cited in
+`verification` prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` — a
+different attachment point from the governance crosswalks, so no
+`categories[].framework` enum entry and no `FRAMEWORK_SOURCES` row.
 
 ### 5. Downstream consumers
 
@@ -335,6 +341,77 @@ regardless of scale thresholds — the explicit-request narrowing
 thresholds alone would have selected `full`; it composes with `--since`
 exactly as a large-repository diff run does (diff scopes findings,
 sampled bounds content scanning). Contract: OUT-16/OUT-18 amended.
+
+### 9. Write-guard arming probe (ticket #9)
+
+Plugin hooks fail open on surfaces that do not load them, so a statically
+valid `hooks.json` never proved the write boundary existed at runtime.
+Arming is now verified in two layers. `preflight.py` does the static half:
+matcher coverage for all three write tools (`write`/`edit`/`notebook_edit`),
+verified hook-script install, atomic sentinel write, and direct hook-command
+probes whose payloads deliberately omit `session_id`. `sec_review.py` does
+the runtime half after input validation: `hook_guard.py` appends a JSONL
+receipt per enforced call to `~/.devin/sec-review/receipts/<session_id>.jsonl`
+(the sentinel's per-run token, written only when the payload carries a
+platform `session_id` — which is also why preflight's own probes cannot
+satisfy it), and the driver requires sentinel-present + session-matched +
+TTL-fresh + ≥1 receipt, emitting one forced write (`guard_probe_arm`) when
+none has appeared yet. `armed` proceeds; `unarmed` aborts immediately;
+still-inconclusive after the arm write aborts — terminally, via a persisted
+`guard_probe_terminal` flag so a stray `next` cannot walk past the refusal.
+The verdict is audited in `<work_dir>/guard-probe.json`.
+
+Two latent defects were fixed on the way: the sentinel's `pid` field named
+the one-shot `preflight.py` process, so the guard's liveness check inerted
+enforcement for every run (PID liveness removed; TTL + `SessionEnd` cleanup
+own orphan reaping now), and the sentinel rewrite was not atomic (temp file
++ `os.replace` — a torn read would have fail-closed-blocked unrelated
+sessions). Receipts are best-effort telemetry: they never alter an
+allow/block decision, and `cleanup_review.py` removes the receipts
+directory with the sentinel. This is the OUT-21 contract made enforceable:
+unsupported or unverifiable surfaces abort rather than run unguarded, so no
+downgrade-with-disclosure path exists.
+
+### 10. Exec-call telemetry — disclose only
+
+Every report's Coverage and Limitations must state how many `exec` tool
+calls the review session made — or an explicit **unavailable on this
+surface** state — plus the guardrail boundary: writes are guarded, exec
+calls are counted and disclosed only, and target-code execution remains
+instruction-bound, not mechanically enforced. This makes the W3.2 residual
+gap visible without attempting enforcement.
+
+Counting mechanism: `hooks.json` gains a second `PreToolUse` entry
+(matcher `^exec$`) invoking `exec_telemetry.py`, installed beside
+`hook_guard.py` by `preflight.py`. While the review sentinel is present and
+within its TTL the hook appends one JSON line per delivered exec call to
+`~/.devin/sec-review/exec-calls.log` — outside every write-guard root, so
+subagents cannot forge it — and always exits 0: it never inspects, delays,
+or blocks a command, so legitimate orchestrator script invocations are
+unaffected. The armed predicate deliberately mirrors `hook_guard`'s
+post-#9 `_load_sentinel` semantics (sentinel present, parses, TTL fresh —
+PID liveness was removed upstream because it recorded preflight's own
+short-lived PID). `preflight.py` truncates the log when a run arms
+(bounding the count to exactly that review), records the path in
+`preflight.json`, and probes the hook once — warn-only, since telemetry is
+observability, not a security control. `finalize_report.py` counts the
+lines at assembly and inserts the canonical paragraph at the end of
+`### Coverage and Limitations` in `appendix.md`, refreshing it on
+re-assembly; the count is labelled "up to report assembly" because calls
+after assembly are not in the disclosed number.
+
+Two honesty properties are deliberate. First, the count covers only exec
+calls the platform actually delivers to hooks — an observed total, not a
+platform-enforced ceiling — which is exactly why the unavailable state
+exists. Second, a missing, empty, or unreadable log yields the explicit
+unavailable disclosure: a real review always issues exec calls, so zero
+recorded events means the platform did not deliver them, and no number is
+fabricated. `validate_report.py` fails a report whose Coverage and
+Limitations lacks the count-or-unavailable statement or the boundary
+note; the canonical wording is mirrored through the report template, the
+driver's appendix spec, the review skill, the report-qa pair, and
+evidence-rules. No schema or OUT-* contract change: disclosure wording
+plus a hook mechanism (ROADMAP W3.2).
 
 ## Open Items
 

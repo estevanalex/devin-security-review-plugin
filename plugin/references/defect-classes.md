@@ -46,7 +46,10 @@ sensible CWE; the per-finding disclosure for those classes is part of the
 schema-3.0 contract, not this file. The governance crosswalks for compliance
 reporting live in `references/frameworks/` — `iso-27001-annex-a.md`
 (ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md` (NIST CSF 2.0) and `soc2-cc.md`
-(SOC 2 Trust Services Criteria).
+(SOC 2 Trust Services Criteria). `references/frameworks/owasp-asvs.md` is the
+ASVS 5.0.0 verification subset — each class maps to the requirement a finding's
+`verification` cites; it is not a governance crosswalk and takes no
+`categories[].framework` value.
 
 ---
 

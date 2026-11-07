@@ -9,6 +9,16 @@
           "timeout": 15
         }
       ]
+    },
+    {
+      "matcher": "^exec$",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python -c \"import sys,pathlib,runpy; g=pathlib.Path.home()/'.devin'/'sec-review'/'exec_telemetry.py'; sys.exit(0) if not g.is_file() else runpy.run_path(str(g),run_name='__main__')\"",
+          "timeout": 15
+        }
+      ]
     }
   ],
   "SessionEnd": [
