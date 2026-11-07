@@ -66,8 +66,18 @@ _Avoid_: hard gate
 
 **Supported surface**:
 Local Devin CLI and Devin Desktop agents only (OUT-21); other surfaces are
-out of scope, not degraded-but-supported.
+out of scope, not degraded-but-supported — and are detected and refused at
+runtime by the guard probe rather than merely disclaimed.
 _Avoid_: platform, environment
+
+**Guard probe**:
+The driver's runtime check that the write guard is actually armed for the
+session — sentinel session-matched and TTL-fresh plus at least one hook
+receipt (`~/.devin/sec-review/receipts/<session_id>.jsonl`) proving the
+platform dispatched `hook_guard.py` on a real tool call. `armed` proceeds;
+`unarmed` or still-`inconclusive` after the forced `guard_probe_arm` write
+aborts the run; the verdict is recorded in `<work_dir>/guard-probe.json`.
+_Avoid_: hook test (that is preflight's static check), self-test
 
 **Reference gap**:
 A disclosed shortfall where the pinned framework corpus lacks content a

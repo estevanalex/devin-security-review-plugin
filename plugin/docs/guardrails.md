@@ -38,18 +38,66 @@ declarative deny rules in the profile frontmatter (see below).
 
 The sentinel at `~/.devin/sec-review-active.json` is the activation signal for
 the write guard. It is written by `preflight.py` at the start of a review and
-removed by `cleanup_review.py` at the end.
+removed by `cleanup_review.py` at the end (also invoked by the `SessionEnd`
+hook).
 
-The sentinel also carries:
+The sentinel carries:
 
 | Field | Purpose |
 |---|---|
+| `ns_dir`, `work_dir`, `output_dir` | The allowed write roots, resolved by preflight (including any `--out` override). |
+| `repo_path`, `plugin_root`, `started` | Context recorded for audit; `started` anchors the TTL. |
+| `session_id` | A fresh 8-hex token per run. The guard names its probe receipts `<session_id>.jsonl` with it, and the driver uses it to prove the hook fired *for this run*. |
 | `ttl_seconds` | Maximum age (default 14400 = 4 h). An expired sentinel is treated as absent (fail-open), preventing a stale file from locking out unrelated writes. |
-| `pid` | PID of the `preflight.py` process. If that process is no longer alive (session crash, `SIGKILL`), the guard treats the sentinel as absent. |
 
-A `SessionEnd` hook invokes `cleanup_review.py` to remove the sentinel when
-Devin's session ends cleanly. The TTL and PID checks close the gap for unclean
-exits.
+An earlier `pid` field was removed: it recorded the one-shot `preflight.py`
+process, which exits before the first review write, so the liveness check
+inerted the guard for every run. Orphan reaping is now TTL- plus
+`SessionEnd`-cleanup-based — a crashed review can confine writes for at most
+`ttl_seconds`.
+
+The sentinel is written atomically (temp file + rename) so the guard never
+reads a torn JSON document, and it lives outside every allowed write root so
+a confined subagent cannot rewrite it to disable the guard.
+
+---
+
+## Guard probe — arming is verified, not assumed
+
+Plugin hooks are documented to **fail open on surfaces where they do not
+load**. A statically valid `hooks.json` therefore proves nothing: on an
+unsupported surface (cloud/hosted session, CI runner, Restricted Mode, or a
+matcher that misses the session's write tools) the hook simply never fires
+and every write proceeds unguarded — a silent void of the fail-closed write
+boundary (OUT-11).
+
+The plugin therefore refuses to run unverified:
+
+1. **Static checks at preflight.** `preflight.py` confirms `hooks.json`
+   carries a `PreToolUse` hook command that runs, installs a verified copy of
+   `hook_guard.py` under `~/.devin/sec-review/`, checks the matcher covers
+   all three write tools (`write`, `edit`, `notebook_edit`), writes the
+   sentinel, and exercises the hook command directly with allow/block probe
+   payloads. These payloads deliberately omit `session_id`.
+2. **Runtime probe in the driver.** While a review is armed, `hook_guard.py`
+   appends a JSONL *receipt* to
+   `~/.devin/sec-review/receipts/<session_id>.jsonl` for every enforced tool
+   call whose payload carries a platform `session_id`. `sec_review.py`
+   evaluates the probe after input validation: sentinel present,
+   session-matched, TTL-fresh and naming write roots **plus** at least one
+   receipt for this run's token. Receipt-free after a guaranteed write (the
+   `guard_probe_arm` action forces one through the write tool) means the
+   platform is not dispatching the hook — the driver aborts with
+   `guard-probe.json` recording the verdict, and the refusal is terminal:
+   every later `next` re-issues the abort.
+
+Receipts are telemetry only — they never change an allow/block decision, and
+a receipt-write failure cannot weaken enforcement. `cleanup_review.py`
+removes the receipts directory alongside the sentinel at session end.
+
+**Supported surface:** local Devin CLI and Devin Desktop agents only
+(OUT-21). Anywhere else the probe is expected to abort — that is the
+designed behaviour, not a defect to work around.
 
 ---
 

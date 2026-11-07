@@ -57,6 +57,7 @@ candidates so they do not have to discover the repository shape from scratch.
 | Anchored findings | `<output-dir>/.work/findings-anchored.json` | `findings-aggregated.json` after `scripts/anchor_findings.py` has mapped each finding's evidence to graph nodes/edges and filled `rationale.graph_node` / `rationale.graph_edge` |
 | QA decisions | `<output-dir>/.work/qa-decisions.json` | Subagent-driven QA consolidation decisions consumed by `qa_consolidate_findings.py` |
 | Section plan | `<output-dir>/.work/sections.json` | Canonical section files in report order, produced by `plan_sections.py` for `assemble_report.py` |
+| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run (OUT-11/OUT-21) |
 
 ## Subagent artefacts
 

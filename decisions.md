@@ -239,6 +239,36 @@ pipeline stage and none performs network access (OUT-14):
   `review.repo_name`/`session_id` and sorted for stable diffs; writes
   `portfolio.json` and stops.
 
+### 6. Write-guard arming probe (ticket #9)
+
+Plugin hooks fail open on surfaces that do not load them, so a statically
+valid `hooks.json` never proved the write boundary existed at runtime.
+Arming is now verified in two layers. `preflight.py` does the static half:
+matcher coverage for all three write tools (`write`/`edit`/`notebook_edit`),
+verified hook-script install, atomic sentinel write, and direct hook-command
+probes whose payloads deliberately omit `session_id`. `sec_review.py` does
+the runtime half after input validation: `hook_guard.py` appends a JSONL
+receipt per enforced call to `~/.devin/sec-review/receipts/<session_id>.jsonl`
+(the sentinel's per-run token, written only when the payload carries a
+platform `session_id` — which is also why preflight's own probes cannot
+satisfy it), and the driver requires sentinel-present + session-matched +
+TTL-fresh + ≥1 receipt, emitting one forced write (`guard_probe_arm`) when
+none has appeared yet. `armed` proceeds; `unarmed` aborts immediately;
+still-inconclusive after the arm write aborts — terminally, via a persisted
+`guard_probe_terminal` flag so a stray `next` cannot walk past the refusal.
+The verdict is audited in `<work_dir>/guard-probe.json`.
+
+Two latent defects were fixed on the way: the sentinel's `pid` field named
+the one-shot `preflight.py` process, so the guard's liveness check inerted
+enforcement for every run (PID liveness removed; TTL + `SessionEnd` cleanup
+own orphan reaping now), and the sentinel rewrite was not atomic (temp file
++ `os.replace` — a torn read would have fail-closed-blocked unrelated
+sessions). Receipts are best-effort telemetry: they never alter an
+allow/block decision, and `cleanup_review.py` removes the receipts
+directory with the sentinel. This is the OUT-21 contract made enforceable:
+unsupported or unverifiable surfaces abort rather than run unguarded, so no
+downgrade-with-disclosure path exists.
+
 ## Open Items
 
 None.

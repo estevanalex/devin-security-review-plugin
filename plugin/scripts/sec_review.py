@@ -39,6 +39,13 @@ recovery action; starved threat-model groups are re-invoked once then noted;
 a missing consolidated findings.json triggers the qa_consolidate fallback.
 None of this is described to the orchestrator -- it just executes actions.
 
+One check is a hard gate rather than recovery: after preflight and input
+validation the driver runs the write-guard probe (OUT-11/OUT-21). The guard
+leaves a receipt per enforced call; sentinel-present plus a receipt for this
+run's session token means armed. A determined-bad sentinel aborts at once,
+and a still-receipt-free run aborts after the one-shot ``guard_probe_arm``
+write -- terminally, so a stray ``next`` cannot walk past the refusal.
+
 ``python sec_review.py run <script> [args...]`` dispatches to any bundled
 script in this directory (the single entry point).
 
@@ -184,6 +191,128 @@ def _subagent_action(state: dict, step_id: str, profile: str, task_file: Path,
 
 def _missing(paths: list[Path]) -> list[str]:
     return [str(p) for p in paths if not p.is_file() or p.stat().st_size == 0]
+
+
+# -- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---------
+
+
+def _guard_probe_verdict(sentinel_path, receipts_path, session_id: str,
+                         *, now: datetime | None = None) -> dict:
+    """Assess whether the write-containment guard is armed for this session.
+
+    Three verdicts:
+
+    * ``armed`` — the sentinel is present, session-matched, TTL-fresh and
+      names write roots, AND at least one hook receipt exists for this
+      run's ``session_id``. The receipt is machine evidence that the
+      platform actually dispatched ``hook_guard.py`` on a real tool call —
+      the piece preflight's synthetic hook test cannot prove.
+    * ``inconclusive`` — the sentinel looks armed but no receipt has been
+      observed yet. Either no write-tool call has happened (the driver then
+      emits one forced write via ``guard_probe_arm``) or the platform is
+      not dispatching plugin hooks on this surface.
+    * ``unarmed`` — determined negative: sentinel missing, unparseable,
+      expired, belonging to a different run, or naming no write roots.
+
+    Receipt files are per-run (``<guard_dir>/receipts/<session_id>.jsonl``),
+    so a non-empty file can only contain this run's receipts — preflight's
+    own hook-test payloads carry no ``session_id`` and never write one.
+    """
+    now = now or datetime.now(timezone.utc)
+    verdict = {"verdict": "unarmed", "reason": "", "evidence": {}}
+    evidence = verdict["evidence"]
+
+    try:
+        data = json.loads(Path(sentinel_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        verdict["reason"] = (
+            f"sentinel missing or unreadable at {sentinel_path}: {exc}")
+        return verdict
+    if not isinstance(data, dict):
+        verdict["reason"] = "sentinel is not a JSON object"
+        return verdict
+
+    evidence["sentinel_session_id"] = data.get("session_id")
+    if data.get("session_id") != session_id:
+        verdict["reason"] = (
+            f"sentinel session_id {data.get('session_id')!r} does not match "
+            f"this run's {session_id!r} — the armed sentinel belongs to a "
+            "different run")
+        return verdict
+
+    ttl = data.get("ttl_seconds")
+    started_str = data.get("started")
+    if ttl is not None and started_str:
+        try:
+            started_dt = datetime.fromisoformat(
+                str(started_str).replace("Z", "+00:00"))
+            if started_dt.tzinfo is None:
+                started_dt = started_dt.replace(tzinfo=timezone.utc)
+            age = (now - started_dt).total_seconds()
+            evidence["sentinel_age_seconds"] = round(age)
+            if age > ttl:
+                verdict["reason"] = (
+                    f"sentinel TTL expired ({age:.0f}s > {ttl}s) — the guard "
+                    "treats it as absent")
+                return verdict
+        except (ValueError, TypeError):
+            pass  # unparseable timestamp — same tolerance as the guard
+
+    roots = [data.get(k) for k in ("ns_dir", "work_dir", "output_dir")
+             if data.get(k)]
+    if not roots:
+        verdict["reason"] = (
+            "sentinel names no allowed write roots — the guard would block "
+            "every write rather than contain them")
+        return verdict
+    evidence["sentinel"] = "present, session-matched, ttl-fresh, roots named"
+
+    rp = Path(receipts_path)
+    try:
+        receipt_bytes = rp.stat().st_size if rp.is_file() else 0
+    except OSError:
+        receipt_bytes = 0
+    if receipt_bytes > 0:
+        verdict["verdict"] = "armed"
+        verdict["reason"] = (
+            "hook receipt observed — the platform dispatched the write guard "
+            "during this session")
+        evidence["receipts"] = str(rp)
+        evidence["receipt_bytes"] = receipt_bytes
+        return verdict
+
+    verdict["verdict"] = "inconclusive"
+    verdict["reason"] = (
+        "sentinel is armed but no hook receipt has been observed — either no "
+        "write-tool call has happened yet or the platform is not dispatching "
+        "plugin hooks on this surface")
+    return verdict
+
+
+def _guard_probe_errors(verdict: dict) -> list[str]:
+    reason = verdict.get("reason") or "the guard probe did not complete"
+    return [
+        f"Write guard not verified as armed: {reason}",
+        "The fail-closed write boundary (OUT-11) cannot be confirmed on this "
+        "surface — plugin hooks may not be loaded here (the supported surface "
+        "is local Devin CLI and Devin Desktop only, OUT-21), the hooks.json "
+        "matcher may not cover this session's write tools, or the guard "
+        "failed to record its invocation. Refusing to run unguarded.",
+    ]
+
+
+def _record_guard_probe(state: dict, work_dir: Path, verdict: dict) -> None:
+    """Persist the probe verdict as ``<work_dir>/guard-probe.json`` and mark
+    the step done. The artefact is the audit trail for the armed/refused
+    decision; a write failure is noted, never fatal."""
+    doc = {"ts": _now(), **verdict}
+    try:
+        (Path(work_dir) / "guard-probe.json").write_text(
+            json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        _note(state, f"could not write guard-probe.json: {exc}")
+    state["done"]["guard_probe"] = {
+        "ts": _now(), "verdict": verdict.get("verdict")}
 
 
 def _ok(state: dict, step_id: str, required: list[Path]) -> bool:
@@ -424,6 +553,54 @@ def compute_action(state: dict) -> dict:
             ["--ns-dir", str(N)], on_fail="note",
             capture_stdout=W / "validate-inputs-output.txt",
             progress_after="✓ Input validation")
+
+    # ---- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---
+    # The write guard is only real if the platform dispatches its hook. The
+    # guard appends a receipt for every enforced call; a write-tool call must
+    # already have happened (validate_inputs' capture_stdout, or any earlier
+    # one) and produced one. If none is visible yet, emit one forced write
+    # (guard_probe_arm's capture_stdout goes through the write tool) and
+    # re-check; still nothing means hooks are not loading on this surface —
+    # abort rather than run unguarded. A determined-bad sentinel aborts
+    # immediately without spending the arm action.
+    #
+    # A refusal is terminal: ``guard_probe_terminal`` is persisted in the
+    # driver state so every later ``next`` re-issues the abort instead of
+    # silently continuing past a probe that already said no.
+    terminal_probe = state.get("guard_probe_terminal")
+    if terminal_probe:
+        return {"action": "abort", "id": "guard_probe",
+                "errors": _guard_probe_errors(terminal_probe)}
+    if not _done(state, "guard_probe"):
+        guard_dir = pf.get("guard_dir") or str(
+            Path.home() / ".devin" / "sec-review")
+        sentinel_path = pf.get("sentinel_path") or str(
+            Path.home() / ".devin" / "sec-review-active.json")
+        receipts_path = Path(guard_dir) / "receipts" / f"{session_id}.jsonl"
+        verdict = _guard_probe_verdict(sentinel_path, receipts_path,
+                                       session_id)
+        if verdict["verdict"] == "armed":
+            _record_guard_probe(state, W, verdict)
+            return compute_action(state)
+        if verdict["verdict"] == "unarmed":
+            state["guard_probe_terminal"] = verdict
+            _record_guard_probe(state, W, verdict)
+            return {"action": "abort", "id": "guard_probe",
+                    "errors": _guard_probe_errors(verdict)}
+        if not _done(state, "guard_probe_arm"):
+            return _run_action(
+                state, "guard_probe_arm", "sec_review.py",
+                ["status", "--work-dir", str(W)],
+                required_writes=[W / "guard-probe-arm.txt"],
+                capture_stdout=W / "guard-probe-arm.txt",
+                on_fail="abort",
+                progress_before="▸ Guard probe — verifying the write guard "
+                                "is armed for this session")
+        # The forced write happened and still no receipt: fail closed.
+        state["guard_probe_terminal"] = verdict
+        _record_guard_probe(state, W, verdict)
+        return {"action": "abort", "id": "guard_probe",
+                "errors": _guard_probe_errors(verdict)}
 
     # ---- Step 0c: scout / derive_units / render_dfd / scan_history -----------
     index = W / "repo-index.json"

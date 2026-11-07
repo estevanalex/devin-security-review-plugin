@@ -226,6 +226,14 @@ removed by the `cleanup` action — if you abandon a run early, run
 `cleanup_review.py` yourself first, or later sessions find writes mysteriously
 blocked.
 
+The driver verifies the guard is *actually armed* for this session before any
+subagent starts: `hook_guard.py` leaves a receipt per enforced call and the
+driver aborts (`guard_probe`) when none appears after a guaranteed write —
+meaning the platform is not dispatching plugin hooks on this surface. Treat
+that abort as final: report its errors verbatim, run the cleanup, and stop.
+Supported surfaces are local Devin CLI and Devin Desktop only; anywhere else
+the probe refuses by design.
+
 If `preflight.json`'s `legacy_artifacts` is non-empty, an old-layout review
 exists: **read** the legacy `baseline`/`corrections` (triage baseline and DFD
 corrections files) and carry them forward,

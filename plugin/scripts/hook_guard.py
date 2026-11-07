@@ -31,6 +31,15 @@ That gap is closed at the orchestration level instead: the `review` skill runs
 `--selftest` before any subagent starts and refuses to proceed if the guard
 cannot block. No review runs without a working guard.
 
+Arming is verified, not assumed: while a review is active the guard appends a
+receipt (``~/.devin/sec-review/receipts/<session_id>.jsonl``) for every
+enforced tool call whose payload carries a platform ``session_id``, and the
+driver aborts the run when no receipt appears after a guaranteed write — a
+surface that never dispatches this hook (unsupported platform, Restricted
+Mode, a matcher that misses the session's write tools) fails loudly instead
+of running unguarded (OUT-11/OUT-21). Receipts are best-effort telemetry:
+they never change an allow/block decision.
+
 Session scoping
 ---------------
 Devin's PreToolUse payload carries `tool_name`, `tool_input`, `session_id`,
@@ -48,6 +57,13 @@ the start of a review and removed at the end:
 
 No sentinel  -> no review in progress -> allow (the guard is inert).
 Sentinel     -> enforce the write containment rule, fail closed.
+
+Orphan reaping is TTL- and cleanup-based: ``ttl_seconds`` bounds how long a
+crashed review's sentinel can keep enforcing (default 4 h, after which it is
+treated as absent), and the ``SessionEnd`` hook removes it on clean exits.
+An earlier ``pid`` liveness check was removed -- it recorded the one-shot
+``preflight.py`` PID, which is dead before the first review write, so it
+inerted the guard for every run.
 
 Write scope
 -----------
@@ -69,7 +85,6 @@ The sentinel lives outside every allowed write root, so a subagent restricted by
 this guard cannot write to it to disable the guard.
 """
 
-import ctypes
 import json
 import os
 import sys
@@ -87,60 +102,28 @@ def _block(reason: str) -> int:
     return BLOCK
 
 
-def _pid_is_alive(pid: int) -> bool:
-    """Return True if the process with the given PID is still running.
-
-    os.kill(pid, 0) is non-blocking on POSIX, but on Windows it waits for the
-    target process to exit when the PID is not the current process. That deadlocks
-    the guard: the parent preflight process waits for the guard, while the guard
-    waits for preflight to exit. Use a Windows API call that checks exit status
-    without blocking instead.
-    """
-    if sys.platform != "win32":
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
-
-    kernel32 = ctypes.windll.kernel32
-    # PROCESS_QUERY_LIMITED_INFORMATION is enough for GetExitCodeProcess and is
-    # available for processes that deny SYNCHRONIZE access.
-    QUERY_LIMITED_INFORMATION = 0x00001000
-    STILL_ACTIVE = 259
-
-    h = kernel32.OpenProcess(QUERY_LIMITED_INFORMATION, False, pid)
-    if not h:
-        # If we are denied access, the process exists; any other error means the
-        # PID is invalid.
-        return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED
-    try:
-        exit_code = ctypes.c_ulong()
-        if kernel32.GetExitCodeProcess(h, ctypes.byref(exit_code)):
-            return exit_code.value == STILL_ACTIVE
-        return False
-    finally:
-        kernel32.CloseHandle(h)
-
-
 def _load_sentinel():
     """Return the sentinel dict, or None when no review is in progress.
 
     A sentinel that exists but cannot be parsed is treated as an error, not as
     'no review' -- otherwise corrupting the file would disable the guard.
 
-    A sentinel is also treated as absent (return None) when:
-    - The TTL has expired (started + ttl_seconds < now): the session crashed or
-      was abandoned without cleanup. Activating the guard on a stale session would
-      block unrelated writes indefinitely.
-    - The owning PID is dead: the preflight process no longer exists, which means
-      the session is not active. An orphaned sentinel from a previous crash would
-      otherwise block writes in the next session that happens to use the same repo.
+    A sentinel is also treated as absent (return None) when its TTL has
+    expired (started + ttl_seconds < now): the session crashed or was
+    abandoned without cleanup. Activating the guard on a stale session would
+    block unrelated writes indefinitely.
 
-    Both checks fail-open (return None rather than error) so that an expired or
-    orphaned sentinel does not become a permanent write lock. The strict (fail-
-    closed) path is reserved for actual parse failures, which are the only case
-    where ignoring the sentinel would be a security regression.
+    The TTL check fails open (returns None rather than error) so that an
+    expired sentinel does not become a permanent write lock. The strict
+    (fail-closed) path is reserved for actual parse failures, which are the
+    only case where ignoring the sentinel would be a security regression.
+
+    Orphan reaping note: an earlier revision also checked the sentinel's
+    ``pid`` field, but it named the one-shot ``preflight.py`` process, which
+    exits immediately -- so the check disarmed the guard for every review.
+    TTL expiry plus the SessionEnd cleanup hook now own orphan reaping; a
+    crashed review can confine writes for at most ``ttl_seconds`` and the
+    block message names the sentinel to remove.
     """
     if not SENTINEL.is_file():
         return None
@@ -167,20 +150,6 @@ def _load_sentinel():
         except (ValueError, TypeError):
             pass  # Unparseable started field — ignore TTL check, continue
 
-    # PID check
-    pid = data.get("pid")
-    if pid is not None:
-        try:
-            if not _pid_is_alive(int(pid)):
-                print(
-                    f"[sec-review guard] sentinel PID {pid} is no longer alive; "
-                    "treating as absent",
-                    file=sys.stderr,
-                )
-                return None
-        except (ValueError, TypeError):
-            pass  # Unparseable PID — ignore PID check, continue
-
     return data
 
 
@@ -193,6 +162,51 @@ def _norm(p: str) -> str:
 def _is_within(child: str, parent: str) -> bool:
     c, p = _norm(child), _norm(parent)
     return c == p or c.startswith(p.rstrip(os.sep) + os.sep)
+
+
+def _record_receipt(sentinel: dict, payload: dict, tool_name: str,
+                    code: int, tool_input: dict) -> None:
+    """Append one JSONL receipt for an *enforced* tool call.
+
+    Receipts are the probe evidence the review driver checks to prove the
+    platform actually dispatched this hook during the session (OUT-11/OUT-21).
+    They are written only when the guard is enforcing — i.e. a sentinel was
+    present and fresh — and only when the payload carries a ``session_id``.
+    That second gate is deliberate: preflight's own hook-test probes omit
+    ``session_id``, so they exercise the guard without leaving receipts that
+    could satisfy the runtime probe.
+
+    Best-effort by contract: a receipt failure must never change the guard's
+    allow/block decision, so every error is swallowed. The file lives at
+    ``~/.devin/sec-review/receipts/<sentinel session_id>.jsonl`` — the guard
+    directory preflight installs the hook scripts into, outside every allowed
+    write root like the sentinel itself.
+    """
+    platform_session_id = payload.get("session_id")
+    if not platform_session_id:
+        return
+    try:
+        session_token = sentinel.get("session_id") or "unknown"
+        receipts_dir = SENTINEL.parent / "sec-review" / "receipts"
+        receipts_dir.mkdir(parents=True, exist_ok=True)
+        path = (
+            tool_input.get("file_path")
+            or tool_input.get("path")
+            or tool_input.get("notebook_path")
+        )
+        line = json.dumps({
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "session_id": session_token,
+            "platform_session_id": platform_session_id,
+            "tool_name": tool_name,
+            "decision": "block" if code == BLOCK else "allow",
+            "path": path,
+        })
+        with (receipts_dir / f"{session_token}.jsonl").open(
+                "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:  # noqa: BLE001 - telemetry never alters the decision
+        pass
 
 
 def check_write(tool_input: dict, sentinel: dict) -> int:
@@ -351,10 +365,13 @@ def main(argv) -> int:
         return ALLOW
 
     if tool_name in ("write", "edit", "notebook_edit"):
-        return check_write(tool_input, sentinel)
+        code = check_write(tool_input, sentinel)
+    else:
+        # This guard only restricts writes. All other tool names are allowed.
+        code = ALLOW
 
-    # This guard only restricts writes. All other tool names are allowed.
-    return ALLOW
+    _record_receipt(sentinel, payload, tool_name, code, tool_input)
+    return code
 
 
 if __name__ == "__main__":

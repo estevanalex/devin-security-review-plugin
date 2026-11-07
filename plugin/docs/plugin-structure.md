@@ -21,7 +21,8 @@ For multiple component groups, the threat-model step writes per-group files unde
 Pipeline:
 
 ```
-preflight (guard self-test, scale triage)
+preflight (guard install + self-test, matcher coverage, scale triage, sentinel)
+  -> validate_user_inputs.py -> write-guard probe (hook receipts; aborts unarmed)
   -> derive_units.py (deployable units) -> scout_repo.py (repo-index, repo-facts, arch-graph)
   -> scan_history.py (history-secrets) [default, with caps]
   -> render_dfd.py (arch-graph diagram)
