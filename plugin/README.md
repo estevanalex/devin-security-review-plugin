@@ -37,7 +37,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 Prerequisites: Python 3.10+ on `PATH` as `python`, a Git target repository, and (on Windows) symlink privileges.
 
 ```bash
-devin plugins install "https://dev.azure.com/<org>/<project>/_git/<repo>#plugin"
+devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"
 ```
 
 This repository's root is the development repository, not the plugin itself — `plugin/` is the installable subdirectory. For local development, from the development repository's root:

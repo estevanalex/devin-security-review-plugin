@@ -78,8 +78,8 @@ FINDINGS_STATE = REPO_ROOT / "plugin" / "scripts" / "findings_state.py"
 sys.path.insert(0, str(FINDINGS_STATE.parent))
 import findings_state  # noqa: E402
 
-_normalise = findings_state._normalise
-_first_evidence = findings_state._first_evidence
+_normalise = findings_state.normalise_text
+_first_evidence = findings_state.first_evidence_anchor
 
 
 def die(msg: str) -> "None":

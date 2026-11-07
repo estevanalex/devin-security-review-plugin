@@ -308,6 +308,44 @@ def test_diff_carried_ids_inconsistent_fails() -> None:
     assert check is not None and not check["ok"], check
 
 
+def test_diff_missing_previous_on_rerun_fails() -> None:
+    # delta_summary.is_rerun means the run saw a previous register, so the
+    # documented sibling artefact previous-findings.json must exist — its
+    # absence leaves carry-forward unverifiable and fails the hard gate.
+    result = evaluate.score(CORPUS, _diff_data(), diff_scope=DIFF_SCOPE,
+                            previous=None, report_text=_report_diff())
+    check = _mode_check(result, "diff_scope.carry_forward")
+    assert check is not None and not check["ok"], check
+    assert not result.hard_gate_passed()
+
+
+def test_diff_missing_previous_first_run_warns_not_fails() -> None:
+    # A genuine first run recorded no previous register — carry-forward is
+    # not applicable. The warning must say so explicitly, never read as a
+    # verified pass.
+    data = _findings_doc(DIFF_FINDINGS, DIFF_RESOLVED, mode="diff",
+                         is_rerun=False)
+    result = evaluate.score(CORPUS, data, diff_scope=DIFF_SCOPE,
+                            previous=None, report_text=_report_diff())
+    assert result.hard_gate_passed(), [
+        c for c in result.mode_checks if not c["ok"]]
+    assert any("not applicable" in w and "first run" in w
+               for w in result.warnings), result.warnings
+
+
+def test_diff_missing_previous_flagged_unreliable_warns() -> None:
+    # previous_missing means --previous named a file that did not exist at
+    # run time: no register exists to carry from, but the delta is
+    # unreliable — an explicit warning, not a silent pass.
+    data = _diff_data()
+    data["delta_summary"]["is_rerun"] = False
+    data["delta_summary"]["previous_missing"] = True
+    result = evaluate.score(CORPUS, data, diff_scope=DIFF_SCOPE,
+                            previous=None, report_text=_report_diff())
+    assert any("previous_missing" in w for w in result.warnings), \
+        result.warnings
+
+
 def test_diff_report_disclosure_failures() -> None:
     # No 'Discovery mode: diff' line.
     result = evaluate.score(
@@ -677,6 +715,9 @@ def main() -> int:
         test_diff_new_finding_outside_diff_fails,
         test_diff_excluded_candidate_leaked_fails,
         test_diff_carried_ids_inconsistent_fails,
+        test_diff_missing_previous_on_rerun_fails,
+        test_diff_missing_previous_first_run_warns_not_fails,
+        test_diff_missing_previous_flagged_unreliable_warns,
         test_diff_report_disclosure_failures,
         test_diff_mode_flag_mismatch_fails,
         test_diff_in_scope_recall_miss_still_gates,

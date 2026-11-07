@@ -127,7 +127,83 @@ def load_json(path: Path, what: str, required: bool):
         return None
 
 
-def _in_diff_scope(finding: dict, changed: "set | None") -> bool:
+# ---------------------------------------------------------------------------
+# Shared path/reference normalisation
+#
+# These helpers are the single implementation of "citation reference ->
+# repo-relative file path" for the whole repository: this script's diff-scope
+# membership test, tools/evaluate.py's corpus-anchor and diff checks, and
+# tools/prepare_diff_basis.py's anchor->tracked-file mapping all delegate
+# here so a path spelled './src/x.py', 'src\\x.py' or 'src/x.py:10' resolves
+# identically everywhere. They are public (no underscore) because dev tools
+# import them — findings_state.py remains the sole authority for diff-scope
+# and ID-basis semantics.
+# ---------------------------------------------------------------------------
+
+_LINE_TAIL_RE = re.compile(r":\d+(-\d+)?$")
+
+
+def normalise_repo_path(path) -> str:
+    """Canonical repo-relative form of a *bare* path — forward slashes, no
+    surrounding whitespace, no leading './' segments or '/' separators.
+
+    Only literal prefixes are stripped, one segment/character at a time, so
+    dot-directories like '.github/' and '.devcontainer/' are never eaten —
+    the corruption a bare ``lstrip("./")`` causes (see the warning in
+    validate_citations.py). '..' parent segments are preserved: they can
+    never name a repo-relative file. A '#'/':line' suffix is NOT stripped
+    here — bare paths (changed_files entries, tracked files) may legitimately
+    contain those characters; use normalise_ref_path for citation refs.
+    """
+    p = str(path or "").strip().replace("\\", "/")
+    while True:
+        if p.startswith("./"):
+            p = p[2:]
+        elif p.startswith("/"):
+            p = p[1:]
+        else:
+            return p
+
+
+def normalise_ref_path(ref) -> str:
+    """Normalise an evidence/citation reference to a repo-relative file path.
+
+    Drops a trailing '#...' fragment and a ':<line>[-<line>]' tail, then
+    applies normalise_repo_path. This is the file-level comparison form:
+    config-key fragments ('appsettings.json#Conn.Default') deliberately do
+    NOT survive here — they matter only to the ID basis, which keeps them
+    via _first_evidence.
+    """
+    p = str(ref or "").split("#", 1)[0].strip().replace("\\", "/")
+    p = _LINE_TAIL_RE.sub("", p).strip()
+    return normalise_repo_path(p)
+
+
+def normalise_changed_files(changed) -> set:
+    """Canonical changed-file set from a diff-scope.json ``changed_files``
+    list — the same normalisation the evidence side gets, so membership
+    comparisons are symmetric."""
+    out = set()
+    for x in changed or []:
+        p = normalise_repo_path(x)
+        if p:
+            out.add(p)
+    return out
+
+
+def evidence_paths(finding: dict) -> list:
+    """Normalised repo-relative file paths for every evidence[] entry that
+    names one. Entries may be {'reference': ...} objects or bare strings."""
+    paths = []
+    for ev in finding.get("evidence") or []:
+        ref = ev.get("reference") if isinstance(ev, dict) else ev
+        path = normalise_ref_path(ref)
+        if path:
+            paths.append(path)
+    return paths
+
+
+def in_diff_scope(finding: dict, changed: "set | None") -> bool:
     """True unless every evidence anchor resolves to a file outside the
     changed-file set recorded in diff-scope.json.
 
@@ -137,13 +213,7 @@ def _in_diff_scope(finding: dict, changed: "set | None") -> bool:
     """
     if changed is None:
         return True
-    refs = []
-    for ev in finding.get("evidence") or []:
-        ref = ev.get("reference") if isinstance(ev, dict) else ev
-        ref = str(ref or "").split("#", 1)[0].strip().replace("\\", "/")
-        ref = re.sub(r":\d+(-\d+)?$", "", ref)
-        if ref:
-            refs.append(ref)
+    refs = evidence_paths(finding)
     if not refs:
         return True
     return any(r in changed for r in refs)
@@ -165,12 +235,21 @@ def _first_evidence(finding: dict) -> str:
     # 'src/api/orders.ts:118' -> 'src/api/orders.ts'
     # 'appsettings.json#Conn.Default' is kept whole (config keys are stable)
     if "#" not in ref:
-        ref = re.sub(r":\d+(-\d+)?$", "", ref)
+        ref = _LINE_TAIL_RE.sub("", ref)
     return ref
 
 
 def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+# Public names for the ID-basis helpers. tools/measure_id_stability.py
+# recomputes the v3 ID basis and must stay byte-identical to the plugin's
+# hashing, so it imports these rather than reaching into underscore-private
+# functions. The ID basis itself is unchanged — component is still excluded
+# and '#key' fragments are still preserved for hashing.
+normalise_text = _normalise
+first_evidence_anchor = _first_evidence
 
 
 def _fingerprint(finding: dict) -> str:
@@ -365,11 +444,7 @@ def main() -> int:
     if isinstance(diff_scope, dict) and isinstance(
         diff_scope.get("changed_files"), list
     ):
-        changed_files = {
-            str(x).strip().replace("\\", "/")
-            for x in diff_scope["changed_files"]
-            if str(x).strip()
-        }
+        changed_files = normalise_changed_files(diff_scope["changed_files"])
 
     # ---- populate review metadata from preflight (authoritative) ----------------
     if isinstance(preflight, dict):
@@ -624,7 +699,7 @@ def main() -> int:
     if changed_files is not None:
         kept = []
         for finding in findings:
-            if finding["status"] == "New" and not _in_diff_scope(
+            if finding["status"] == "New" and not in_diff_scope(
                 finding, changed_files
             ):
                 excluded_outside_diff.append(finding)
@@ -652,7 +727,7 @@ def main() -> int:
             continue
         if prev.get("status") == "Resolved":
             continue  # already reported resolved in an earlier run
-        if changed_files is not None and not _in_diff_scope(
+        if changed_files is not None and not in_diff_scope(
             prev, changed_files
         ):
             # Outside the diff the finding was not re-assessed this run, so

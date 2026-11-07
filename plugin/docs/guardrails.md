@@ -95,6 +95,20 @@ The plugin therefore refuses to run unverified:
    `guard-probe.json` recording the verdict, and the refusal is terminal:
    every later `next` re-issues the abort.
 
+   Each receipt is one JSON object per line:
+
+   ```json
+   {"ts": "<iso8601>", "session_id": "<sentinel session token>",
+    "platform_session_id": "<payload session_id>", "tool_name": "write",
+    "decision": "allow", "path": "<file_path|path|notebook_path or null>"}
+   ```
+
+   `decision` is `"allow"` or `"block"`; `path` is the write target the
+   payload carried (absent keys serialise as `null`). The file is named for
+   the sentinel's `session_id` token, while `platform_session_id` records
+   the platform's own session identifier from the hook payload — the two
+   are deliberately distinct fields.
+
 Receipts are telemetry only — they never change an allow/block decision, and
 a receipt-write failure cannot weaken enforcement. `cleanup_review.py`
 removes the receipts directory alongside the sentinel at session end.
@@ -181,6 +195,18 @@ the patterns listed. However:
   root so subagents cannot forge it. The count is an *observed* total, not
   a platform-enforced ceiling — calls the platform does not deliver to
   hooks are not counted, which is why the unavailable state exists.
+
+  Each log line is one JSON object:
+
+  ```json
+  {"ts": "<iso8601>", "session": "<sentinel session_id>"}
+  ```
+
+  `session` carries the sentinel's `session_id` token (the run identifier,
+  not the platform's payload `session_id` — the hook deliberately records
+  only the sentinel value). `finalize_report.py` is the sole consumer: it
+  counts lines, it does not parse fields, so the schema is a counting
+  contract, not a queryable event stream.
 
 **What this means for trust**
 

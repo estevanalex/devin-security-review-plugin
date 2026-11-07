@@ -483,6 +483,49 @@ the delta at a `findings.json` in a *different* location is a deferred
 path with no current consumer; the underlying scripts still accept
 `--previous` for direct invocation.
 
+### 14. Shared citation/path normalisation; diff carry-forward gate (0.2.0 review fixes)
+
+Citation/path normalisation now has exactly one implementation:
+`findings_state.py`'s public helpers (`normalise_repo_path`,
+`normalise_ref_path`, `normalise_changed_files`, `evidence_paths`,
+`in_diff_scope`). `tools/evaluate.py` and `tools/prepare_diff_basis.py`
+delegate to them (same `sys.path` import convention
+`measure_id_stability.py` already used), and `measure_id_stability.py`
+itself now imports the public `normalise_text`/`first_evidence_anchor`
+names. Two real defects died with the duplication: both dev copies used
+`lstrip("./")`, which eats the leading dot of dot-directories
+(`.github/workflows/x.yml` -> `github/workflows/x.yml`) — corrupting
+corpus-anchor matching and making `.github/` anchors unresolvable to
+tracked files — and `findings_state.py`'s diff-scope check never stripped
+a literal `./` prefix while `evaluate.py`'s copy did, so the two sides
+could disagree about whether a finding sat inside the diff. The unified
+semantics strip only a literal leading `./` (never `.lstrip`), preserve
+`.github/`-style dot-directories and `..` segments, normalise `\` to `/`,
+and — for citation refs only — drop `#fragment` and a trailing `:N[-M]`
+line window. The v3 ID basis is untouched: `_first_evidence` still keeps
+`#key` fragments for hashing and still does not strip `./`, so stored
+IDs do not move.
+
+`tools/evaluate.py`'s diff carry-forward check now distinguishes a missing
+`previous-findings.json` by `findings.json`'s own `delta_summary`:
+`is_rerun` means the run saw a previous register, so the documented
+sibling artefact is required and its absence fails
+`diff_scope.carry_forward` outright; `previous_missing` or a genuine
+first run keeps a warning — reworded so it states carry-forward is "not
+applicable" rather than reading as a verified pass.
+
+The same review pass clarified contracts without behaviour change:
+OUT-8 now names detection guidance as a mitigation requirement (already
+enforced via the register's `Mitigation` cell), OUT-16 names the
+dependency-vulnerability scope statement and the exec-call telemetry
+disclosure, `docs/guardrails.md` records the exact JSONL line schemas for
+`exec-calls.log` and the guard receipts (inline documentation — these are
+single-writer/single-consumer internal telemetry contracts, so no schema
+file), and `references/sbom-schema.json` documents that CycloneDX `scope`
+is deliberately unused for direct/transitive signalling (`sec-review:direct`
+is authoritative because first-party->package edges cannot appear in
+`dependencies[]`).
+
 ## Open Items
 
 None.

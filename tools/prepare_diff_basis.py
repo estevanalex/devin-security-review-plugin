@@ -47,7 +47,6 @@ Stdlib only — no third-party dependencies.
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -57,7 +56,13 @@ DEFAULT_CORPORA_DIR = REPO_ROOT / "evaluation" / "corpora"
 DEFAULT_TAG = "eval-diff-basis"
 FALLBACK_FILE_COUNT = 5
 
-_LINE_TAIL_RE = re.compile(r":\d+(-\d+)?$")
+# Anchor/path normalisation delegates to findings_state.py — the sole
+# authority (same convention as measure_id_stability.py). This also fixes a
+# real bug: the previous local copy used ``lstrip("./")``, which ate the
+# leading dot of dot-directories ('.github/workflows/x.yml' -> 'github/...')
+# and could never resolve such anchors to tracked files.
+sys.path.insert(0, str(REPO_ROOT / "plugin" / "scripts"))
+import findings_state  # noqa: E402
 
 
 def die(msg: str) -> None:
@@ -78,16 +83,16 @@ def run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedP
 def tracked_files(repo: Path) -> list[str]:
     proc = run_git(repo, "ls-files")
     return sorted(
-        line.strip().replace("\\", "/")
+        findings_state.normalise_repo_path(line)
         for line in proc.stdout.splitlines()
         if line.strip()
     )
 
 
 def normalise_anchor(anchor: str) -> str:
-    path = anchor.split("#", 1)[0].strip().replace("\\", "/")
-    path = _LINE_TAIL_RE.sub("", path)
-    return path.lstrip("./")
+    """Map a citation-style anchor ('path:10', 'path#key', './path') to its
+    repo-relative file path via the shared normaliser."""
+    return findings_state.normalise_ref_path(anchor)
 
 
 def select_files(args: argparse.Namespace, repo: Path) -> tuple[list[str], str]:

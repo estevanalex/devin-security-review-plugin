@@ -12,7 +12,7 @@ This is the **development repository** for the `security-architecture-review` De
 | `security-architecture-review-plugin-requirements.md` | The requirements specification — source of truth for what the plugin must do. | No |
 | `CHANGELOG.md` | Engineering-level change history (mechanism detail, not curated release notes). | No |
 | `evaluation/` | The plugin's own scoring harness and synthetic test-repository corpora. | No |
-| `tools/` | Dev-only CLI utilities: the plugin-structure validator (`validate-sec-review-plugin.py`) and the evaluation harness (`evaluate.py`, `ci.py`, `materialise_corpus.py`). | No |
+| `tools/` | Dev-only CLI utilities: the plugin-structure validator (`validate-sec-review-plugin.py`); the evaluation harness (`evaluate.py`, `ci.py`, `materialise_corpus.py`); the synthetic diff-basis preparer (`prepare_diff_basis.py`); the finding-ID stability measurer (`measure_id_stability.py`); and the per-file test runner (`run_tests.py`). | No |
 | `tests/` | Regression tests for the scripts under `plugin/scripts/`. | No |
 | `ROADMAP.md` | Approved improvement plan for the next release — dev-only work items with blocking edges. | No |
 | `GLOSSARY.md` | Canonical domain vocabulary for this repository. | No |
@@ -24,7 +24,7 @@ Until this restructure, `devin plugins install <url>` installed the entire repos
 ## Installing the plugin
 
 ```bash
-devin plugins install "https://dev.azure.com/<org>/<project>/_git/<repo>#plugin"
+devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"
 ```
 
 See [`plugin/README.md`](plugin/README.md) and [`plugin/docs/install.md`](plugin/docs/install.md) for full installation and usage instructions.

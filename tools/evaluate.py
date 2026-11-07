@@ -88,6 +88,12 @@ REPO_ROOT = pathlib.Path(__file__).parent.parent.resolve()
 CORPORA_DIR = REPO_ROOT / "evaluation" / "corpora"
 RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 
+# findings_state.py is the sole authority for citation/path normalisation and
+# diff-scope semantics; importing it keeps this harness's anchor matching
+# byte-identical to the plugin's (same convention as measure_id_stability.py).
+sys.path.insert(0, str(REPO_ROOT / "plugin" / "scripts"))
+import findings_state  # noqa: E402
+
 
 # ---------------------------------------------------------------------------
 # Data classes (stdlib-compatible, no dataclasses import needed pre-3.7)
@@ -131,31 +137,26 @@ class ScoreResult:
 
 
 # ---------------------------------------------------------------------------
-# Matching helpers
+# Matching helpers — all path/reference normalisation delegates to
+# plugin/scripts/findings_state.py (the sole authority; see its
+# "Shared path/reference normalisation" section).
 # ---------------------------------------------------------------------------
-def _normalise_anchor(anchor: str) -> str:
-    """Normalise a path anchor for comparison: forward slashes, no leading ./"""
-    return anchor.replace("\\", "/").lstrip("./")
-
-
 def _extract_anchor(finding: dict) -> str:
     """Extract the primary file anchor from a finding's evidence[0].reference."""
     evidence = finding.get("evidence", [])
     if not evidence:
         return ""
-    ref = evidence[0].get("reference", "")
-    # Strip line numbers: "path/file.py:42" → "path/file.py"
-    # Also handle "path/file.py:10-20" and "path/file.py#config.key"
-    for sep in (":", "#"):
-        if sep in ref:
-            ref = ref.split(sep)[0]
-    return _normalise_anchor(ref)
+    first = evidence[0]
+    ref = first.get("reference", "") if isinstance(first, dict) else first
+    # 'path/file.py:42' / 'path/file.py:10-20' / 'path/file.py#config.key'
+    # all resolve to the file-level path 'path/file.py'.
+    return findings_state.normalise_ref_path(ref)
 
 
 def _finding_matches(finding: dict, expected_anchor: str, expected_defect_class: str) -> bool:
     """Return True if a finding satisfies the anchor + defect_class match criteria."""
     actual_anchor = _extract_anchor(finding)
-    normalised_expected = _normalise_anchor(expected_anchor)
+    normalised_expected = findings_state.normalise_ref_path(expected_anchor)
     anchor_match = actual_anchor == normalised_expected or actual_anchor.endswith(
         normalised_expected
     ) or normalised_expected.endswith(actual_anchor)
@@ -177,11 +178,16 @@ def _anchor_parts(ref: str) -> tuple[str, "int | None", "int | None"]:
 
     Returns (path, None, None) when no line component is present.
     """
-    m = _LINE_ANCHOR_RE.match(ref.split("#", 1)[0])
+    text = str(ref or "")
+    m = _LINE_ANCHOR_RE.match(text.split("#", 1)[0])
     if not m:
-        return _normalise_anchor(ref.split("#", 1)[0]), None, None
+        return findings_state.normalise_ref_path(text), None, None
     lo = int(m.group(2))
-    return _normalise_anchor(m.group(1)), lo, int(m.group(3)) if m.group(3) else lo
+    return (
+        findings_state.normalise_repo_path(m.group(1)),
+        lo,
+        int(m.group(3)) if m.group(3) else lo,
+    )
 
 
 def _mnf_anchor_matches(finding: dict, mnf_anchor: str) -> bool:
@@ -219,42 +225,18 @@ def _finding_matches_mnf(finding: dict, mnf: dict) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Diff-scope helpers (mirror plugin/scripts/findings_state.py::_in_diff_scope)
+# Diff-scope helpers — delegate to findings_state.py, the sole authority for
+# diff-scope membership (its in_diff_scope/evidence_paths implement exactly
+# the semantics this harness mirrors).
 # ---------------------------------------------------------------------------
-_DIFF_REF_TAIL_RE = re.compile(r":\d+(-\d+)?$")
-
-
-def _diff_refs(finding: dict) -> list[str]:
-    """Normalised file references from a finding's evidence[] entries.
-
-    Mirrors findings_state.py: strip a trailing '#...' fragment and a
-    trailing ':<line>[-<line>]' suffix, normalise separators. Kept separate
-    from _extract_anchor because diff scoping inspects *every* evidence ref,
-    not just evidence[0].
-    """
-    refs = []
-    for ev in finding.get("evidence") or []:
-        ref = ev.get("reference") if isinstance(ev, dict) else ev
-        ref = str(ref or "").split("#", 1)[0].strip().replace("\\", "/")
-        ref = _DIFF_REF_TAIL_RE.sub("", ref)
-        if ref:
-            refs.append(_normalise_anchor(ref))
-    return refs
-
-
 def _in_diff_scope(finding: dict, changed: "set | None") -> bool:
     """True unless every evidence anchor resolves outside the changed-file set.
 
-    Mirrors findings_state._in_diff_scope: a finding with no usable anchor is
-    conservatively in scope — absence of a locatable anchor is not proof it
-    sits outside the diff.
+    Thin wrapper over findings_state.in_diff_scope: a finding with no usable
+    anchor is conservatively in scope — absence of a locatable anchor is not
+    proof it sits outside the diff.
     """
-    if changed is None:
-        return True
-    refs = _diff_refs(finding)
-    if not refs:
-        return True
-    return any(r in changed for r in refs)
+    return findings_state.in_diff_scope(finding, changed)
 
 
 def _anchor_in_diff(anchor: str, changed: "set | None") -> bool:
@@ -269,7 +251,7 @@ def _anchor_in_diff(anchor: str, changed: "set | None") -> bool:
     if not path:
         return True
     for c in changed:
-        cn = _normalise_anchor(c)
+        cn = findings_state.normalise_repo_path(c)
         if path == cn or path.endswith(cn) or cn.endswith(path):
             return True
     return False
@@ -390,7 +372,7 @@ def _check_diff_scope_artefact(
     changed = diff_scope.get("changed_files")
     changed_set = None
     if isinstance(changed, list) and changed:
-        changed_set = {_normalise_anchor(str(c)) for c in changed}
+        changed_set = findings_state.normalise_changed_files(changed)
         _check(result, "diff_scope.changed_files", True,
                f"{len(changed)} changed file(s) recorded")
     else:
@@ -479,11 +461,37 @@ def _check_diff_carry_forward(
             _check(result, "diff_scope.carry_forward", False,
                    f"previous findings.json unparseable: {previous_error}")
         else:
-            result.warnings.append(
-                "no previous findings.json supplied — carry-forward "
-                "semantics unverified (expected sibling "
-                "previous-findings.json or --previous)"
-            )
+            # previous-findings.json is a required sibling artefact for a
+            # diff *rerun* (evaluation/README.md: it is the prior register the
+            # run carried forward from). findings.json's own delta_summary
+            # says whether such a register existed: is_rerun means the run
+            # saw previous findings, so an absent artefact leaves the
+            # carry-forward contract unverifiable — a hard failure, not a
+            # pass-with-warning. A genuine first run (no is_rerun) has
+            # nothing to carry, so the check is not applicable; the warning
+            # says so explicitly rather than reading as a verified pass.
+            delta = findings_data.get("delta_summary") or {}
+            if delta.get("is_rerun"):
+                _check(
+                    result,
+                    "diff_scope.carry_forward",
+                    False,
+                    "findings.json records a previous register "
+                    "(delta_summary.is_rerun) but previous-findings.json is "
+                    "absent — carry-forward semantics unverifiable",
+                )
+            elif delta.get("previous_missing"):
+                result.warnings.append(
+                    "no previous findings.json supplied; the run flagged "
+                    "delta_summary.previous_missing — its delta is "
+                    "unreliable and carry-forward could not be exercised"
+                )
+            else:
+                result.warnings.append(
+                    "no previous findings.json supplied and the run recorded "
+                    "no previous register — carry-forward not applicable "
+                    "(first run)"
+                )
         return
     if not isinstance(previous, dict):
         _check(result, "diff_scope.carry_forward", False,
@@ -701,7 +709,7 @@ def score(
     if result.mode == "diff" and isinstance(diff_scope, dict):
         cf = diff_scope.get("changed_files")
         if isinstance(cf, list) and cf:
-            changed_set = {_normalise_anchor(str(c)) for c in cf}
+            changed_set = findings_state.normalise_changed_files(cf)
 
     schema_v = findings_data.get("schema_version", "1.0")
     has_defect_class = any(f.get("defect_class") for f in findings)
