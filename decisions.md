@@ -212,8 +212,9 @@ verbatim, marked `legacy`, never dropped (OUT-4).
 
 ### 5. Downstream consumers
 
-Four bundled consumers read `findings.json` or the report; none is a
-pipeline stage and none performs network access (OUT-14):
+Five bundled consumers read `findings.json`, the report, or the run's
+`.work/` artefacts; none is a pipeline stage and none performs network
+access (OUT-14):
 
 - `export_sarif.py` — read-only transform of `findings.json` to SARIF
   2.1.0: stable IDs as `partialFingerprints`, evidence anchors as
@@ -242,6 +243,17 @@ pipeline stage and none performs network access (OUT-14):
   `findings.json` files (explicit paths or `--dir` discovery), keyed on
   `review.repo_name`/`session_id` and sorted for stable diffs; writes
   `portfolio.json` and stops.
+- `export_sbom.py` — read-only transform of `.work/arch-graph.json`
+  `package` nodes to a CycloneDX 1.5 SBOM of third-party packages only:
+  `package_coordinates` become purl-identified `library` components
+  (ecosystem→purl-type map covering npm/PyPI/Maven/NuGet/Go/crates.io/
+  RubyGems/Packagist; unmapped ecosystems emit without a `purl`),
+  `direct` vs transitive rides on `sec-review:direct`, and `resolved_via`
+  chains plus package→package `depends_on` edges become the
+  `dependencies` graph. Deterministic per input (sorted components and
+  edges, no wall-clock reads, no `serialNumber`); first-party nodes are
+  out of scope. Profile documented in `references/sbom-schema.json`;
+  OUT-19 names it the fifth bundled consumer.
 
 ## Open Items
 
