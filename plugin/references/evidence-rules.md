@@ -175,6 +175,12 @@ Required statements when applicable:
   `arch-graph.json`, and the SBOM export plus a downstream vulnerability
   scanner is the intended path; the absence of dependency findings must
   never read as the absence of vulnerable dependencies.
+- Exec-call telemetry (**every run**): the report states how many `exec`
+  tool calls the review session made — or that the count is unavailable on
+  this surface — and that exec calls are counted and disclosed only, never
+  blocked; target-code execution remains instruction-bound, not mechanically
+  enforced. `finalize_report.py` inserts this mechanically; do not state a
+  count the hook log does not support.
 
 "No findings in this area" and "this area was not reviewed" mean entirely
 different things to someone deciding whether to ship. Never let the report blur

@@ -79,6 +79,15 @@ platform dispatched `hook_guard.py` on a real tool call. `armed` proceeds;
 aborts the run; the verdict is recorded in `<work_dir>/guard-probe.json`.
 _Avoid_: hook test (that is preflight's static check), self-test
 
+**Exec-call telemetry**:
+The disclose-only count of `exec` tool calls a review session made,
+recorded by the `exec_telemetry.py` `PreToolUse` hook (one JSON line per
+delivered call in `~/.devin/sec-review/exec-calls.log`, truncated at each
+run's arm) and disclosed in Coverage and Limitations by
+`finalize_report.py` — a real count, or an explicit "unavailable on this
+surface" state; never a fabricated number, never a block.
+_Avoid_: exec guard, exec enforcement
+
 **Reference gap**:
 A disclosed shortfall where the pinned framework corpus lacks content a
 review needs — recorded, never silently worked around.

@@ -156,6 +156,9 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   as the intended path, per `references/report-template.md`), Outstanding
   QA Defects (the driver's `notes_for_appendix` plus whatever Step-6
   remediation could not fix — verbatim), Artefacts.
+  The exec-call telemetry disclosure is inserted mechanically by
+  `finalize_report.py` at assembly — do not write or restate an exec-call
+  count yourself.
   The discovery summary's `#### 4. Platform assumptions` table is *moved*
   into Scope and Context — replace the original with a one-line
   cross-reference; never ship both copies.
@@ -294,9 +297,11 @@ behaviour, not only the subagents'.
 
 ## Shell discipline
 
-The PreToolUse hook guards writes, not `exec`. For cross-platform portability,
-run bundled Python scripts and plain `git` — including `python -c` one-liners,
-which produce `ParserError`/`UnicodeEncodeError` on Windows.
+The PreToolUse hook guards writes; `exec` calls are counted and disclosed in
+the report's Coverage and Limitations, never blocked. For cross-platform
+portability, run bundled Python scripts and plain `git` — including
+`python -c` one-liners, which produce `ParserError`/`UnicodeEncodeError` on
+Windows.
 
 | Don't | Why |
 |---|---|

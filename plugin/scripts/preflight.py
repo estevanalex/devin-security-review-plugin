@@ -63,12 +63,19 @@ def _sha256(path: Path) -> str:
 SENTINEL = Path.home() / ".devin" / "sec-review-active.json"
 GUARD_DIR = Path.home() / ".devin" / "sec-review"
 GUARD_DEST = GUARD_DIR / "hook_guard.py"
+# Exec-call telemetry log (ticket #10): exec_telemetry.py appends one JSON
+# line per observed exec tool call while the sentinel is armed;
+# finalize_report.py counts the lines and discloses the total in the
+# report's Coverage and Limitations. Lives outside every write-guard root so
+# review subagents cannot forge it with the write tool.
+EXEC_CALLS_LOG = GUARD_DIR / "exec-calls.log"
 
 # PreToolUse/SessionEnd hooks cannot reference files inside the
 # plugin directly (Devin exposes no plugin-root variable to hook commands), so
 # preflight installs these to a stable home-directory location on every run.
 HOOK_SCRIPTS = (
     "hook_guard.py",
+    "exec_telemetry.py",
     "cleanup_review.py",
 )
 
@@ -449,8 +456,10 @@ def probe_interpreter(name: str) -> dict:
 WRITE_TOOL_NAMES = ("write", "edit", "notebook_edit")
 
 
-def extract_hook_command(hooks_path: Path) -> tuple[str | None, str | None]:
-    """Return (command, error) for the PreToolUse write guard in hooks.json."""
+def extract_hook_command(hooks_path: Path,
+                         matcher_token: str = "write") -> tuple[str | None, str | None]:
+    """Return (command, error) for the PreToolUse hook whose matcher contains
+    ``matcher_token`` in hooks.json."""
     try:
         hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -459,12 +468,12 @@ def extract_hook_command(hooks_path: Path) -> tuple[str | None, str | None]:
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict):
             continue
-        if "write" not in str(entry.get("matcher", "")):
+        if matcher_token not in str(entry.get("matcher", "")):
             continue
         for hook in entry.get("hooks") or []:
             if isinstance(hook, dict) and hook.get("command"):
                 return hook["command"], None
-    return None, "no PreToolUse hook matching 'write' found in hooks.json"
+    return None, f"no PreToolUse hook matching '{matcher_token}' found in hooks.json"
 
 
 def check_write_tool_coverage(hooks_path: Path) -> list[str]:
@@ -529,6 +538,17 @@ def run_hook(command: str, payload: dict) -> tuple[int, str]:
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, f"failed to execute: {exc}"
     return proc.returncode, ((proc.stderr or "") + (proc.stdout or "")).strip()
+
+
+def _nonempty_lines(path: Path) -> int:
+    """Count non-blank lines in a text file; 0 when unreadable."""
+    try:
+        return sum(
+            1 for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        )
+    except OSError:
+        return 0
 
 
 def _write_sentinel(payload: dict) -> None:
@@ -924,6 +944,20 @@ def main(argv: list[str]) -> int:
         except OSError as exc:
             pf.fail(f"cannot write sentinel {SENTINEL}: {exc}")
 
+    # Exec-call telemetry (ticket #10): arm a fresh log for this run. The
+    # exec_telemetry.py hook appends one line per observed exec call while
+    # the sentinel is armed; truncating here bounds the count to exactly
+    # this review -- lines left by an earlier or crashed run are discarded.
+    # A failure here is warn-only: the report then discloses the count as
+    # unavailable rather than failing the review.
+    if sentinel_written:
+        try:
+            EXEC_CALLS_LOG.parent.mkdir(parents=True, exist_ok=True)
+            EXEC_CALLS_LOG.write_text("", encoding="utf-8")
+            pf.data["exec_calls_log"] = str(EXEC_CALLS_LOG)
+        except OSError as exc:
+            pf.warn(f"cannot initialise exec-call telemetry log {EXEC_CALLS_LOG}: {exc}")
+
     # ---- 10. test the HOOK, not just the script
     hooks_path = plugin_root / "hooks.json"
     command, err = extract_hook_command(hooks_path)
@@ -978,6 +1012,46 @@ def main(argv: list[str]) -> int:
         hook_result["detail"] = " | ".join(details)[:800]
 
     pf.data["hook_test"] = hook_result
+
+    # ---- 10b. exec telemetry probe (disclose-only, so warn never fail)
+    # The ^exec$ PreToolUse hook must exit 0 and append one line to the
+    # telemetry log. A broken counter does not endanger the review -- the
+    # report then declares the count unavailable -- but a silent dead hook
+    # would make every report carry that disclosure, so surface it here.
+    exec_telemetry_result = {
+        "command": None, "exit": None, "counted": False, "detail": "",
+    }
+    exec_command, exec_hook_err = extract_hook_command(hooks_path, "exec")
+    if exec_hook_err:
+        exec_telemetry_result["detail"] = exec_hook_err
+        pf.warn(exec_hook_err)
+    elif sentinel_written and EXEC_CALLS_LOG.is_file():
+        exec_telemetry_result["command"] = exec_command
+        before = _nonempty_lines(EXEC_CALLS_LOG)
+        code, detail = run_hook(
+            exec_command,
+            {"tool_name": "exec", "tool_input": {"command": "preflight telemetry probe"}},
+        )
+        exec_telemetry_result["exit"] = code
+        exec_telemetry_result["counted"] = _nonempty_lines(EXEC_CALLS_LOG) > before
+        if code != 0:
+            exec_telemetry_result["detail"] = f"hook exit {code}: {detail[:200]}"
+            pf.warn(f"exec telemetry hook returned {code}: {detail[:200]}")
+        elif not exec_telemetry_result["counted"]:
+            exec_telemetry_result["detail"] = (
+                "hook exited 0 but appended no telemetry event"
+            )
+            pf.warn(
+                "exec telemetry hook ran but recorded no event; the report "
+                "will disclose the exec-call count as unavailable"
+            )
+        # The probe is not a review exec call: reset the log so the
+        # disclosed count covers only calls made while the review runs.
+        try:
+            EXEC_CALLS_LOG.write_text("", encoding="utf-8")
+        except OSError:
+            pass
+    pf.data["exec_telemetry"] = exec_telemetry_result
 
     # ---- 11. never leave a sentinel behind on failure
     if (pf.errors or args.skip_sentinel) and sentinel_written:
