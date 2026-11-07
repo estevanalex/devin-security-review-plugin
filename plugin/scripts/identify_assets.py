@@ -10,7 +10,9 @@ Assets are assembled in priority order:
 
 1. Assets already in `graph["assets"]` (from `merge_dfd_graph_edges.py` or a
    previous run) are kept.
-2. Human-confirmed `context.json` `fields.assets` override or add assets.
+2. Human-confirmed `context.json` `fields.assets` override or add assets,
+   and may carry a declared `criticality` (`crown-jewel`|`standard`|`low`)
+   that is propagated onto the arch-graph asset for impact reasoning.
 3. Discovery-proposed `assets[]` are added if they do not duplicate an existing
    stored-in node.
 4. `data_store_asset_map` from the discovery manifest supplies per-store data
@@ -39,6 +41,13 @@ def load_json(path: Path) -> dict | None:
         _err(f"cannot read {path}: {exc}")
         return None
 
+
+# Closed vocabulary from context-schema.json
+# fields.assets[].value[].criticality -- optional human-declared business
+# criticality. Deliberately not the risk-rating words high|medium|low. Only
+# context.json assets may carry it; discovery-proposed assets cannot
+# self-declare criticality (it is user-owned judgement, not model output).
+CRITICALITY_VALUES = {"crown-jewel", "standard", "low"}
 
 # Closed vocabulary from references/discovery/data-classification.md
 DATA_CLASS_PRIORITY = {
@@ -365,6 +374,8 @@ def identify_assets(
         "matched_discovery_stores": len(discovery_store_match),
         "empty_data_classes": 0,
         "confirmed_context": 0,
+        "criticality_propagated": 0,
+        "criticality_invalid": [],
     }
 
     # 2. Human-confirmed context assets win.
@@ -376,6 +387,16 @@ def identify_assets(
             continue
         asset = build_declared_asset(ctx_asset, stored_in, nodes, edges)
         asset["source"] = "confirmed_context"
+        # Propagate only a valid declared criticality; an invalid value is
+        # dropped here (validate_user_inputs.py is the rejecting gate) and
+        # recorded so the drop is visible rather than silent.
+        crit = ctx_asset.get("criticality")
+        if crit is not None:
+            if isinstance(crit, str) and crit in CRITICALITY_VALUES:
+                asset["criticality"] = crit
+                stats["criticality_propagated"] += 1
+            else:
+                stats["criticality_invalid"].append(asset["id"])
         asset_id = asset["id"]
         existing_assets[asset_id] = asset
         for s in stored_in:

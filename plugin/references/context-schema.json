@@ -54,7 +54,7 @@
         },
         "assets": {
           "type": "object",
-          "description": "Optional human-confirmed list of business assets. Value is an array of asset objects following the same shape as arch-graph-schema.json's assets[] items. identify_assets.py resolves stored_in entries that are human-readable store names to graph node IDs and promotes matching assets to source 'confirmed_context'.",
+          "description": "Optional human-confirmed list of business assets. Value is an array of asset objects following the same shape as arch-graph-schema.json's assets[] items. identify_assets.py resolves stored_in entries that are human-readable store names to graph node IDs and promotes matching assets to source 'confirmed_context', and carries a valid per-asset 'criticality' onto the arch-graph asset.",
           "properties": {
             "value": {
               "type": "array",
@@ -73,7 +73,12 @@
                   },
                   "owner": { "type": ["string", "null"] },
                   "regulated_by": { "type": "array", "items": { "type": "string" } },
-                  "evidence": { "type": "array", "items": { "type": "string" } }
+                  "evidence": { "type": "array", "items": { "type": "string" } },
+                  "criticality": {
+                    "type": "string",
+                    "enum": ["crown-jewel", "standard", "low"],
+                    "description": "Optional human-declared business criticality for this asset. Deliberately NOT high|medium|low -- those words already mean risk ratings in references/risk-matrix.md, and reusing them would collide two different signals. Feeds Impact reasoning in the threat-model/QA passes and the report narrative only; it is never emitted into findings.json. Absent means no criticality adjustment (the pre-field behaviour). 'standard' is equivalent to absent for scoring purposes but records that a human assessed the asset."
+                  }
                 }
               }
             },

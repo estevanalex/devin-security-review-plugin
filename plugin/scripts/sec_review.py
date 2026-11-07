@@ -1169,7 +1169,8 @@ def compute_action(state: dict) -> dict:
                              "finalize_report.py; do not write it."},
                     {"path": str(W / "scope-and-context.md"),
                      "spec": "## Scope and Context. Subsections: Business "
-                             "Context (context.json fields, or 'No confirmed "
+                             "Context (context.json fields incl. assets[] "
+                             "criticality when declared, or 'No confirmed "
                              "business context'), Confirmation Age, Deferred "
                              "Units (review-plan.json, or 'No units "
                              "deferred'), Platform Assumptions (the "

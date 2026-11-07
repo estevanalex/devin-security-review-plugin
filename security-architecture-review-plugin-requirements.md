@@ -135,7 +135,7 @@ The assembled report passes deterministic structural validation (sections, order
 - **`--interactive`** — pause at defined checkpoints for human correction (DFD corrections persist to `dfd-corrections.md`; business context confirms to `context.json`).
 - **`--out <path>`** — redirect all run output. The triage baseline (`baseline.json`) and `dfd-corrections.md` remain per-repository state regardless.
 - **`--since <ref>`** — scope new-finding derivation to the diff; the default basis is the merge-base against the upstream/target branch, and an explicit ref overrides it. Structural discovery (component inventory, DFD) still describes the repository as it stands; only new-finding derivation is scoped. Delta statuses against the triage baseline and previous run still compute normally (OUT-3).
-- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed.
+- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed. Asset entries in `fields.assets[]` may carry an optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately distinct from risk-rating vocabulary) that informs Impact reasoning and report narrative only; it is never emitted into `findings.json` (emission there is demand-gated), and absent criticality means unchanged behaviour, disclosed as such.
 - Not supported: `--with-external-tools`, `--content-scan-cap`, `--max-history-*`. Content-scan and history-scan caps remain as internal defaults; the git-history secret scan stays enabled by default. Triage is a separate `triage` skill operating on the baseline (OUT-4), not a review flag.
 
 ### OUT-19 — Consumers

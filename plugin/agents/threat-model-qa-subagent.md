@@ -371,7 +371,12 @@ For each finding, ensure:
 - `rationale.likelihood` explains **why** the event is likely, citing reachable surface,
   attacker control, and any controls that do or do not run.
 - `rationale.impact` explains **what** is lost, tied to a data class, volume, and blast
-  radius from Discovery.
+  radius from Discovery — and, where the affected `arch-graph.json` asset declares a
+  `criticality` (`crown-jewel`/`standard`/`low`, human-declared via `context.json`),
+  names it and applies `references/risk-matrix.md`'s "Declared asset criticality" rule
+  consistently. Criticality may move Impact one band with a stated business reason; it
+  never substitutes for a classified data class, and an asset with no declared
+  criticality scores exactly as before.
 - The rationale does **not** restate the score (e.g. "Impact is High because the impact is large").
 
 If a per-group rating is inconsistent with the merged scope, correct it. A group
@@ -661,7 +666,9 @@ findings JSON in the conversation.
    `evidence[0]`, the final stable ID will change and delta/baseline tracking breaks.
 3. **Score every finding.** Critical only for High × High.
 4. **Impact must follow the data classification.** Do not claim PII exposure for a store
-   Discovery found contained none.
+   Discovery found contained none. Declared asset `criticality` may inform the Impact
+   band per `references/risk-matrix.md`, but a finding whose rating rests on criticality
+   alone — with no supporting data class or evidence — is a defect to re-score.
 5. **Cite framework IDs with their year.** Unqualified IDs are ambiguous.
 6. **Do not pad.** A family with no evidenced finding needs no row in the register.
 7. **Report chains as chains.** Two Medium conditions that enable production compromise

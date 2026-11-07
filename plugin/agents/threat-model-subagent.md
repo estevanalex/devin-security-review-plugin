@@ -276,6 +276,8 @@ Application` and move on.
 
 3. **Impact must follow the data classification.** If Discovery found no PII in a store, a finding about that store cannot claim PII exposure. Unsupported impact inflation is the fastest way to make a register untrustworthy.
 
+   3a. **Declared asset criticality informs Impact; it never replaces classification.** An `arch-graph.json` `assets[]` entry carrying `criticality` (`crown-jewel`/`standard`/`low` — human-declared via `context.json`, propagated by `identify_assets.py`) may move Impact one band per `references/risk-matrix.md`'s "Declared asset criticality" rule: crown-jewel upward where the business consequence exceeds what the data classes show, low downward only where the classes already support it. Name the asset and its criticality in the Impact rationale, state the business reason, and where the label moved the rating say so in `description` too so the register's Narrative column carries it. Criticality is never a substitute for a classified data class, and an asset with no declared criticality scores exactly as before.
+
 4. **Mitigations must be repo-state-aware (OUT-8).** Recommend the *smallest* change that closes the gap, building on a pattern that already exists in the repository — cite it. Do not recommend architectural rewrites ("implement zero trust", "adopt a service mesh") where an incremental fix exists. Where genuinely nothing exists to extend, flag **"greenfield control, no existing pattern to extend"**.
 
 5. **Cite framework IDs with their year.** `A05:2025`, `API1:2023`, `LLM08:2026`, `ASI03`, `AML.T0051`, `T1552.001`, MAESTRO `L2`. An unqualified `LLM07` is ambiguous across editions. Use exact ATLAS IDs from the bundled catalogue — never invent or approximate one.

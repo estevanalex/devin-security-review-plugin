@@ -141,7 +141,7 @@ Work through every item and report against each.
 - Is every finding scored on both axes?
 - Does every finding have a rationale that explains the score rather than restating it?
 - Is `Critical` used only for High × High?
-- Do any impact claims exceed what the data classification supports?
+- Do any impact claims exceed what the data classification supports? A rating lifted one band by a declared asset `criticality` (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from `context.json`) is legitimate only when the rationale names the asset, states the business reason, and stays within the one-band rule in `references/risk-matrix.md` — flag it when any of those are missing, or when criticality is cited with no classified data behind it at all.
 - Are scores internally consistent — two findings with materially similar reachability and consequence scored differently without explanation?
 
 ### 6. Dependency claims are repository-evidenced only

@@ -239,6 +239,30 @@ pipeline stage and none performs network access (OUT-14):
   `review.repo_name`/`session_id` and sorted for stable diffs; writes
   `portfolio.json` and stops.
 
+### 6. Asset criticality (0.2.0 W2.2)
+
+`context.json` `fields.assets[]` entries accept an optional `criticality`
+with the closed enum `crown-jewel | standard | low` — deliberately not
+`high`/`medium`/`low`, which already mean risk ratings in
+`references/risk-matrix.md`. The label is human-declared business
+judgement: `validate_user_inputs.py` enforces the enum at Step 0,
+`identify_assets.py` propagates only valid values from *context* assets
+onto `arch-graph.json` `assets[]` (discovery-proposed and inferred assets
+can never self-declare it — the script drops and records invalid values in
+its stats output rather than propagating them), and
+`scope_graph.py`'s wholesale asset copy carries it into per-group scoped
+graphs unchanged. The threat-model and QA passes consume it as prose input
+to Impact reasoning — crown-jewel may justify a one-band Impact increase
+with a stated business reason, low a one-band decrease only where the data
+classification already supports it — and the report's Business Context
+subsection discloses declared values. `findings.json` is untouched: no
+schema field, no `schema_version` bump; emission into the register is
+demand-gated per the parked-items table. While extending
+`validate_context` to the `fields.*` shape the check actually validates
+(previously it looked for `application_type`/`exposure` at the top level,
+which no schema-conformant `context.json` has — every real file errored;
+the pipeline runs the check fail-soft so this was noise, not a gate).
+
 ## Open Items
 
 None.
