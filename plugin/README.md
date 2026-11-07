@@ -2,7 +2,7 @@
 
 | | | |
 |---|---|---|
-| Plugin | `security-architecture-review` | 0.1.0 |
+| Plugin | `security-architecture-review` | 0.2.0 |
 | Purpose | Static, design-time security architecture review and threat modelling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams | |
 

@@ -1,10 +1,14 @@
 ---
 name: report-qa
-version: "0.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
+updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.2.0 — Audit checklist extended: detection-guidance presence sweep and
+  sampled quality check on every register row's Mitigation cell, the
+  dependency-vulnerability scope disclosure, and the exec-call telemetry
+  disclosure in Coverage and Limitations.
   v0.1.0 — Initial release.
 chains: []
 description: >

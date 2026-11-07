@@ -1,10 +1,13 @@
 ---
 name: threat-model-qa
-version: "0.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
+updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.2.0 — Mitigation refinement carries detection guidance through merges
+  and rewrites; scoring rationale cites declared asset `criticality` where
+  it moved the Impact score.
   v0.1.0 — Initial release.
 chains: []
 description: >

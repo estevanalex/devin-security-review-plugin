@@ -1,7 +1,7 @@
 {
   "name": "security-architecture-review",
   "displayName": "Security Architecture Review & Threat Modelling",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Static, evidence-grounded Security Architecture Review and Threat Modelling for a target repository. Produces a Markdown report with Mermaid diagrams and a scored, citation-backed findings register with re-run delta tracking.",
   "author": {
     "name": "Security Architecture Review contributors"

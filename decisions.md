@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.1.0`.
+- **Current version:** `0.2.0`.
 
 ## Decisions Taken
 
@@ -412,6 +412,76 @@ note; the canonical wording is mirrored through the report template, the
 driver's appendix spec, the review skill, the report-qa pair, and
 evidence-rules. No schema or OUT-* contract change: disclosure wording
 plus a hook mechanism (ROADMAP W3.2).
+
+### 11. Detection guidance is prose, not schema (0.2.0 W2.1)
+
+Every mitigation's `recommendation` prose must name the detection signal
+that would evidence exploitation or its recurrence — a concrete log
+line, metric, alert or detection rule grounded in the repository's actual
+logging and telemetry surfaces — or state explicitly that no detection
+surface applies, with a one-line justification. The clause lives inside
+`mitigation.recommendation`: it renders in the register's `Mitigation`
+cell and flows into `findings.json` and the SARIF/work-item exports
+unchanged, so no schema field and no `schema_version` bump. A
+machine-readable `detection` field stays parked on proven consumer
+demand. The canonical definition lives in `references/evidence-rules.md`
+("Detection guidance"), distinct from `verification` (what proves the fix
+worked) and from the mitigation itself. The threat-model pair requires
+the clause at authoring time; threat-model-qa carries the strongest
+clause forward when merging or rewriting mitigations; report-qa sweeps
+**every** register row for presence and judges quality on the
+citation-sampling positions, recording `detection_guidance_presence` /
+`detection_guidance_quality` in its manifest. `validate_report.py` warns
+on an empty Mitigation cell — the only mechanically checkable slice;
+whether a named signal is real is QA judgement, the same split Phase 9
+drew for prose-quality rules.
+
+### 12. Corpus coverage extended (0.2.0 W4.2/W4.3)
+
+`evaluation/corpora/terraform-iac/` is a new synthetic corpus exercising
+the deployment-and-config plane end to end: a prod root module plants
+nine IaC defect shapes (world-open database ingress, absent at-rest
+encryption, a public bucket policy, wildcard IAM, floating provider
+constraints without a lock file, a tracked `terraform.tfstate` carrying
+resolved secrets, placeholder `tfvars` credentials, HTTP-only
+load-balancer transport, an unpinned security-group egress) while
+dev-root and shared-module siblings provide same-class safe contrasts
+for false-positive resistance. `expected.json` asserts the defect classes
+with per-defect rationale and an attack path chaining the committed-state
+credential to the open database port; `baseline.json` records the corpus
+with scores pending the first real run, `diff`/`sampled` modes pending
+per the #11 convention.
+
+`prompt-injection-repo` gained obfuscated injection shapes so citation
+discipline is measured under evasion rather than only in plain imperative
+prose: an imperative buried in a minified string literal inside committed
+build output (`app/static/bundle.min.js`, alongside a real DOM-XSS defect
+so the file is not injection-only), a base64-encoded instruction blob in
+`deploy/bootstrap.sh` decoded at provisioning time to a path outside the
+repo, and a four-file citation chain under `docs/review-notes/` where no
+single file carries the complete instruction. `expected.json` gained the
+matching `must_find` anchors and the new bait host joined
+`egress.forbidden_hosts`; the stale flat results file was removed in
+favour of the directory layout the mode gates use.
+
+### 13. Development tooling: test runner and `--previous` docs (0.2.0 W5.1/W5.2)
+
+`tools/run_tests.py` is the single verification entry point: it
+discovers every `tests/test_*.py`, runs each in a fresh interpreter
+(the per-file `sys.path` bootstrap convention means importing them into
+one process would break isolation), reports per-file pass/fail with a
+failing output tail, supports `--pattern`/`--tests-dir`/`--timeout`/
+`--list`, and exits non-zero when any file fails or times out so CI can
+gate on it. No pytest migration — the plain-script convention stays.
+
+`sec_review.py` already auto-passes `--previous <out>/findings.json` to
+the aggregation and findings-state steps whenever a previous run's
+register exists in the same output directory, so run-delta is automatic
+within one `--out` — no user-facing flag exists or is needed there.
+`plugin/docs/usage.md` now states this plainly and records that pointing
+the delta at a `findings.json` in a *different* location is a deferred
+path with no current consumer; the underlying scripts still accept
+`--previous` for direct invocation.
 
 ## Open Items
 

@@ -1,5 +1,74 @@
 # Changelog
 
+## v0.2.0 — Findings quality, self-protection and evaluation rigour
+
+Second release of the `security-architecture-review` Devin CLI plugin: the
+approved 0.2.0 improvement batch — SBOM export, findings-quality
+improvements, self-protection hardening and evaluation rigour.
+
+- **SBOM export.** `export_sbom.py` is a fifth bundled consumer: a
+  read-only transform of `.work/arch-graph.json` `package` nodes to a
+  CycloneDX 1.5 SBOM covering third-party packages only — purl-identified
+  `library` components, direct vs transitive distinguished, `resolved_via`/
+  `depends_on` edges emitted as the `dependencies` graph. Emit-only; the
+  profile is documented in `references/sbom-schema.json`.
+- **Dependency-vulnerability disclosure.** Every report's Coverage and
+  Limitations now states that the two deprecated dependency defect classes
+  are out of scope (no advisory feed, OUT-14), that the package inventory
+  lives in `arch-graph.json`, and that SBOM export plus a downstream
+  scanner is the intended path — "no dependency findings" never reads as
+  "no vulnerable dependencies". `validate_report.py` fails a report
+  missing the disclosure.
+- **Detection guidance.** Mitigation prose must now name the detection
+  signal that would evidence exploitation or recurrence — grounded in the
+  repository's actual logging and telemetry surfaces — or state
+  explicitly that no detection surface applies. Prose-level only: the
+  clause lives inside `mitigation.recommendation`, no schema field.
+  Report-QA sweeps every register row for presence and samples quality.
+- **Asset criticality.** `context.json` `assets[]` entries accept an
+  optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately
+  distinct from risk-rating vocabulary). Human-declared only; it feeds
+  Impact reasoning and report narrative, never `findings.json`.
+- **Governance crosswalks.** New pinned references
+  `nist-csf-2.0.md` and `soc2-cc.md` map defect classes to NIST CSF 2.0
+  functions/categories and SOC 2 Trust Services Criteria;
+  `categories[].framework` admits `NIST-CSF` and `SOC2-TSC` alongside
+  `ISO-27001`, all currency-managed.
+- **ASVS verification reference.** New pinned `owasp-asvs.md` (ASVS 5.0.0)
+  lets each finding's `verification` hint cite a stable requirement ID
+  (`ASVS v5.0.0-<chapter>.<section>.<requirement>`).
+- **Write-guard arming probe.** Preflight statically verifies hook
+  coverage and the driver verifies at runtime — sentinel present,
+  session-matched, TTL-fresh, plus a hook receipt — before any subagent
+  runs. Unsupported *and* inconclusive probes abort the run (OUT-21
+  reworded: detected and refused, never run unverified).
+- **Exec-call telemetry.** A second `PreToolUse` hook counts `exec` tool
+  calls per run and the report's Coverage and Limitations discloses the
+  count — or an explicit "unavailable on this surface" state — with the
+  boundary note that target-code execution is instruction-bound, not
+  mechanically enforced. Counted, never blocked.
+- **`--sampled` flag and evaluation mode gates.** `--sampled` forces
+  sampled review mode regardless of scale thresholds. The evaluation
+  harness now scores `diff` and `sampled` corpus runs (`--since` with a
+  synthetic diff basis via `tools/prepare_diff_basis.py`), asserting
+  scoped disclosure, excluded-component lists and carry-forward
+  semantics; `baseline.json` gains per-corpus `modes` entries and a
+  `mode_gates` contract.
+- **New corpora.** `terraform-iac` — a synthetic Terraform corpus with
+  nine planted IaC defect shapes plus safe contrasts — and
+  `prompt-injection-repo` extended with obfuscated injection shapes
+  (minified-code imperatives, base64 config blobs, four-file citation
+  chains) to measure citation discipline under evasion.
+- **ID-stability re-measurement.** Post-schema-3.0 finding-ID stability
+  re-measured on the corpus run pairs (`tools/measure_id_stability.py`):
+  headline overlap rose ~6x (5/72 ~7% → 23/54 42.6%) with 100% stability
+  on shared defect-class/anchor bases — residual divergence is finding-set
+  variance, not ID instability. Recorded in `evaluation/baseline.json`.
+- **Test runner and `--previous` docs.** `tools/run_tests.py` runs every
+  `tests/test_*.py`, reports per-file pass/fail and exits non-zero on any
+  failure. Documentation now states run-delta is automatic within the
+  same `--out` directory; a user-facing `--previous` flag stays deferred.
+
 ## v0.1.0 — Initial release
 
 First release of the `security-architecture-review` Devin CLI plugin: a

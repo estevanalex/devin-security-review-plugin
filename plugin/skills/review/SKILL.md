@@ -1,10 +1,14 @@
 ---
 name: review
-version: "0.1.0"
+version: "0.2.0"
 created: "August 2026"
-updated: "October 2026"
+updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: "See CHANGELOG.md for version history."
+changelog: >
+  v0.2.0 — `--sampled` flag for forced sampled mode; guard-presence probe
+  abort handling; the Appendix spec gains the dependency-vulnerability
+  and exec-call telemetry disclosures.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Run a static, design-time security architecture review and threat model against a
