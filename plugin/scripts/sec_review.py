@@ -1201,7 +1201,10 @@ def compute_action(state: dict) -> dict:
                              "package inventory captured in arch-graph.json; "
                              "SBOM export + downstream scanner is the intended "
                              "path), Outstanding QA Defects (placeholder; "
-                             "Step 6 fills it), Artefacts."},
+                             "Step 6 fills it), Artefacts. The exec-call "
+                             "telemetry disclosure is inserted by "
+                             "finalize_report.py at assembly — do not write "
+                             "or restate an exec-call count yourself."},
                 ],
                 "notes_for_appendix": list(state["notes"]),
                 "then": f"write the files, then run: python "

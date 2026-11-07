@@ -128,6 +128,17 @@ absence is a defect to record, and `validate_report.py` already fails the
 structural gate on it, so spend the reading pass on whether the wording
 carries all three elements.
 
+Check the same subsection carries the exec-call telemetry disclosure:
+`finalize_report.py` inserts it mechanically at assembly, so it must state
+either the recorded `exec` tool-call count or an explicit **unavailable on
+this surface** state — never a vague or missing statement — together with
+the guardrail boundary (exec calls counted and disclosed only, never
+blocked; target-code execution instruction-bound, not mechanically
+enforced). A missing disclosure, a fabricated-looking count with no
+"unavailable" fallback wording, or wording that implies exec calls are
+blocked is a defect to record; `validate_report.py` fails the structural
+gate on the first two.
+
 ### 4. Reconcile manifest counts
 
 Read the merged Discovery manifest (which carries the DFD `flows[]`) and the

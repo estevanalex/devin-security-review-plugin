@@ -128,7 +128,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 
 ## Console output
 
-The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry.
+The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry. (The Coverage and Limitations exec-call disclosure is a guardrail boundary statement inserted mechanically at assembly, not run telemetry.)
 
 ```
 Security Architecture Review — acme-api @ 4f2a1cd · session a1b2c3d4

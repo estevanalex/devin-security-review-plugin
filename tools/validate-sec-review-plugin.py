@@ -503,7 +503,7 @@ def validate_references_and_scripts():
         error(f"plugin scripts directory missing: {PLUGIN_SCRIPTS_DIR}")
         return
     for name in (
-        "hook_guard.py", "findings_state.py", "validate_report.py",
+        "hook_guard.py", "exec_telemetry.py", "findings_state.py", "validate_report.py",
         "preflight.py", "assemble_report.py", "scout_repo.py",
         "group_components.py", "scope_group_facts.py",
         "aggregate_threat_groups.py", "verify_manifest.py", "verify_threat_groups.py",
@@ -550,7 +550,7 @@ def validate_references_and_scripts():
         ok(f"scripts/{name} parses and is stdlib-only")
 
     # Smoke test for the new parallel threat-model helpers.
-    for test_name in ("test_group_merge.py", "test_aggregate_no_loss.py", "test_scout_repo.py", "test_render_dfd.py", "test_scan_history.py", "test_scope_group_facts.py", "test_materialise_corpus.py", "test_list_assessed_without_findings.py", "test_check_adjudication_coverage.py", "test_findings_state.py", "test_previous_missing_disclosure.py", "test_dependency_scope_disclosure.py", "test_findings_table_columns.py", "test_merge_dfd_graph_edges.py", "test_validate_citations.py", "test_merge_threat_graph_annotations.py", "test_identify_assets.py", "test_diff_graph.py", "test_graph_population.py", "test_pipeline_defects_baseline.py", "test_schema_3_id_basis.py", "test_residual_risk_rollup.py", "test_crosswalks.py", "test_diff_scope.py", "test_record_decision.py", "test_export_sarif.py", "test_export_sbom.py", "test_ci_gate.py", "test_export_workitems.py", "test_portfolio_rollup.py"):
+    for test_name in ("test_group_merge.py", "test_aggregate_no_loss.py", "test_scout_repo.py", "test_render_dfd.py", "test_scan_history.py", "test_scope_group_facts.py", "test_materialise_corpus.py", "test_list_assessed_without_findings.py", "test_check_adjudication_coverage.py", "test_findings_state.py", "test_previous_missing_disclosure.py", "test_dependency_scope_disclosure.py", "test_findings_table_columns.py", "test_merge_dfd_graph_edges.py", "test_validate_citations.py", "test_merge_threat_graph_annotations.py", "test_identify_assets.py", "test_diff_graph.py", "test_graph_population.py", "test_pipeline_defects_baseline.py", "test_schema_3_id_basis.py", "test_residual_risk_rollup.py", "test_crosswalks.py", "test_diff_scope.py", "test_record_decision.py", "test_export_sarif.py", "test_export_sbom.py", "test_ci_gate.py", "test_export_workitems.py", "test_portfolio_rollup.py", "test_exec_telemetry.py"):
         # Tests live in tests/, not plugin/scripts/, so they never ship --
         # each imports its target module via a sys.path bootstrap pointing
         # back at plugin/scripts/.

@@ -20,10 +20,12 @@ previously doing by hand and with ad-hoc helpers:
 3. Insert that list into the `## Findings Register` section.
 4. Compute the residual-risk roll-up and insert it into the
    `## Executive Summary` section.
-5. Copy the final findings register to `<out_dir>/findings.json`.
-6. Build `sections.json` from the canonical section files.
-7. Assemble the final Markdown report.
-8. Run `validate_report.py` against the assembled report.
+5. Insert the exec-call telemetry disclosure (count or explicit
+   "unavailable") into the Appendix's `### Coverage and Limitations`.
+6. Copy the final findings register to `<out_dir>/findings.json`.
+7. Build `sections.json` from the canonical section files.
+8. Assemble the final Markdown report.
+9. Run `validate_report.py` against the assembled report.
 
 Exit codes
 ----------
@@ -40,6 +42,11 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+# Exec-call telemetry log written by the exec_telemetry.py PreToolUse hook
+# (ticket #10). One JSON line per exec tool call observed while the review
+# sentinel was armed; preflight.py truncates it when a run starts.
+EXEC_CALLS_LOG = Path.home() / ".devin" / "sec-review" / "exec-calls.log"
 
 
 def _err(msg: str) -> None:
@@ -203,6 +210,97 @@ def _normalise_report_tables(report_path: Path) -> int:
     return fixed
 
 
+def _exec_telemetry_state(log_path: Path | None = None) -> tuple[int | None, str]:
+    """Count exec-call telemetry events recorded for this run.
+
+    Returns ``(count, detail)``: ``count`` is the number of events the hook
+    logged, or ``None`` with ``detail`` explaining why the count is
+    unavailable. A missing, empty, or unreadable log all mean "unavailable"
+    -- the count is never fabricated. An empty log in particular cannot be
+    read as "zero exec calls": a real review always issues exec calls, so
+    zero events means the platform did not deliver them to hooks.
+    """
+    path = log_path or EXEC_CALLS_LOG
+    if not path.is_file():
+        return None, "no telemetry log was recorded for this run"
+    try:
+        lines = [
+            line for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+    except OSError as exc:
+        return None, f"the telemetry log could not be read ({exc})"
+    if not lines:
+        return None, (
+            "the telemetry log recorded zero events — the platform may not "
+            "deliver `exec` calls to hooks on this surface"
+        )
+    return len(lines), ""
+
+
+def _exec_telemetry_fragment(count: int | None, detail: str) -> str:
+    """Render the canonical exec-telemetry paragraph for Coverage and
+    Limitations. Single line: the insertion helper treats the
+    ``**Exec-call telemetry.**`` prefix as the refresh anchor."""
+    boundary = (
+        "Exec calls are counted and disclosed, never blocked — writes are "
+        "guarded by the `PreToolUse` write hook, but target-code execution "
+        "remains instruction-bound, not mechanically enforced "
+        "(`docs/guardrails.md`)."
+    )
+    if count is None:
+        return (
+            "**Exec-call telemetry.** The exec-call count is **unavailable on "
+            f"this surface** — {detail}; no number is stated rather than a "
+            f"fabricated one. {boundary}"
+        )
+    noun = "call" if count == 1 else "calls"
+    return (
+        "**Exec-call telemetry.** The session's `PreToolUse` hook recorded "
+        f"**{count}** `exec` tool {noun} while this review was active, "
+        f"counted up to report assembly. {boundary}"
+    )
+
+
+def _insert_exec_telemetry(appendix_path: Path,
+                           log_path: Path | None = None) -> bool:
+    """Insert or refresh the exec-call telemetry disclosure at the end of the
+    ``### Coverage and Limitations`` subsection in ``appendix.md``.
+
+    The count is read from the session telemetry log at assembly time, so it
+    covers every exec call the hooks delivered up to this point — including
+    re-assembly after a remediation round, which refreshes the number.
+    Any existing ``**Exec-call telemetry.**`` line in the subsection is
+    replaced so the report carries exactly one canonical statement.
+    Returns False when the subsection is absent; validate_report.py then
+    fails the report on the missing disclosure.
+    """
+    if not appendix_path.is_file():
+        return False
+    original = appendix_path.read_text(encoding="utf-8")
+    match = re.search(r"^(###\s+Coverage\s+and\s+Limitations\b.*)$",
+                      original, re.MULTILINE | re.IGNORECASE)
+    if not match:
+        _err("could not find '### Coverage and Limitations' in appendix.md")
+        return False
+    start = match.start()
+    next_head = re.search(r"\n(?=#{2,3}\s)", original[start:])
+    end = len(original) if not next_head else start + next_head.start()
+
+    count, detail = _exec_telemetry_state(log_path)
+    fragment = _exec_telemetry_fragment(count, detail)
+
+    kept = [
+        line for line in original[start:end].split("\n")
+        if not line.lstrip().startswith("**Exec-call telemetry.**")
+    ]
+    new_section = "\n".join(kept).rstrip() + "\n\n" + fragment + "\n"
+    new_text = original[:start] + new_section + original[end:]
+    if new_text != original:
+        appendix_path.write_text(new_text, encoding="utf-8")
+    return True
+
+
 def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
     """Copy the final register and related manifests to the output directory."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -276,6 +374,13 @@ def main(argv: list[str] | None = None) -> int:
     if _run(rollup_cmd, "residual_risk_rollup") != 0:
         return 1
     _insert_residual_risk_rollup(work_dir / "00-title-and-summary.md", rollup_md)
+
+    # 4b. Exec-call telemetry disclosure into Coverage and Limitations
+    # (ticket #10). Read now so the count covers every exec call the hooks
+    # delivered up to report assembly; a missing log or missing subsection
+    # surfaces as an explicit "unavailable"/validator failure, never a
+    # fabricated number.
+    _insert_exec_telemetry(work_dir / "appendix.md")
 
     # 5. Copy final artifacts to out_dir.
     _copy_artifacts(work_dir, out_dir, findings)

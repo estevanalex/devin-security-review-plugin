@@ -422,6 +422,17 @@ dependency findings in this report must not be read as the absence of
 vulnerable dependencies; `validate_report.py` fails a report whose Coverage
 and Limitations subsection does not carry this disclosure.
 
+Every run also carries the exec-call telemetry disclosure, inserted
+mechanically by `finalize_report.py` at assembly time: how many `exec` tool
+calls the session's `PreToolUse` hook recorded while the review was active —
+or an explicit **unavailable on this surface** statement when the platform
+did not deliver exec events to hooks (never a fabricated number). The
+disclosure states the guardrail boundary: writes are guarded, exec calls are
+counted and disclosed only, and target-code execution remains instruction-bound,
+not mechanically enforced. The orchestrator must not write or restate this
+count itself; `validate_report.py` fails a report whose Coverage and
+Limitations subsection lacks the disclosure.
+
 ### Outstanding QA Defects
 Defects the QA gate raised that were not fixed in the remediation round, recorded
 verbatim (OUT-17). If the gate passed clean, state "QA gate passed — no

@@ -269,6 +269,47 @@ subsection lacks the elements — same severity class as the
 `previous_missing` disclosure check. No schema or OUT-* contract change:
 disclosure wording only (ROADMAP W1.3).
 
+### 7. Exec-call telemetry — disclose only
+
+Every report's Coverage and Limitations must state how many `exec` tool
+calls the review session made — or an explicit **unavailable on this
+surface** state — plus the guardrail boundary: writes are guarded, exec
+calls are counted and disclosed only, and target-code execution remains
+instruction-bound, not mechanically enforced. This makes the W3.2 residual
+gap visible without attempting enforcement.
+
+Counting mechanism: `hooks.json` gains a second `PreToolUse` entry
+(matcher `^exec$`) invoking `exec_telemetry.py`, installed beside
+`hook_guard.py` by `preflight.py`. While the review sentinel is present and
+within its TTL the hook appends one JSON line per delivered exec call to
+`~/.devin/sec-review/exec-calls.log` — outside every write-guard root, so
+subagents cannot forge it — and always exits 0: it never inspects, delays,
+or blocks a command, so legitimate orchestrator script invocations are
+unaffected. `preflight.py` truncates the log when a run arms (bounding the
+count to exactly that review), records the path in `preflight.json`, and
+probes the hook once — warn-only, since telemetry is observability, not a
+security control. `finalize_report.py` counts the lines at assembly and
+inserts the canonical paragraph at the end of `### Coverage and
+Limitations` in `appendix.md`, refreshing it on re-assembly; the count is
+labelled "up to report assembly" because calls after assembly are not in
+the disclosed number.
+
+Two honesty properties are deliberate. First, the hook gates on sentinel
+presence + TTL but **not** `hook_guard`'s PID-liveness check: the sentinel
+records `preflight.py`'s own short-lived PID, which cannot distinguish
+"review still running" from "preflight exited", so gating on it would
+silently disable counting for the whole review; telemetry's failure mode
+is benign because each run's log is truncated at arm. Second, a missing,
+empty, or unreadable log yields the explicit unavailable disclosure — a
+real review always issues exec calls, so zero recorded events means the
+platform did not deliver them to hooks, and no number is fabricated.
+`validate_report.py` fails a report whose Coverage and Limitations lacks
+the count-or-unavailable statement or the boundary note; the canonical
+wording is mirrored through the report template, the driver's appendix
+spec, the review skill, the report-qa pair, and evidence-rules. No schema
+or OUT-* contract change: disclosure wording plus a hook mechanism
+(ROADMAP W3.2).
+
 ## Open Items
 
 None.

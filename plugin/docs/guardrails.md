@@ -30,7 +30,11 @@ root is blocked with exit code 2 — the code Devin treats as a hard block.
 The guard enforces *write containment*. It does not restrict `exec` calls. An
 agent that runs `npm install` or executes a Makefile target from the target
 repository is constrained only by the agent profile instructions and the
-declarative deny rules in the profile frontmatter (see below).
+declarative deny rules in the profile frontmatter (see below). Exec calls are
+nevertheless *counted and disclosed*: a second `PreToolUse` hook
+(`exec_telemetry.py`) records each `exec` call the platform delivers while the
+sentinel is armed, and `finalize_report.py` discloses the total in the
+report's Coverage and Limitations — see "Exec restrictions" below.
 
 ---
 
@@ -116,6 +120,19 @@ the patterns listed. However:
   (`baseline.json`, `context.json`, `dfd-corrections.md`) are well-formed
   before subagents consume them. The driver invokes it automatically at
   Step 0 — not only on demand.
+- **Exec-call telemetry (disclose-only).** A `PreToolUse` hook
+  (`exec_telemetry.py`, matcher `^exec$`) appends one line per `exec` tool
+  call the platform delivers to `~/.devin/sec-review/exec-calls.log` while
+  the sentinel is armed; `preflight.py` truncates the log when a run starts
+  and probes the hook once (warn-only) so a dead counter surfaces early.
+  `finalize_report.py` counts the lines at assembly and writes the
+  disclosure into Coverage and Limitations — a real count, or an explicit
+  **unavailable on this surface** statement when the platform does not
+  deliver exec events to hooks. The hook always exits 0: it never inspects,
+  delays, or blocks a command, and the log lives outside every write-guard
+  root so subagents cannot forge it. The count is an *observed* total, not
+  a platform-enforced ceiling — calls the platform does not deliver to
+  hooks are not counted, which is why the unavailable state exists.
 
 **What this means for trust**
 
@@ -125,7 +142,10 @@ agent chooses to follow instructions embedded in it. The rules in this document
 and in every agent profile that forbid executing the target repository's code
 and that treat repository text as evidence, not instruction, name this residual
 risk explicitly: they are safety instructions to the agent, not enforced
-constraints.
+constraints. Telemetry does not narrow that gap — it makes it visible: every
+report now states how many exec calls the session made (or that the count is
+unavailable), so a reader can weigh the instruction-bound boundary against
+the review's actual exec surface instead of trusting it silently.
 
 ---
 
