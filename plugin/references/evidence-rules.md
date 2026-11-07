@@ -168,6 +168,13 @@ Required statements when applicable:
 - Directories or file types not examined.
 - Components identified but not analysed in depth.
 - Any analysis blocked by unreadable, generated, or binary content.
+- Dependency-vulnerability scope (**every run**): the deprecated
+  `reachable-vulnerable-dependency` and `known-exploited-dependency` defect
+  classes are out of scope — the plugin performs no advisory lookups
+  (OUT-14). The third-party package inventory is captured in
+  `arch-graph.json`, and the SBOM export plus a downstream vulnerability
+  scanner is the intended path; the absence of dependency findings must
+  never read as the absence of vulnerable dependencies.
 
 "No findings in this area" and "this area was not reviewed" mean entirely
 different things to someone deciding whether to ship. Never let the report blur
