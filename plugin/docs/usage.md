@@ -57,6 +57,9 @@ Why both matter:
 /security-architecture-review:review --since main /path/to/repo
 /security-architecture-review:review --since
 
+# Force sampled coverage on a repository of any size (explicit-request narrowing)
+/security-architecture-review:review --sampled /path/to/repo
+
 # Combined
 /security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo
 
@@ -159,6 +162,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 | `--interactive` | Pause after the DFD step for confirmation or corrections, and again at final finding/attack-path triage. |
 | `--out <path>` | Write the report, work directory, and `findings.json` here instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repository regardless. |
 | `--since <ref>` | Diff-scoped review: new-finding derivation is scoped to the files changed since the merge-base of `<ref>` and `HEAD`. With no ref, the basis defaults to the merge-base against the upstream branch; a repo with no upstream must pass an explicit ref. Discovery and the DFD still describe the whole repository — only *new* findings are diff-scoped, and the run fails at preflight (rather than silently running full) when no basis resolves. No fetch is performed; only local refs are consulted. The report's Scope and Context records the basis ref, resolved SHA and the components excluded from new-finding derivation. |
+| `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run, and the report discloses partial coverage and its basis. |
 
 ## Positional argument
 

@@ -5,6 +5,7 @@ Usage
 -----
     preflight.py --repo <path> [--plugin-root <path>] [--out <dir>]
                  [--preflight-json <path>] [--skip-sentinel] [--since [<ref>]]
+                 [--sampled]
 
 Emits a JSON object on stdout describing everything the orchestrator needs, and
 exits non-zero when the review must not proceed. When `--preflight-json` is given,
@@ -259,6 +260,19 @@ def write_diff_scope(work_dir: Path, basis: dict, changed_files: list,
 
 
 # ------------------------------------------------------------------- triage
+def _select_mode(file_count: int, service_count: int,
+                 forced_sampled: bool = False) -> str:
+    """Effective review mode: 'sampled' when the scale thresholds trip or
+    --sampled forces it, else 'full'. 'diff' is applied separately by the
+    --since block, which only scopes new-finding derivation."""
+    if forced_sampled:
+        return "sampled"
+    if (file_count > FILE_COUNT_THRESHOLD
+            or service_count > SERVICE_COUNT_THRESHOLD):
+        return "sampled"
+    return "full"
+
+
 def classify_services(repo: Path, files: list[str]) -> dict:
     """Count independently deployable units, not project manifests.
 
@@ -560,6 +574,13 @@ def main(argv: list[str]) -> int:
              "to files changed since the merge-base of <ref> and HEAD; bare "
              "--since resolves the basis from the upstream branch",
     )
+    ap.add_argument(
+        "--sampled",
+        action="store_true",
+        help="force sampled review mode regardless of the scale thresholds "
+             "(explicit-request narrowing and evaluation runs); the report "
+             "still discloses partial coverage",
+    )
     args = ap.parse_args(argv[1:])
 
     pf = Preflight()
@@ -706,11 +727,15 @@ def main(argv: list[str]) -> int:
     else:
         effective_service_count = max(service_count, derived_unit_count)
 
-    mode = (
-        "sampled"
-        if file_count > FILE_COUNT_THRESHOLD or effective_service_count > SERVICE_COUNT_THRESHOLD
-        else "full"
-    )
+    scale_mode = _select_mode(file_count, effective_service_count)
+    mode = _select_mode(file_count, effective_service_count, args.sampled)
+    if args.sampled and scale_mode == "full":
+        pf.warn(
+            "--sampled: forced sampled mode although the scale thresholds "
+            f"alone (file_count={file_count}, effective_service_count="
+            f"{effective_service_count}) would select 'full'. Coverage is "
+            "partial by request — the report must disclose it."
+        )
     pf.data["triage"] = {
         "file_count": file_count,
         "service_count": service_count,
@@ -720,6 +745,8 @@ def main(argv: list[str]) -> int:
         "file_threshold": FILE_COUNT_THRESHOLD,
         "service_threshold": SERVICE_COUNT_THRESHOLD,
         "mode": mode,
+        "scale_mode": scale_mode,
+        "forced_sampled": bool(args.sampled),
     }
     pf.data["mode"] = mode
 

@@ -303,7 +303,40 @@ demand-gated per the parked-items table. While extending
 which no schema-conformant `context.json` has — every real file errored;
 the pipeline runs the check fail-soft so this was noise, not a gate).
 
-### 6. Write-guard arming probe (ticket #9)
+### 8. Evaluation mode gates and forced sampled mode
+
+`tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
+modes in addition to `full`. The mode is read from `findings.json`
+`review.mode` (or forced with `--mode`); mode results are collected under
+`evaluation/results/<corpus>-<mode>/` carrying the sibling artefacts the
+assertions consume — `diff-scope.json`, `previous-findings.json` (the
+register present before the `--since` run) and the report — and `--all`
+scores them automatically. Diff assertions cover basis ref/SHA disclosure,
+consistent excluded-component disclosure, carry-forward of out-of-diff
+previous findings (never `Resolved`, never dropped), no `New` finding
+anchored outside the diff, and diff-scoped recall (`must_find` anchors
+outside `changed_files` are unscored, not misses). Sampled asserts
+`review.mode == 'sampled'` plus the report's `Discovery mode: sampled`
+header. `evaluation/baseline.json` gains per-corpus `modes` entries —
+`'pending'` until a real run lands, never a fabricated score — and a
+`mode_gates` block recording the assertion contracts; `tools/ci.py`
+envelopes mode findings counts once numeric entries exist.
+
+`tools/prepare_diff_basis.py` produces the synthetic `--since` basis: it
+appends a whitespace-only commit to a materialised corpus (changed files
+chosen deterministically from `expected.json` `must_find` anchors — first
+half by id — or `--files`) and tags the pre-change HEAD, so a diff run has
+a known, finding-neutral changed-file set.
+
+`--sampled` is a new `init`/`preflight.py` flag forcing sampled mode
+regardless of scale thresholds — the explicit-request narrowing
+`SKILL.md` already sanctioned but had no mechanism for. It records
+`triage.scale_mode`/`forced_sampled` provenance and warns when the
+thresholds alone would have selected `full`; it composes with `--since`
+exactly as a large-repository diff run does (diff scopes findings,
+sampled bounds content scanning). Contract: OUT-16/OUT-18 amended.
+
+### 9. Write-guard arming probe (ticket #9)
 
 Plugin hooks fail open on surfaces that do not load them, so a statically
 valid `hooks.json` never proved the write boundary existed at runtime.
