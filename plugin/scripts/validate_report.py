@@ -495,6 +495,14 @@ class Report:
                 self.warn(f"line {line_no}: finding {fid} has no effort estimate")
             if not values[idx["Status"]].strip():
                 self.warn(f"line {line_no}: finding {fid} has no delta status (OUT-3)")
+            if not values[idx["Mitigation"]].strip():
+                self.warn(
+                    f"line {line_no}: finding {fid} has an empty 'Mitigation' cell -- "
+                    "the mitigation is the required carrier of detection guidance "
+                    "(a concrete detection signal, or an explicit 'no detection "
+                    "surface applies' with justification; references/evidence-rules.md), "
+                    "so an empty cell cannot satisfy it"
+                )
 
         # Register must be sorted by risk, highest first.
         seen_ranks = []

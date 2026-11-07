@@ -19,6 +19,17 @@ The register table cell keeps two or three citations plus "and N further, listed
 
 > **Evidence order is load-bearing.** `evidence[0]` is the hash anchor for the stable finding ID. Append to an existing finding's evidence — never insert at position 0, or the ID changes and any triage-baseline decision against it is orphaned.
 
+### Detection guidance
+
+Every finding's mitigation prose carries a **detection clause** — the signal that would evidence exploitation or its recurrence. The clause lives inside `mitigation.recommendation`, renders as the register's `Mitigation` cell, and flows unchanged into `findings.json` and the SARIF/work-item exports; it is prose only, with no schema field.
+
+Two acceptable forms (`references/evidence-rules.md`, "Detection guidance"):
+
+- **A concrete detection signal** grounded in the repository's actual logging and telemetry surfaces — the log line, metric, alert, or detection rule a blue-team consumer could wire up. A generic "monitor for anomalies" is not actionable and does not satisfy the rule.
+- **An explicit "no detection surface applies"** with its justification — a bare statement is an unevidenced absence claim.
+
+`validate_report.py` warns on a register row whose `Mitigation` cell is empty (presence only — it cannot judge whether a named signal is real). `report-qa-subagent` sweeps every row for the clause's presence and samples its quality on the citation-sampling positions: the signal must be concrete and grounded in what the repository actually runs.
+
 ## Findings and re-runs
 
 Findings carry a **stable content-hash ID** (`SR-` plus 10 hex characters) derived from the defect class and the primary evidence anchor (schema 3.0 — component naming drifts run to run, so it was dropped from the basis; two findings sharing a defect class and anchor are disambiguated by a deterministic salt). The same issue keeps its ID across runs, so re-runs report status rather than resurfacing everything:
@@ -67,7 +78,7 @@ Every report passes these checks before it is presented (OUT-17):
 
 1. **`scripts/validate_report.py`** — deterministic structural checks: section order, Mermaid fence and `subgraph` balance, register column shape, unique IDs, every finding scored, likelihood × impact consistency with the matrix, register/JSON agreement, citation density, scope completeness, the mandatory dependency-vulnerability disclosure in Coverage and Limitations, banned phrasing, merged threat-model headings (`### Threat Narrative by Component` with `#### <Component>`, no `### Group:`), and — when `--repo-facts` is supplied — whether high-confidence `repo-facts.json` signals appear in the report or findings.
 2. **`scripts/verify_threat_groups.py`** — after all per-group threat-model outputs are produced, this script checks that every group produced the required section, manifest, and `findings.json`, and that the consolidated `### Threat Narrative by Component` will contain a `#### <Component>` heading for every component in the discovery inventory. Missing coverage stops the pipeline before aggregation and QA consolidation.
-3. **`report-qa-subagent`** — a read-only audit that opens the cited location for every Critical and High finding and confirms the code supports the claim. It now also reconciles `repo-facts.json` with the report, checks that `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are documented or explicitly absent, and confirms the merged Threat Model uses the correct heading structure. It has no `write`: an auditor able to quietly fix what it audits would destroy the record of what was wrong.
+3. **`report-qa-subagent`** — a read-only audit that opens the cited location for every Critical and High finding and confirms the code supports the claim. It now also reconciles `repo-facts.json` with the report, checks that `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are documented or explicitly absent, samples detection guidance for presence and quality, and confirms the merged Threat Model uses the correct heading structure. It has no `write`: an auditor able to quietly fix what it audits would destroy the record of what was wrong.
 
 The orchestrator performs **one** remediation round, then records any residual defects verbatim in the Appendix under "Outstanding QA Defects". A report that failed its own quality gate says so.
 

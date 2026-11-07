@@ -180,6 +180,34 @@ Required statements when applicable:
 different things to someone deciding whether to ship. Never let the report blur
 them.
 
+## Detection guidance
+
+Every finding's mitigation guidance carries a **detection clause**: the signal
+that would evidence exploitation or its recurrence — or an explicit statement
+that no detection surface applies.
+
+The clause lives in the finding's mitigation prose: `mitigation.recommendation`
+in `findings.json`, rendered as the register's `Mitigation` cell, and carried
+verbatim into the SARIF and work-item exports. Two acceptable forms:
+
+- **A concrete detection signal**, grounded in the repository's actual logging
+  and telemetry surfaces — the log line, metric, alert, or detection rule a
+  blue-team consumer could wire up. "The denied-read audit row at
+  `lib/audit.ts:88` gains a `tenant_mismatch` flag; alert on it." Name the
+  surface the repository already runs — an audit log, a metric, an existing
+  alert — not a generic "monitor for anomalies", which tells a reader nothing
+  they can act on.
+- **An explicit none-applicable statement with its justification**: "No
+  detection surface applies — this is a build-time pin with no runtime
+  observable." A bare "no detection" is an unevidenced absence claim and fails
+  the same standard as any other (see "The three claim types").
+
+Detection guidance is not the fix, and it is not `verification` — verification
+proves the mitigation worked; the detection clause names what would have caught
+the exploitation. Where the repository has no logging or telemetry surface to
+anchor the signal to, say so and name the minimal signal that would have to be
+added; that gap is itself worth a finding.
+
 ## Output hygiene: control characters
 
 A section file is machine-assembled and machine-validated. C0 control characters

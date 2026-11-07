@@ -253,7 +253,7 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
 ```markdown
 | ID | Status | Component | Category | Defect Class | Actor | Finding | Narrative | Evidence | L | I | Risk | Mitigation | Effort |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| SR-a3f81b2c04 | New | Order API | API1:2023, A01:2025 | missing-tenant-predicate | other_tenant | **Order lookup accepts caller-supplied ID with no tenant predicate.** | The order detail route selects by `id` alone with no tenant or ownership check, so an authenticated caller can read another tenant's order by guessing or enumerating IDs. | `src/api/orders.ts:118` | High | High | **Critical** | Add the tenant predicate used at `OrderRepository.cs:132` to the lookup path | S |
+| SR-a3f81b2c04 | New | Order API | API1:2023, A01:2025 | missing-tenant-predicate | other_tenant | **Order lookup accepts caller-supplied ID with no tenant predicate.** | The order detail route selects by `id` alone with no tenant or ownership check, so an authenticated caller can read another tenant's order by guessing or enumerating IDs. | `src/api/orders.ts:118` | High | High | **Critical** | Add the tenant predicate used at `OrderRepository.cs:132` to the lookup path; alert on the order-read audit log when the resolved `tenant_id` differs from the caller's | S |
 ```
 
 - `L` = Likelihood, `I` = Impact. Keep the abbreviations; full words make the table unreadable.
@@ -278,6 +278,13 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
   is no "Threat Narrative by Component" section to expand into — this cell is the full
   narrative, not a summary of one. Never leave this cell empty or restate `Finding` in
   different words.
+- **`Mitigation` carries detection guidance.** Every row names the detection signal
+  that would evidence exploitation or its recurrence — a concrete log line, metric,
+  alert, or detection rule grounded in the repository's actual logging and telemetry
+  surfaces — or states explicitly that no detection surface applies, with the
+  justification. The clause rides inside the existing cell: the register gains no
+  column and `findings.json` gains no field. See "Detection guidance" in
+  `references/evidence-rules.md`.
 - Every row's `ID` must exist in `findings.json`, and vice versa.
 - Where a finding affects several locations that each need their own fix, the `Evidence` cell carries two or three citations plus `and N further, listed in <section>`. The complete list is mandatory in `findings.json` `evidence[]` and in the affected-locations table below the register — the table's width budget is never a reason to leave a location unnamed. See "Illustrative evidence vs exhaustive scope" in `references/evidence-rules.md`.
 - A literal `|` inside a table cell (for example inside `local|ci` or a code token) must be escaped as `&#124;` or wrapped in `<code>...</code>`, or the validator will report an extra column — this rule still applies with the wider table.
