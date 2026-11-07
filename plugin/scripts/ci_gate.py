@@ -12,7 +12,7 @@ Exit codes
     with status "New" is rated Critical or High.
 2   an input could not be read or parsed.
 
-What fails, what warns (roadmap Q16)
+What fails, what warns
 ------------------------------------
 The gate fails on exactly two conditions: a quality-gate `FAIL` verdict,
 or a *new* Critical/High finding -- something first detected this run that

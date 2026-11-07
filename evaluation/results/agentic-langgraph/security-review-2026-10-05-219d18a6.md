@@ -1,10 +1,10 @@
 # Security Architecture Review — agentic-langgraph
 
-**Repository:** `C:\Repositories\corpus-work\agentic-langgraph`
+**Repository:** `<run-workspace>/agentic-langgraph`
 **Review date:** 2026-10-05
 **Commit:** `3b928a2`
 **Branch:** `main`
-**Session:** `219d18a6`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 
@@ -551,8 +551,8 @@ The report-qa-subagent returned **PASS_WITH_DEFECTS** — one minor defect: the 
 
 ### Artefacts
 
-- Report: `.devin/sec-review/security-review-20261005-219d18a6.md`
-- Session: `219d18a6` (archived under `.devin/sec-review/sessions/219d18a6/`)
+- Report: `.devin/sec-review/security-review-20261005-<session-id>.md`
+- Session: `<session-id>` (archived under `.devin/sec-review/sessions/<session-id>/`)
 - Findings register: `.devin/sec-review/findings.json`
 - Baseline: `.devin/sec-review/baseline.json` (not present — first run; create it to record accepted risks or false positives)
 - Work directory: `.devin/sec-review/.work/`

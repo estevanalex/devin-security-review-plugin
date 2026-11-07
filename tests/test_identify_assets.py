@@ -19,7 +19,7 @@ class TestIdentifyAssets(unittest.TestCase):
     def test_data_store_from_edges(self):
         graph = {
             "nodes": [
-                {"id": "datastore:compose:docker-compose.yml:postgres", "kind": "data_store", "name": "PostgreSQL aoattachenext"},
+                {"id": "datastore:compose:docker-compose.yml:postgres", "kind": "data_store", "name": "PostgreSQL orders"},
                 {"id": "app/X", "kind": "component", "name": "X"},
             ],
             "edges": [
@@ -70,7 +70,7 @@ class TestIdentifyAssets(unittest.TestCase):
             "nodes": [{"id": "datastore_compose_docker_compose_yml_postgres", "kind": "data_store", "name": "postgres"}],
             "edges": [],
         }
-        discovery = {"tenancy_negative_test": [{"data_store": "PostgreSQL aoattachenext", "unscoped_found": True, "evidence": []}]}
+        discovery = {"tenancy_negative_test": [{"data_store": "PostgreSQL orders", "unscoped_found": True, "evidence": []}]}
         context = {"fields": {"data_classes": {"value": ["pii", "financial"]}}}
         assets, stats = identify_assets.identify_assets(graph, discovery, context)
         self.assertEqual(stats["matched_discovery_stores"], 1)

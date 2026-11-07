@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/portfolio-schema.json",
+  "$id": "urn:sec-review:references:portfolio-schema.json",
   "title": "Security Review Portfolio Roll-Up",
-  "description": "Cross-repo aggregation of findings.json files emitted by scripts/portfolio_rollup.py (roadmap Q18, backlog-level scope). Deterministic: repos sorted by (repo_name, session), counts keyed on the canonical rating/status orders, IDs sorted; generated_at is the only volatile field.",
+  "description": "Cross-repo aggregation of findings.json files emitted by scripts/portfolio_rollup.py (backlog-level scope). Deterministic: repos sorted by (repo_name, session), counts keyed on the canonical rating/status orders, IDs sorted; generated_at is the only volatile field.",
   "type": "object",
   "required": ["generated_at", "repos", "totals"],
   "additionalProperties": false,

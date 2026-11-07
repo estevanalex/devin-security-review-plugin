@@ -28,7 +28,7 @@ This is a Windows platform requirement, not a plugin defect. Once installed, the
 The development repository's root is **not** the plugin — it also carries `decisions.md`, the requirements spec, the evaluation harness, and other maintainer-only content that has no reason to ship. The installable plugin is the `plugin/` subdirectory; point the install command at it with a `#plugin` subfolder selector on the git URL:
 
 ```bash
-devin plugins install "https://dev.azure.com/access-devops/APAC%20Product%20Security/_git/apac-devin-sec-review-plugin#plugin"
+devin plugins install "https://dev.azure.com/<org>/<project>/_git/<repo>#plugin"
 ```
 
 `devin plugins install --help` documents no branch selector, so a non-default branch must be checked out locally and installed from the local path.

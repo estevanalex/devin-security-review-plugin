@@ -1,10 +1,10 @@
 # Security Architecture Review — mono-node-ts
 
-**Repository:** `C:/Repositories/corpus-work/mono-node-ts`
+**Repository:** `<run-workspace>/mono-node-ts`
 **Review date:** 2026-10-05
 **Commit:** `33229b2`
 **Branch:** `main`
-**Session:** `bd43b51e`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 

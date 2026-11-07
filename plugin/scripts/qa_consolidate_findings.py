@@ -556,9 +556,8 @@ def main(argv: list[str] | None = None) -> int:
     # same defect_class AND the same evidence file set -- one defect that
     # two groups each reported. Anything less identical than that is a
     # judgement call and stays for the QA subagent, which receives
-    # aggregate's duplicate_clusters for adjudication. The attache-next run
-    # shipped 13 near-identical MFE findings because model-side dedup alone
-    # missed them.
+    # aggregate's duplicate_clusters for adjudication — model-side dedup
+    # alone misses near-identical findings.
     merged_findings, merged_exact = [], 0
     seen: dict[tuple, int] = {}
     for f in findings:

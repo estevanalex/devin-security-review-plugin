@@ -691,12 +691,12 @@
   ],
   "rejected": [],
   "review": {
-    "repo_path": "C:\\Repositories\\corpus-work\\mono-node-ts",
+    "repo_path": "<run-workspace>/mono-node-ts",
     "repo_name": "mono-node-ts",
     "plugin_version": "1.1.0",
     "commit_sha": "33229b2",
     "branch": "main",
-    "session_id": "bd43b51e",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-10-05"
   },

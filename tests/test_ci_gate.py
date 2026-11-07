@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test for ci_gate.py (WP-D, roadmap Q16).
+"""Regression test for ci_gate.py.
 
 Builds synthetic `findings.json` documents and report-QA artefacts, then
 asserts the gate's exit-code contract:
@@ -51,7 +51,7 @@ def _doc(findings: list, resolved: list | None = None,
     return {
         "schema_version": "3.0",
         "review": {"repo_path": "C:/repos/target", "review_date": "2026-10-06",
-                   "mode": "full", "plugin_version": "1.1.0"},
+                   "mode": "full", "plugin_version": "0.1.0"},
         "findings": findings,
         "resolved_findings": resolved or [],
         "delta_summary": {"is_rerun": True,

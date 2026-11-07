@@ -2249,12 +2249,12 @@
     }
   ],
   "review": {
-    "repo_path": "C:\\Users\\Estevan.Chaves\\AppData\\Local\\Temp\\tmp.aRjvaIO9DC\\polyglot-monorepo",
+    "repo_path": "<run-workspace>/polyglot-monorepo",
     "repo_name": "polyglot-monorepo",
     "plugin_version": "4.21.0",
     "commit_sha": "c798f12",
     "branch": "main",
-    "session_id": "60612dd9",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-09-16"
   },

@@ -297,7 +297,7 @@ minus every component named in a surviving finding's `components[]`/`component`:
 ```markdown
 | Component | Group |
 |---|---|
-| AccessAnz.Online.AttacheNext.ApplicationServices | accessanz-online-attachenext-applicationservices__application-services |
+| Acme.Orders.ApplicationServices | acme-orders-applicationservices__application-services |
 ```
 
 No third "Coverage basis" column: the prose sentence above the table already

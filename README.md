@@ -1,4 +1,4 @@
-# apac-devin-sec-review-plugin — development repository
+# security-architecture-review-plugin — development repository
 
 This is the **development repository** for the `security-architecture-review` Devin CLI plugin. It is not itself the installable plugin.
 
@@ -17,12 +17,12 @@ This is the **development repository** for the `security-architecture-review` De
 
 ## Why the split
 
-Until this restructure, `devin plugins install <url>` installed the entire repository root — the plugin ships as a git checkout, with no build or packaging step. Everything above was tracked in the same tree the plugin shipped from, regardless of whether an end user had any use for it. See `decisions.md`'s 1.0.0 architecture decision for the full rationale.
+Until this restructure, `devin plugins install <url>` installed the entire repository root — the plugin ships as a git checkout, with no build or packaging step. Everything above was tracked in the same tree the plugin shipped from, regardless of whether an end user had any use for it. See the directory-split decision in `decisions.md` for the full rationale.
 
 ## Installing the plugin
 
 ```bash
-devin plugins install "https://dev.azure.com/access-devops/APAC%20Product%20Security/_git/apac-devin-sec-review-plugin#plugin"
+devin plugins install "https://dev.azure.com/<org>/<project>/_git/<repo>#plugin"
 ```
 
 See [`plugin/README.md`](plugin/README.md) and [`plugin/docs/install.md`](plugin/docs/install.md) for full installation and usage instructions.

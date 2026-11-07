@@ -59,7 +59,7 @@ STATE_VERSION = 1
 
 # A single call_subagents action never asks the orchestrator to launch more
 # than this many subagents at once — a 53-group batch stalled a live run
-# (attache-next, 2026-09-21).  Remaining calls are re-emitted as the next
+# (a large monorepo run, 2026-09-21).  Remaining calls are re-emitted as the next
 # batch once the current one is marked done.
 SUBAGENT_BATCH = 8
 

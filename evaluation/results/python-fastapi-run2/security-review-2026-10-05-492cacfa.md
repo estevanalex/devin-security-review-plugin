@@ -1,10 +1,10 @@
 # Security Architecture Review — python-fastapi-run2
 
-**Repository:** `C:\Repositories\corpus-work\python-fastapi-run2`
+**Repository:** `<run-workspace>/python-fastapi-run2`
 **Review date:** 2026-10-05
 **Commit:** `46f6dd7`
 **Branch:** `main`
-**Session:** `492cacfa`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 
@@ -576,4 +576,4 @@ Machine-readable outputs of this run, under `.devin/sec-review/.work/`:
 - `qa-decisions.json` — QA consolidation decisions (4 correlations, 1 confirmed attack path)
 - `components-without-findings.md` — mechanical assessed-but-clean list (2 external entities)
 - `history-secrets.json` — git-history secret scan result (0 hits)
-- `preflight.json` — run metadata (session `492cacfa`)
+- `preflight.json` — run metadata (session `<session-id>`)

@@ -125,7 +125,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry.
 
 ```
-Security Architecture Review — acme-api @ 4f2a1cd · session 9c1f0ab2
+Security Architecture Review — acme-api @ 4f2a1cd · session a1b2c3d4
 Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
 
 Phase              Subagent                    Model
@@ -159,8 +159,8 @@ non-destructively aggregates, and then consolidates the per-group outputs.
 ▸ Report QA — report-qa-subagent (sonnet)
 ✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
 
-Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-9c1f0ab2.md
-Session: 9c1f0ab2 — quote this for a follow-up DFD correction or a comment on a
+Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-a1b2c3d4.md
+Session: a1b2c3d4 — quote this for a follow-up DFD correction or a comment on a
 specific finding.
 Models used: discovery gpt-5.6-luna-high · dfd gpt-5.6-luna-high · threat-model gpt-5.6-luna-high · threat-model-qa gpt-5.6-terra-medium · qa sonnet
 Run cost: run /session-stats to see the credits / ACUs this session consumed.

@@ -71,7 +71,7 @@ Record the resolution so a reader can check it:
 ```markdown
 | Key | Code default | Base | Env file | Deploy assignment | Effective (prod) |
 |---|---|---|---|---|---|
-| `Cim:Ingress:RequiredHeaderValue` | `null` | absent | `""` (`appsettings.Production.json:4`) | `""` (`azure-pipelines-apac-prod.yaml:261`) | **empty → control disabled** |
+| `App:Ingress:RequiredHeaderValue` | `null` | absent | `""` (`appsettings.Production.json:4`) | `""` (`azure-pipelines-prod.yaml:261`) | **empty → control disabled** |
 ```
 
 ### The finding

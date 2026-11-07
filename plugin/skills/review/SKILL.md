@@ -1,9 +1,9 @@
 ---
 name: review
-version: "1.1.0"
+version: "0.1.0"
 created: "August 2026"
 updated: "October 2026"
-author: "APAC Information Security"
+author: "Security Architecture Review contributors"
 changelog: "See CHANGELOG.md for version history."
 chains: []
 description: >

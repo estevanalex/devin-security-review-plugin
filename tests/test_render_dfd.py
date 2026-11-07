@@ -98,12 +98,12 @@ CAMEL_CASE_MARKER_CASES = {
     "TestBankManager": True,
     "BankManagerTests": True,
     "HTTPTestClient": True,
-    "AccessAnz.Online.Services.AttacheNext.Tests": True,
+    "Acme.Orders.Services.OrderApi.Tests": True,
     "FixtureLoader": True,
     # False positives the camelCase pass must not introduce: a word that
     # merely contains "test"/"mock"/etc. as a substring, not a real
     # `\b`-bounded word, either before or after camelCase splitting.
-    "AccessAnz.Online.Services.AttacheNext": False,
+    "Acme.Orders.Services.OrderApi": False,
     "Attestation": False,
     "AttestationService": False,
     "Contest": False,

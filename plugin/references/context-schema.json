@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/context-schema.json",
+  "$id": "urn:sec-review:references:context-schema.json",
   "title": "Business Context",
   "description": "User-owned, per-repository business context: application type, exposure, operators, and data classes. Lives at <repo>/.devin/sec-review/context.json, committed by the repository owner. Populated by an infer -> confirm -> persist -> re-infer-on-staleness-or-drift lifecycle. Every field carries its own provenance so a reader can tell a human-confirmed fact from a model guess without reading commit history.",
   "type": "object",

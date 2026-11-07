@@ -2,7 +2,7 @@
 
 **Target platform:** Devin CLI plugin (skills + subagents + hooks bundle)
 **Purpose:** Automated Security Architecture Review and Threat Modelling against a provided repository
-**Status:** v1.1.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
+**Status:** v0.1.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
 
 ---
 
@@ -171,7 +171,7 @@ Interactive mode is the supported invocation path; the headless `devin -p` patte
 - **Signal-to-noise** — findings-per-defect ratio against corpus budgets; addressed through deduplication quality, not suppression.
 - **Severity calibration on placeholder-shaped committed credentials.**
 
-## Resolved questions (decided at requirements rewrite, 2026-09-15)
+## Resolved questions
 
 1. **Reporting budget semantics → exhaustive reporting.** Every confirmed control absence is reportable; corpus budgets are set to measured pipeline output and serve as a regression envelope, not a terseness target. Signal-to-noise remains a §7 goal addressed through deduplication quality, not suppression.
 2. **Severity floor for committed credential-shaped values → liveness-dependent.** Codified in `references/risk-matrix.md`: `live` = High+, `live-unknown` = Medium+, `dead`/`placeholder` = Low floor with stated rationale. Documentation-example values (e.g. `AKIAIOSFODNN7EXAMPLE`, `sk_test_...EXAMPLE`) are placeholder-class.

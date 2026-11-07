@@ -1,11 +1,11 @@
 ---
 name: triage
-version: "1.1.0"
+version: "0.1.0"
 created: "October 2026"
 updated: "October 2026"
-author: "APAC Information Security"
+author: "Security Architecture Review contributors"
 changelog: >
-  v1.1.0 — Initial release (WP-C): layered triage interface over
+  v0.1.0 — Initial release: layered triage interface over
   scripts/record_decision.py.
 chains: []
 description: >

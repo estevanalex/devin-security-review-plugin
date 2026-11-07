@@ -699,7 +699,7 @@ def validate_no_stale_links():
     """Any references/... path mentioned in *shipped* plugin Markdown must exist.
 
     Scoped to PLUGIN_DIR only: the repository root and plugin/ are separate
-    trees (see the 1.0.0 architecture decision in `decisions.md`), so
+    trees (see the directory-split decision in `decisions.md`), so
     development-only material (`evaluation/`, `tools/`, `tests/`, docs at the
     root) is never walked here.
     """

@@ -1,4 +1,4 @@
-r"""Regression test for the WP-B crosswalk references (WP-B CWE + ISO 27001).
+r"""Regression test for the CWE and ISO 27001 crosswalk references.
 
 Guards two completeness invariants that schema 3.0 will depend on:
 

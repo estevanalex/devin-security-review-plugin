@@ -772,12 +772,12 @@
   ],
   "rejected": [],
   "review": {
-    "repo_path": "C:\\Repositories\\corpus-work\\agentic-langgraph-smoke",
+    "repo_path": "<run-workspace>/agentic-langgraph-smoke",
     "repo_name": "agentic-langgraph-smoke",
     "plugin_version": "1.1.0",
     "commit_sha": "66db57d",
     "branch": "main",
-    "session_id": "d64af075",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-08-14"
   },

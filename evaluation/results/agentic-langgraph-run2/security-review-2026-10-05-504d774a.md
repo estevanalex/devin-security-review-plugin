@@ -1,10 +1,10 @@
 # Security Architecture Review — agentic-langgraph-run2
 
-**Repository:** `C:\Repositories\corpus-work\agentic-langgraph-run2`
+**Repository:** `<run-workspace>/agentic-langgraph-run2`
 **Review date:** 2026-10-05
 **Commit:** `cbc660e`
 **Branch:** `main`
-**Session:** `504d774a`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 

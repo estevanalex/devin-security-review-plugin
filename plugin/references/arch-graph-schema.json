@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/arch-graph-schema.json",
+  "$id": "urn:sec-review:references:arch-graph-schema.json",
   "title": "Architecture Graph",
   "description": "Explicit architecture graph for a security architecture review. Seeded deterministically by scout_repo.py (nodes, package/module edges, dependency edges, data-store nodes), enriched with evidence and edged with flows by the Discovery subagent (which owns the DFD job), and annotated with controls and actors by the Threat Model subagent. Consumed by scripts/render_dfd.py (deterministic Mermaid) and by the threat-model QA subagent (attack-path confirmation, blast radius, controls).",
   "type": "object",

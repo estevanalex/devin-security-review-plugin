@@ -1,5 +1,5 @@
 {
-  "section_file": "C:/Repositories/corpus-work/agentic-langgraph/.devin/sec-review/.work/threat-model-summary.md",
+  "section_file": "<run-workspace>/agentic-langgraph/.devin/sec-review/.work/threat-model-summary.md",
   "manifest_file": "threat-model-manifest.json",
   "findings_file": "findings.json",
   "findings_total": 8,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression test for export_sarif.py (WP-D, roadmap Q15).
+"""Regression test for export_sarif.py.
 
 Builds a synthetic `findings.json` and asserts:
 
@@ -71,7 +71,7 @@ def _doc() -> dict:
             "repo_name": "target",
             "review_date": "2026-10-06",
             "mode": "full",
-            "plugin_version": "1.1.0",
+            "plugin_version": "0.1.0",
             "session_id": "abc12345",
             "commit_sha": "deadbeef",
         },
@@ -146,7 +146,7 @@ def main() -> int:
         driver = run["tool"]["driver"]
         if driver.get("name") != "security-architecture-review":
             failures.append(f"driver name wrong: {driver.get('name')}")
-        if driver.get("version") != "1.1.0":
+        if driver.get("version") != "0.1.0":
             failures.append("driver version not taken from review.plugin_version")
         rules = {r["id"]: r for r in driver.get("rules", [])}
         if set(rules) != {

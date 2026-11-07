@@ -2,7 +2,7 @@
 
 | | | |
 |---|---|---|
-| Plugin | `security-architecture-review` | 1.1.0 |
+| Plugin | `security-architecture-review` | 0.1.0 |
 | Purpose | Static, design-time security architecture review and threat modelling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams | |
 
@@ -37,7 +37,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 Prerequisites: Python 3.10+ on `PATH` as `python`, a Git target repository, and (on Windows) symlink privileges.
 
 ```bash
-devin plugins install "https://dev.azure.com/access-devops/APAC%20Product%20Security/_git/apac-devin-sec-review-plugin#plugin"
+devin plugins install "https://dev.azure.com/<org>/<project>/_git/<repo>#plugin"
 ```
 
 This repository's root is the development repository, not the plugin itself — `plugin/` is the installable subdirectory. For local development, from the development repository's root:
@@ -85,7 +85,7 @@ See [`docs/usage.md`](docs/usage.md) for a full command and flag reference, cons
 
 ## For developers: adding frameworks or standards
 
-This section describes work done in the **development repository** (the parent of this `plugin/` directory), not in an installed copy — an installed plugin does not carry `security-architecture-review-plugin-requirements.md`, `decisions.md`, or the `tools/` validator by design (see the 1.0.0 architecture decision in `decisions.md`).
+This section describes work done in the **development repository** (the parent of this `plugin/` directory), not in an installed copy — an installed plugin does not carry `security-architecture-review-plugin-requirements.md`, `decisions.md`, or the `tools/` validator by design (see the directory-split decision in `decisions.md`).
 
 1. Add a pinned reference file under `plugin/references/frameworks/`.
 2. Update `security-architecture-review-plugin-requirements.md` (repository root) if the new framework changes the required framework list or component mapping.

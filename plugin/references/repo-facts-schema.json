@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/repo-facts-schema.json",
+  "$id": "urn:sec-review:references:repo-facts-schema.json",
   "title": "Repository Facts",
   "description": "Deterministic, read-only security-fact extraction, written to <work_dir>/repo-facts.json by scripts/scout_repo.py's build_index() (the 'facts' dict literal). This is the security-relevant evidence base the Discovery, DFD and threat-model subagents reason from -- secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, MFE boundaries, runtime security settings, API contracts, high-risk code patterns, large/binary files, and AI/agentic signals. Properties below are listed in the same order they are assigned in scripts/scout_repo.py's 'facts = {...}' literal (plus the few keys appended afterwards, in assignment order), so this file can be diffed against the source by eye when either changes. additionalProperties is false at the top level so an unexpected new top-level key is at least detectable even though not every category's internal shape is enumerated in full depth below -- see the 'Ranked-candidate categories' note for the common shape shared by six of these categories, and per-property descriptions for how much of the rest is spelled out.",
   "type": "object",

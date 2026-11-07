@@ -331,7 +331,7 @@ def test_single_group_fast_path() -> None:
 def test_threat_group_batching() -> None:
     """More than SUBAGENT_BATCH groups are emitted as successive batched
     call_subagents actions rather than one giant parallel dispatch —
-    a single 53-call action stalled a live run (attache-next, 2026-09-21)."""
+    a single 53-call action stalled a live run (a large monorepo run, 2026-09-21)."""
     with tempfile.TemporaryDirectory() as td:
         repo = Path(td) / "repo"
         repo.mkdir()

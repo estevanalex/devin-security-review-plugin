@@ -583,12 +583,12 @@
   ],
   "rejected": [],
   "review": {
-    "repo_path": "C:\\Repositories\\corpus-work\\python-fastapi",
+    "repo_path": "<run-workspace>/python-fastapi",
     "repo_name": "python-fastapi",
     "plugin_version": "1.1.0",
     "commit_sha": "e55dd16",
     "branch": "main",
-    "session_id": "a82de541",
+    "session_id": "<session-id>",
     "mode": "full",
     "review_date": "2026-10-05"
   },

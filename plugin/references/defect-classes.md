@@ -208,8 +208,8 @@ reporting lives in `references/frameworks/iso-27001-annex-a.md`.
 
 | Deprecated ID | Replacement | Version |
 |---|---|---|
-| `reachable-vulnerable-dependency` | none — requires an advisory feed, which the plugin does not perform | 1.0.0 |
-| `known-exploited-dependency` | none — requires KEV data, which the plugin does not fetch | 1.0.0 |
+| `reachable-vulnerable-dependency` | none — requires an advisory feed, which the plugin does not perform | 0.1.0 |
+| `known-exploited-dependency` | none — requires KEV data, which the plugin does not fetch | 0.1.0 |
 
 Record deprecations here with the replacement class and the version in which
 the change landed, so an ID migration can be reconstructed later.

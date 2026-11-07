@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://dev.azure.com/access-devops/apac-prodsec-ai-skills/sec-review/references/findings-schema.json",
+  "$id": "urn:sec-review:references:findings-schema.json",
   "title": "Security Architecture Review Findings Register",
   "description": "Machine-readable findings register emitted alongside the Markdown report (OUT-3). Every row in the Markdown Findings Register must have exactly one corresponding entry here.",
   "type": "object",

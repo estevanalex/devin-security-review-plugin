@@ -1,10 +1,10 @@
 # Security Architecture Review — agentic-langgraph-smoke
 
-**Repository:** `C:/Repositories/corpus-work/agentic-langgraph-smoke`
+**Repository:** `<run-workspace>/agentic-langgraph-smoke`
 **Review date:** 2026-08-14
 **Commit:** not recorded (no commit SHA available at preflight)
 **Branch:** `main`
-**Session:** `d64af075`
+**Session:** `<session-id>`
 **Discovery mode:** full  ·  **Scope:** full repository
 **Plugin version:** 1.1.0
 

@@ -1,12 +1,11 @@
 ---
 name: discovery
-version: "1.1.0"
+version: "0.1.0"
 created: "August 2026"
 updated: "October 2026"
-author: "APAC Information Security"
+author: "Security Architecture Review contributors"
 changelog: >
-  v1.1.0 — Version bump alongside the 1.1.0 release; no behavioural change to this skill.
-  v1.0.0 — Initial release.
+  v0.1.0 — Initial release.
 chains: []
 description: >
   Steps 1–2 of the security architecture review — Architecture Discovery and

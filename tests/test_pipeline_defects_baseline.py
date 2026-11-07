@@ -20,8 +20,8 @@ Asserts:
    emitted "\u00e2\u20ac\u201d" for an em dash on the agentic-langgraph run,
    so validate_report's pointer check could never match them.
 
-Per the roadmap's Q22 closure criteria: a passing reproduction closes the
-recorded defect and this test guards the fix.
+A passing reproduction closes the recorded defect and this test
+guards the fix.
 
 Usage
 -----

@@ -1,7 +1,7 @@
 # Security Architecture Review — mono-node-ts-run2
 
-**Repository:** `C:\Repositories\corpus-work\mono-node-ts-run2`
-**Review date:** 2026-10-05 · **Mode:** full · **Commit:** `cd7b8bb` · **Branch:** `main` · **Session:** `4b5c1355` · **Plugin version:** 1.1.0
+**Repository:** `<run-workspace>/mono-node-ts-run2`
+**Review date:** 2026-10-05 · **Mode:** full · **Commit:** `cd7b8bb` · **Branch:** `main` · **Session:** `<session-id>` · **Plugin version:** 1.1.0
 
 ## Executive Summary
 
@@ -652,7 +652,7 @@ Risk scoring: 3x3 Likelihood x Impact per `references/risk-matrix.md`, actor-anc
 
 Two validator warnings remain, both environmental — verbatim from `validate_report.py`:
 
-- `[W] --review-plan path does not exist: C:\Repositories\corpus-work\mono-node-ts-run2\.devin\sec-review\.work\review-plan.json`
+- `[W] --review-plan path does not exist: <run-workspace>/mono-node-ts-run2\.devin\sec-review\.work\review-plan.json`
 - `[W] planned-unit coverage not checked: --review-plan was not supplied`
 
 The repository was reviewed in `full` mode with no deferral plan, so there is no `review-plan.json` for the validator to check planned-unit coverage against. No findings-level defects remain outstanding.
