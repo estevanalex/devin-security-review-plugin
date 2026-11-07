@@ -1,0 +1,16 @@
+# Terraform working files
+.terraform/
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.tfstate.backup
+
+# NOTE: *.tfstate and *.tfvars are deliberately NOT ignored — the prod root
+# uses a local backend whose state file is tracked, and terraform.tfvars is
+# committed for non-secret defaults. (Credential-bearing values must still
+# never be placed in tfvars.)

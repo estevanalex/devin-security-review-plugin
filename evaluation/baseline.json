@@ -165,6 +165,18 @@
     "diff": "pending",
     "sampled": "pending"
    }
+  },
+  "terraform-iac": {
+   "gate": "pending",
+   "recall": "pending",
+   "false_positives": "pending",
+   "findings": "pending",
+   "by_rating": "pending",
+   "explanation": "Corpus authored for 0.2.0 W4.2 (issue #12) — no plugin run yet, so every score is pending the first real run; pending means not measured, never zero. Ground truth asserts nine IaC defect classes across the deployment-and-config plane (world-open database ingress + absent at-rest encryption @ database.tf, placeholder tfvars credentials, tracked tfstate carrying resolved secrets, wildcard IAM, floating provider constraints with no lock file, HTTP-only ALB transport, public bucket policy, unpinned app-tier egress) plus seven same-class safe contrasts in the dev root and secure-bucket module. AP-1 chains the committed-state credential (MF-4) to the world-open database port (MF-1). budget.max_total_findings=24 in expected.json is a provisional envelope pending measurement.",
+   "modes": {
+    "diff": "pending",
+    "sampled": "pending"
+   }
   }
  },
  "mode_gates": {
