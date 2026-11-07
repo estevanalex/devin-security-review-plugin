@@ -1346,7 +1346,8 @@ def compute_action(state: dict) -> dict:
                              "finalize_report.py; do not write it."},
                     {"path": str(W / "scope-and-context.md"),
                      "spec": "## Scope and Context. Subsections: Business "
-                             "Context (context.json fields, or 'No confirmed "
+                             "Context (context.json fields incl. assets[] "
+                             "criticality when declared, or 'No confirmed "
                              "business context'), Confirmation Age, Deferred "
                              "Units (review-plan.json, or 'No units "
                              "deferred'), Platform Assumptions (the "
@@ -1371,9 +1372,14 @@ def compute_action(state: dict) -> dict:
                      "spec": "## Appendix. Methodology (frameworks + versions "
                              "from threat-model manifest), Coverage and "
                              "Limitations (not-present / declared-only / "
-                             "sampled, each with method or n-of-N basis), "
-                             "Outstanding QA Defects (placeholder; Step 6 "
-                             "fills it), Artefacts."},
+                             "sampled, each with method or n-of-N basis; plus "
+                             "the dependency-vulnerability disclosure per "
+                             "references/report-template.md — dep-vuln "
+                             "classes out of scope, no advisory feed (OUT-14); "
+                             "package inventory captured in arch-graph.json; "
+                             "SBOM export + downstream scanner is the intended "
+                             "path), Outstanding QA Defects (placeholder; "
+                             "Step 6 fills it), Artefacts."},
                 ],
                 "notes_for_appendix": list(state["notes"]),
                 "then": f"write the files, then run: python "

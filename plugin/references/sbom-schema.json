@@ -1,0 +1,124 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:sbom-schema.json",
+  "title": "Security Review SBOM — CycloneDX 1.5 Profile",
+  "description": "The machine-readable contract emitted by scripts/export_sbom.py: a CycloneDX 1.5 JSON bill of materials (https://cyclonedx.org/schema/bom-1.5.schema.json — the upstream spec, deliberately not vendored) restricted to the reviewed repository's THIRD-PARTY packages, harvested from arch-graph.json kind=package nodes' package_coordinates. This schema documents the profile guarantees the exporter makes; it is not a re-statement of the full CycloneDX schema.",
+  "type": "object",
+  "required": ["bomFormat", "specVersion", "version", "metadata", "components", "dependencies"],
+  "properties": {
+    "bomFormat": { "type": "string", "const": "CycloneDX" },
+    "specVersion": { "type": "string", "const": "1.5" },
+    "version": { "type": "integer", "const": 1 },
+    "serialNumber": {
+      "type": "string",
+      "description": "Never emitted: a random UUID would break byte-determinism. Consumers needing one mint it themselves."
+    },
+    "metadata": {
+      "type": "object",
+      "required": ["component"],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "description": "Copied verbatim from arch-graph.json generated_at; absent when the graph lacks it. No wall-clock time is ever read."
+        },
+        "tools": {
+          "type": "object",
+          "description": "CycloneDX 1.5 tools object naming the exporter.",
+          "properties": {
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["type", "name"],
+                "properties": {
+                  "type": { "type": "string", "const": "application" },
+                  "name": { "type": "string" },
+                  "group": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "component": {
+          "type": "object",
+          "required": ["type", "name"],
+          "description": "The reviewed repository — the subject of the SBOM. Metadata only; it is NOT a components[] entry (first-party scope exclusion).",
+          "properties": {
+            "type": { "type": "string", "const": "application" },
+            "name": { "type": "string", "description": "Reviewed repository directory basename ('reviewed-repository' when undeterminable)." },
+            "version": { "type": "string", "description": "arch-graph.json commit_sha when the graph carries one." }
+          }
+        },
+        "properties": {
+          "type": "array",
+          "description": "Provenance carried from the source graph.",
+          "items": {
+            "type": "object",
+            "required": ["name", "value"],
+            "properties": {
+              "name": { "type": "string", "enum": ["sec-review:arch-graph-schema-version", "sec-review:commit-sha"] },
+              "value": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "components": {
+      "type": "array",
+      "description": "One entry per arch-graph.json node with kind=package AND a package_coordinates object with a non-empty name, sorted by bom-ref. First-party node kinds never appear. Nodes without coordinates are skipped, not emitted malformed.",
+      "items": {
+        "type": "object",
+        "required": ["type", "bom-ref", "name"],
+        "properties": {
+          "type": { "type": "string", "const": "library" },
+          "bom-ref": {
+            "type": "string",
+            "description": "The component's purl when one is derivable, else the arch-graph node id; purl collisions get a deterministic '~N' suffix."
+          },
+          "name": { "type": "string", "description": "package_coordinates.name (node name as fallback)." },
+          "version": { "type": "string", "description": "package_coordinates.version; absent when the graph carries none." },
+          "purl": {
+            "type": "string",
+            "pattern": "^pkg:",
+            "description": "Present only when package_coordinates.ecosystem maps to a purl type: npm->npm, PyPI->pypi (PEP 503-normalised), Maven->maven (group:artifact -> namespace/artifact), NuGet->nuget, Go->golang (module path -> namespace/name), crates.io/crates/cargo->cargo, RubyGems/gem->gem, Packagist/composer->composer (vendor/package -> namespace/name). Unmapped ecosystems emit no purl rather than a wrongly-typed one."
+          },
+          "properties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "value"],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "enum": [
+                    "sec-review:ecosystem",
+                    "sec-review:direct",
+                    "sec-review:resolved-via",
+                    "sec-review:evidence"
+                  ]
+                },
+                "value": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "description": "One entry per component bom-ref (every components[] bom-ref appears exactly once, sorted by ref). dependsOn holds bom-refs of components this component depends on, sorted, no self-references. Sources: arch-graph depends_on edges whose endpoints are BOTH package components, plus resolved_via chains (consecutive name@version entries and the final hop into the package itself, matched within the node's own ecosystem; unresolvable hops are skipped, never invented). Edges from first-party nodes cannot be expressed and are dropped.",
+      "items": {
+        "type": "object",
+        "required": ["ref"],
+        "properties": {
+          "ref": { "type": "string", "description": "A components[] bom-ref." },
+          "dependsOn": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "bom-refs of depended-on components; every value resolves to a components[] bom-ref."
+          }
+        }
+      }
+    }
+  }
+}

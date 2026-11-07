@@ -130,6 +130,7 @@ Work through every item and report against each.
 - **Peer sweep.** Where a finding is confined to one module, bounded context or resolver group, does it say whether the peers were searched? A finding admitting it "may understate scope" without naming the unsearched peers is a **major** defect — the reader cannot prioritise or verify it.
 - **Platform-enforced controls.** Where the report covers configuration that the platform enforces, check the verdict is the right one: a control that fails open on empty config with the effective value empty is *confirmed disabled* and must not be hedged as "Inferred, not confirmed"; a property the repository never pins is a *drift* finding and must not assert the live value. Both errors are major — the first understates a real weakness, the second claims knowledge the review does not have.
 - **Coverage vs artefacts.** Where the Appendix declares an area not reviewed, check the repository genuinely lacks the artefact. Listing "IaC", "pipelines", "edge config" or "app configuration" as out of scope while the repository contains those files is a **major** defect: it is a capability gap presented as a scope boundary.
+- **Dependency-vulnerability disclosure.** The Appendix's Coverage and Limitations must state that dependency-vulnerability assessment is out of scope — the deprecated `reachable-vulnerable-dependency` and `known-exploited-dependency` classes; the plugin performs no advisory lookups (OUT-14) — that the third-party package inventory is captured in `arch-graph.json`, and that the SBOM export plus a downstream scanner is the intended path. A missing or watered-down version of this disclosure is a **major** defect: "no dependency findings" must never read as "no vulnerable dependencies". `validate_report.py` already fails the structural gate on a missing disclosure — when its error is in `validator_output` the absence is proven; in every case spend your reading pass on whether the wording actually carries all three elements.
 - **Credited controls that do not run.** Where a finding's likelihood rationale credits a control, check the DFD did not classify that boundary *unpinned* or *disabled*. Scoring a surface as protected by a control the report elsewhere shows switched off is a **critical** defect — it understates a reachable weakness on the plugin's own evidence.
 - **Entitlement claims.** Where the report asserts a policy or role is unmatched, check both halves are cited. "Enforced but never granted" is only a finding where the repository owns the grants; asserting it when the identity provider is outside the repository is a **major** defect that should have been a platform assumption.
 
@@ -141,7 +142,7 @@ Work through every item and report against each.
 - Is every finding scored on both axes?
 - Does every finding have a rationale that explains the score rather than restating it?
 - Is `Critical` used only for High × High?
-- Do any impact claims exceed what the data classification supports?
+- Do any impact claims exceed what the data classification supports? A rating lifted one band by a declared asset `criticality` (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from `context.json`) is legitimate only when the rationale names the asset, states the business reason, and stays within the one-band rule in `references/risk-matrix.md` — flag it when any of those are missing, or when criticality is cited with no classified data behind it at all.
 - Are scores internally consistent — two findings with materially similar reachability and consequence scored differently without explanation?
 
 ### 6. Dependency claims are repository-evidenced only
@@ -159,6 +160,8 @@ Work through every item and report against each.
 - Are architectural rewrites recommended where an incremental fix exists?
 - Where an existing repository pattern is cited as the basis, does that pattern actually exist at the cited location?
 - Are greenfield recommendations flagged as such?
+- **Detection guidance — presence sweep.** Every register row's `Mitigation` cell must carry a detection clause: a concrete detection signal (log line, metric, alert, or detection rule) or an explicit "no detection surface applies" with justification (`references/evidence-rules.md`, "Detection guidance"). Sweep **every** row — it is one cell per finding and needs no file reads — and record the count in the manifest. A row with no detection clause at all is a defect on any finding, sampled or not.
+- **Detection guidance — quality sample.** For the sampled findings (the citation-sampling positions: all `Critical`/`High`, every 5th `Medium` in register order; `Low` not sampled — declare it), judge whether the named signal is *concrete and grounded*: it should name a logging or telemetry surface the repository actually runs (an audit log, a metric, an existing alert, a detection rule) — open the cited surface where the clause names one — not a generic "monitor for anomalies". An opt-out ("no detection surface applies") must carry its justification; a bare statement is an unevidenced absence claim, a defect under item 4's standard. A signal that names no real surface, or contradicts what the repository's telemetry actually does, is a defect — severity follows how misleading it would be to a blue-team reader.
 
 ### 9. Structure and consistency
 - Sections present and in OUT-1 order.
@@ -262,6 +265,8 @@ QA AUDIT MANIFEST
 - threat_narrative_headings_valid: <yes|no — '### Group:' headings remaining?>
 - scope_under_enumerated: <n — findings stating a count higher than their affected citations>
 - scope_missing_classification: <n — exhaustive findings without per-member data class>
+- detection_guidance_presence: <n of n register rows carrying a detection clause — presence swept on every row, unsampled>
+- detection_guidance_quality: <n of n sampled — Critical/High all, Medium every 5th (the citation_sampling positions), Low not sampled; each sampled signal confirmed concrete and grounded in the repository's logging/telemetry surfaces>
 - defects_critical: <n>   # would mislead a risk decision
 - defects_major: <n>      # requirement violation
 - defects_minor: <n>      # style, register, consistency
@@ -293,7 +298,8 @@ identical whether you checked everything or almost nothing. The remaining
 fields (`manifest_counts_reconciled`, `summary_pointers_valid`,
 `questions_to_verify_answered`, `mfe_realtime_categories_covered`,
 `threat_narrative_headings_valid`, `scope_under_enumerated`,
-`scope_missing_classification`, `external_citations`) are not in that
+`scope_missing_classification`, `external_citations`,
+`detection_guidance_presence`, `detection_guidance_quality`) are not in that
 line: any violation of these already produces its own `DEFECTS` entry with
 a citation, so they add no defect information a reader would otherwise
 miss, and it is `DEFECTS` — not these summary counts — that Step 6d actually

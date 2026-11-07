@@ -200,11 +200,17 @@ subpoint is not (the `Honesty about coverage` rules in the agent profiles and th
 document).
 
 **Business Context** — a table of `context.json`'s `fields` (`application_type`,
-`exposure`, `operators`, `data_classes`): value, `source` (`confirmed`/`inferred`),
-and the confirmation date if confirmed. A field with `source: inferred` states
-plainly that confirmation is outstanding, rather than presenting the inference as
-settled. If `context.json` does not exist yet, state "No confirmed business
-context — this run used Discovery's inference only" rather than omitting the table.
+`exposure`, `operators`, `data_classes`, and `assets` when present): value,
+`source` (`confirmed`/`inferred`), and the confirmation date if confirmed. A
+field with `source: inferred` states plainly that confirmation is outstanding,
+rather than presenting the inference as settled. If `context.json` does not
+exist yet, state "No confirmed business context — this run used Discovery's
+inference only" rather than omitting the table. Where `fields.assets` entries
+declare `criticality` (`crown-jewel`/`standard`/`low`), state each asset's
+declared value — it is user-owned business judgement that informed Impact
+reasoning, deliberately distinct from the risk rating, and where no asset
+declares criticality say so rather than letting the reader assume the assets
+were assessed.
 
 **Confirmation Age** — days between `context.json`'s `confirmed_on` and the review
 date, or "never confirmed" if `confirmed_on` is null.
@@ -253,7 +259,7 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
 ```markdown
 | ID | Status | Component | Category | Defect Class | Actor | Finding | Narrative | Evidence | L | I | Risk | Mitigation | Effort |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| SR-a3f81b2c04 | New | Order API | API1:2023, A01:2025 | missing-tenant-predicate | other_tenant | **Order lookup accepts caller-supplied ID with no tenant predicate.** | The order detail route selects by `id` alone with no tenant or ownership check, so an authenticated caller can read another tenant's order by guessing or enumerating IDs. | `src/api/orders.ts:118` | High | High | **Critical** | Add the tenant predicate used at `OrderRepository.cs:132` to the lookup path | S |
+| SR-a3f81b2c04 | New | Order API | API1:2023, A01:2025 | missing-tenant-predicate | other_tenant | **Order lookup accepts caller-supplied ID with no tenant predicate.** | The order detail route selects by `id` alone with no tenant or ownership check, so an authenticated caller can read another tenant's order by guessing or enumerating IDs. | `src/api/orders.ts:118` | High | High | **Critical** | Add the tenant predicate used at `OrderRepository.cs:132` to the lookup path; alert on the order-read audit log when the resolved `tenant_id` differs from the caller's | S |
 ```
 
 - `L` = Likelihood, `I` = Impact. Keep the abbreviations; full words make the table unreadable.
@@ -278,6 +284,13 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
   is no "Threat Narrative by Component" section to expand into — this cell is the full
   narrative, not a summary of one. Never leave this cell empty or restate `Finding` in
   different words.
+- **`Mitigation` carries detection guidance.** Every row names the detection signal
+  that would evidence exploitation or its recurrence — a concrete log line, metric,
+  alert, or detection rule grounded in the repository's actual logging and telemetry
+  surfaces — or states explicitly that no detection surface applies, with the
+  justification. The clause rides inside the existing cell: the register gains no
+  column and `findings.json` gains no field. See "Detection guidance" in
+  `references/evidence-rules.md`.
 - Every row's `ID` must exist in `findings.json`, and vice versa.
 - Where a finding affects several locations that each need their own fix, the `Evidence` cell carries two or three citations plus `and N further, listed in <section>`. The complete list is mandatory in `findings.json` `evidence[]` and in the affected-locations table below the register — the table's width budget is never a reason to leave a location unnamed. See "Illustrative evidence vs exhaustive scope" in `references/evidence-rules.md`.
 - A literal `|` inside a table cell (for example inside `local|ci` or a code token) must be escaped as `&#124;` or wrapped in `<code>...</code>`, or the validator will report an extra column — this rule still applies with the wider table.
@@ -408,6 +421,19 @@ States: any analysis degradation encountered (unreadable sources, a content
 scan that hit its sampled-mode cap, subagent coverage gaps declared in
 manifests) and any limitation a reader needs to weigh the findings against —
 stated plainly rather than silently absent.
+
+Every run also carries the dependency-vulnerability disclosure here, whether
+or not any dependency finding exists: dependency-vulnerability assessment is
+**out of scope** — the `reachable-vulnerable-dependency` and
+`known-exploited-dependency` defect classes are deprecated because the plugin
+performs no advisory lookups (OUT-14). The third-party package inventory *is*
+captured — `arch-graph.json` `package` nodes carry `package_coordinates`
+(ecosystem, name, version, direct vs transitive, `resolved_via`) — and the
+intended path is the SBOM export (`export_sbom.py`, CycloneDX JSON) consumed
+by a downstream vulnerability scanner. State plainly that the absence of
+dependency findings in this report must not be read as the absence of
+vulnerable dependencies; `validate_report.py` fails a report whose Coverage
+and Limitations subsection does not carry this disclosure.
 
 ### Outstanding QA Defects
 Defects the QA gate raised that were not fixed in the remediation round, recorded

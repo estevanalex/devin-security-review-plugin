@@ -354,7 +354,9 @@ clearly distinct, also emit a full `assets` object (same shape as
 `arch-graph-schema.json`'s `assets[]` items) with `stored_in` set to the store
 names or graph node IDs if known. `identify_assets.py` resolves store names to
 graph node IDs; every proposed asset needs `evidence`, `worst_case`, `data_classes`,
-and `name`. Default source is `declared_only`.
+and `name`. Default source is `declared_only`. Never set `criticality` on a
+proposed asset — it is human-declared via `context.json` only, not something
+Discovery infers.
 
 ### 7. Security-control deep sweep (OUT-10 enrichment)
 

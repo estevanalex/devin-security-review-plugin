@@ -276,7 +276,11 @@ Application` and move on.
 
 3. **Impact must follow the data classification.** If Discovery found no PII in a store, a finding about that store cannot claim PII exposure. Unsupported impact inflation is the fastest way to make a register untrustworthy.
 
+   3a. **Declared asset criticality informs Impact; it never replaces classification.** An `arch-graph.json` `assets[]` entry carrying `criticality` (`crown-jewel`/`standard`/`low` — human-declared via `context.json`, propagated by `identify_assets.py`) may move Impact one band per `references/risk-matrix.md`'s "Declared asset criticality" rule: crown-jewel upward where the business consequence exceeds what the data classes show, low downward only where the classes already support it. Name the asset and its criticality in the Impact rationale, state the business reason, and where the label moved the rating say so in `description` too so the register's Narrative column carries it. Criticality is never a substitute for a classified data class, and an asset with no declared criticality scores exactly as before.
+
 4. **Mitigations must be repo-state-aware (OUT-8).** Recommend the *smallest* change that closes the gap, building on a pattern that already exists in the repository — cite it. Do not recommend architectural rewrites ("implement zero trust", "adopt a service mesh") where an incremental fix exists. Where genuinely nothing exists to extend, flag **"greenfield control, no existing pattern to extend"**.
+
+   Every mitigation also carries **detection guidance** inside `mitigation.recommendation` — the clause renders in the register's `Mitigation` cell and flows into `findings.json` and the SARIF/work-item exports unchanged; no schema field is added. Name the concrete detection signal that would evidence exploitation or its recurrence — a log line, metric, alert, or detection rule grounded in the repository's actual logging and telemetry surfaces — or state explicitly that no detection surface applies, with a one-line justification. See "Detection guidance" in `references/evidence-rules.md`.
 
 5. **Cite framework IDs with their year.** `A05:2025`, `API1:2023`, `LLM08:2026`, `ASI03`, `AML.T0051`, `T1552.001`, MAESTRO `L2`. An unqualified `LLM07` is ambiguous across editions. Use exact ATLAS IDs from the bundled catalogue — never invent or approximate one.
 
@@ -374,6 +378,7 @@ the checks below instead.)
 7. **Every finding has a non-empty `evidence[]` and `reachable_by[]`.** `evidence[0]` must cite a real repo file (`path:line` or `path#key`). `reachable_by[]` is a *required key* on every single finding object — never omit it, never emit `null`, no empty array, no invented actor — and it must contain only the eight canonical actor IDs from `references/threat-actors.md`.
 8. **Every exhaustive-scope finding has one evidence entry per `scope.affected_count`.** If the count is 6, there must be 6 `role: "affected"` evidence entries; otherwise change `scope.kind` to `"illustrative"`.
 9. **Do not emit C0 control characters.** The Markdown section, `findings.json`, and manifest files must contain only printable characters, tab, and newline. `\x07` (bell), `\x0b` (vertical tab), `\x0c` (form feed) and similar C0 control codes corrupt file paths and citations and will cause the QA gate to fail.
+10. **Every finding's `mitigation.recommendation` carries the detection clause** — a concrete detection signal grounded in the repository's logging/telemetry surfaces, or an explicit "no detection surface applies" with justification (rule 4; `references/evidence-rules.md` "Detection guidance").
 
 The orchestrator will run `aggregate_threat_groups.py` to collect per-group outputs
 and then the threat-model QA subagent to consolidate them. Your per-group output is
