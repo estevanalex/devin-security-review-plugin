@@ -14,6 +14,8 @@ This is the **development repository** for the `security-architecture-review` De
 | `evaluation/` | The plugin's own scoring harness and synthetic test-repository corpora. | No |
 | `tools/` | Dev-only CLI utilities: the plugin-structure validator (`validate-sec-review-plugin.py`) and the evaluation harness (`evaluate.py`, `ci.py`, `materialise_corpus.py`). | No |
 | `tests/` | Regression tests for the scripts under `plugin/scripts/`. | No |
+| `ROADMAP.md` | Approved improvement plan for the next release — dev-only work items with blocking edges. | No |
+| `GLOSSARY.md` | Canonical domain vocabulary for this repository. | No |
 
 ## Why the split
 

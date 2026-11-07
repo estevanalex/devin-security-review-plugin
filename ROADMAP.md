@@ -1,163 +1,223 @@
 # Security Architecture Review Plugin — Roadmap
 
-Consolidated from the roadmap grilling session of 2026-09-30
-(`todo/roadmap-grilling-session.md`). Development-only material like
-`decisions.md` — never ships to `plugin/`.
+**Status:** improvement proposals evaluated and **approved** (grilling
+session, all recommendations accepted with the shapes recorded below).
+This file is the committed work plan. Development-only — never ships to
+`plugin/`.
 
-Two horizons, settled at Q1:
+Delivery shape (settled): themed commits on one branch; a single version
+bump to `0.2.0` when the batch lands, applying the AGENTS.md sync rules
+(`plugin.json`, every `SKILL.md` version + changelog, `plugin/README.md`
+table, `CHANGELOG.md`, requirements Status, `decisions.md`). Contract
+amendments are called out per item; `decisions.md` gains a mechanism entry
+for each shipped item at implementation time.
 
-- **v1.x — correctness and adoption.** Finish declared-but-unmeasured
-  evaluation work, consolidate the contract, close recorded defects.
-- **v2.0 — platform surface.** SARIF, CI exit codes, work-item export,
-  portfolio backlog.
-
-Governing decisions:
-
-- **Debt before features** (Q2): new capability gates on finishing the
-  unmeasured evaluation work.
-- **Contract hygiene** (Q24): OUT amendments land in
-  `security-architecture-review-plugin-requirements.md` only when the
-  corresponding work package ships — no unbuilt promises in the contract.
-- **OUT-14 stays absolute** (Q6): no egress re-opening; the advisory-feed
-  question is off the tree.
-- **Supported surface is local** (Q7/Q17): CLI and Devin Desktop only for
-  v1.x, formalised as a new OUT-* boundary requirement — plugin hooks are
-  documented fail-open elsewhere, which would silently void OUT-11.
-- **Canonical vocabulary** (Q9): "triage baseline" (user decisions) vs
-  "evaluation baseline" (accepted corpus scores); "hard gate" (CI) vs
-  "quality gate" (OUT-17's explicitly fail-soft reporting gate).
-- **Release branch** (2026-10-05): all work for this release accumulates on
-  `release/1.1.0`; no PR merges to `main` — the release is merged manually
-  after live testing. Every PR targets `release/1.1.0`.
-- **Adjudication ruling** (2026-10-05): a defect the repository grants is a
-  finding even when nothing in the repository exercises it — absent wiring
-  (executor/dispatcher/caller/ingress) is deployment context, handled via
-  `Inferred, not confirmed` + `coverage_gaps`, not rejection. Implemented on
-  `wp-a/adjudication-reachability` (threat-actors.md rule 6 + mirrors).
-- **Privacy lens parked** (2026-10-05): LINDDUN-class privacy threat
-  modelling stays out until a real review target is confirmed to process
-  PII.
+Execution order is dependency-driven: measurement first (its result gates
+trust in the ID contract), then interop, findings quality, self-protection,
+evaluation rigour, housekeeping.
 
 ---
 
-## WP-A — v1.x: finish the measurement debt
+## Wave 1 — Trust foundations
 
-- [x] Run the four unrun corpora in order: `agentic-langgraph` (only corpus
-      exercising the agentic stack — ATLAS, MAESTRO, LLM/Agentic OWASP) →
-      `dotnet-solution` → `python-fastapi` → `mono-node-ts`. Score each with
-      `tools/evaluate.py`; baseline only explainable numbers.
-      - All four run (2026-10-05, child sessions; emulated subagent
-        profiles): `agentic-langgraph` re-run PASS 3/3 post-adjudication-fix
-        (prior run FAIL 1/3), `dotnet-solution` PASS 2/2 after the MNF
-        line-anchor fix, `python-fastapi` PASS 4/4, `mono-node-ts` PASS 2/2.
-        Results committed under `evaluation/results/` on `wp-a/corpus-runs`.
-- [x] Measure `expect_id_stability` — second run per corpus against
-      `--baseline`; recorded in `evaluation/baseline.json`'s `id_stability`
-      section: **5/72 (~7%) overall** (dotnet 5/11, the others 0). Diagnosis:
-      the `component | defect_class | anchor` hash drifts on component naming
-      and anchor line ranges — direct evidence for WP-B's ID-anchor rebase
-      (hash defect_class + file-only anchor). Two run-2 gates failed on
-      `max_total_findings` budget (over-generation under inline emulation),
-      not recall or FP.
-- [x] Close the two unverified baseline defects with a regression test each
-      under `tests/` (Q22 closure criteria):
-      - `verify_threat_groups.py` row-count check must not count
-        'Affected locations' subtables as register rows.
-      - `finalize_report.py` Components-Assessed dedup must scan beyond the
-        5000-char window after the Findings Register heading.
-      - A passing reproduction closes the defect and guards the fix; note
-        it in `decisions.md`.
-      - Done on `wp-a/defect-regression-tests` (tests + decisions note),
-        plus the newly-found defects closed the same way:
-        `sec_review.py` flag-shape crash + framework dedupe, and
-        `verify_manifest.py` mojibake repair (all regression-tested).
+### W1.1 Re-measure finding-ID stability under schema 3.0 (was A2)
 
-Dependency: the `expected_units`/`derived_units` harness field ships in
-WP-B's schema 3.0 — the units gate activates once the field exists.
+`evaluation/baseline.json` `id_stability` still records the v2-basis ~7%
+measurement that motivated the rebase; no post-change numbers exist. Run
+each corpus a second time, score with `tools/evaluate.py --baseline`,
+record whether `defect_class | file-anchor` actually stabilised IDs.
 
-## WP-B — v1.x: contract consolidation
+- **Touches:** `evaluation/baseline.json`, `evaluation/results/`.
+- **Contract:** none. **Effort:** S.
+- **Gate:** if stability did not improve materially, revisit the ID basis
+  before building consumer-facing features on it.
 
-- [x] **`findings.json` `schema_version` "3.0"** — one bump, one migration
-      note (Q11):
-      - Finding-ID anchors rebased to `defect_class | evidence[0] anchor`
-        (file-level — component dropped after ~7% measured stability, 5/72);
-        deterministic salts on same-basis collisions. `PR #954111`.
-      - `derived_units`/`blast_radius` top-level fields the evaluation
-        harness already reads.
-      - `risk_after_mitigation` — the model's expected rating-if-mitigated
-        (residual risk; the human `accepted-risk` stays the triage term).
-      - `cwe[]` — required-when-mapped per the `defect-classes.md` CWE
-        column.
-      - `verification` — per-finding "what proves the fix worked" hint.
-      - `ISO-27001` admitted in `categories[].framework` for the crosswalk.
-      - SARIF export plumbing deferred — the field set is a superset SARIF
-        needs (id/rating/anchor/CWE); WP-D adds the exporter itself.
-- [x] **Objectives-sync contract additions** (from
-      `todo/objectives-sync-review.md`, all WP-B):
-      - CWE column in `defect-classes.md` + pinned
-        `references/frameworks/iso-27001-annex-a.md` carrying the
-        defect-class→control crosswalk, cited via `categories`. `PR #954114`.
-      - Exec Summary gains the deterministic residual-risk roll-up
-        (current rating vs expected-if-all-mitigations-land) — OUT-10
-        amendment; `residual_risk_rollup.py` computes it from findings.json.
-        `PR #954112`.
-      - "No CVSS" written into the requirements doc as a stated decision
-        (OUT-7), so its absence reads as designed.
-- [x] **Baseline migration tool** (Q23, `migrate_baseline.py` precedent):
-      `--to v3` recomputes each stored triage decision's ID via a bridge
-      findings.json; underivable IDs preserved verbatim, marked `legacy` —
-      never dropped, per OUT-4. `PR #954111`.
-- [x] **Vocabulary pinning** (Q9): canonical terms applied across
-      requirements, `decisions.md`, `plugin/docs/`, `plugin/skills/` and
-      `evaluation/README.md`; recorded as decisions.md entry 2. `PR #954114`.
-- [x] **Local-surface OUT requirement** (Q17): OUT-21 in §3 Boundaries —
-      supported surface = local Devin CLI/Desktop agents. `PR #954112`.
-- [x] **Framework currency teeth** (Q25): `tools/validate-sec-review-plugin.py`
-      warns on expired `review-by` dates (frameworks README currency table +
-      in-file headers); refresh checklist in `docs/extending.md`. `PR #954112`.
-- [ ] **Raise the Adaptive-orchestrator defect upstream** via `/bug`
-      (Q13): field evidence points at plugin-cached skills losing `model:`
-      or `--model` precedence — CLI-side; keep detect-and-warn as interim.
+### W1.2 SBOM export — `export_sbom.py` → CycloneDX (was A1, scope decided)
 
-## WP-C — v1.x/v2.0 bridge: incremental review + triage loop
+Read-only transform of `arch-graph.json` (`<out>/.work/arch-graph.json`,
+`--graph` input matching the other consumers' file-arg pattern) to CycloneDX
+JSON covering **third-party packages only** — `package_coordinates`
+{ecosystem, name, version, direct, resolved_via} → purl/components +
+dependency graph. First-party arch-graph nodes are out of scope for v1
+(additive later if portfolio consumers want them). Spec version pinned at
+implementation (1.5 preferred for consumer compatibility).
 
-- [x] **`review --since <ref>`** (Q12/Q20): `review` flag extending
-      OUT-18. Default diff basis = merge-base against `@{upstream}`,
-      explicit ref override; local-only, fail-closed when unresolvable.
-      `preflight.py` writes `.work/diff-scope.json`; component groups
-      become the assessed set; findings outside the diff carry forward
-      (never `Resolved` without re-assessment). Third discovery mode
-      `diff` in OUT-16; `findings.json` gains no fields. `PR #954394`.
-- [x] **`triage` skill** (Q14/Q21): separate skill, layered interface —
-      bare `/security-architecture-review:triage` walks pending
-      New/Persisting findings interactively;
-      `--id SR-… --decision accepted-risk --reason … --owner …` scripts
-      single decisions. Both append to the triage `baseline.json` through
-      the same path (`scripts/record_decision.py`).
+- **Touches:** new `plugin/scripts/export_sbom.py`, new
+  `plugin/references/*-schema.json` for the output, `plugin/docs/scripts.md`
+  row, `plugin/docs/ci.md` consumer note, `tests/test_export_sbom.py`,
+  **OUT-19 amendment** (fifth bundled consumer).
+- **Contract:** OUT-19. **Effort:** M. **Risk:** low — emit-only.
 
-## WP-D — v2.0: platform surface
+### W1.3 Dependency-vulnerability disclosure (was A3c)
 
-- [x] **SARIF export** (Q15): findings only — stable IDs as `fingerprints`,
-      evidence anchors as `locations`. Attack paths have no clean SARIF
-      representation; report-only. `scripts/export_sarif.py`; delta status
-      rides `baselineState`, Accepted carries an external suppression.
-- [x] **CI recipe + exit codes** (Q16): documented `devin -p` headless
-      invocation. Non-zero on quality-gate failure or any *new* finding
-      ≥ High; `Persisting`/`Resolved`/`Accepted`/`previous_missing` warn,
-      never fail. `scripts/ci_gate.py` + `docs/ci.md`.
-- [x] **Work-item export** (Q8): `scripts/export_workitems.py` emits
-      POST-ready Azure Boards payloads (emit-only per OUT-14 — posting is
-      the consumer's pipeline step; `SR-<id>` tag is the dedup key).
-      `PR #955548`.
-- [x] **Portfolio aggregation** (Q18): `scripts/portfolio_rollup.py` —
-      deterministic cross-repo `findings.json` roll-up (explicit paths or
-      `--dir` discovery). `PR #955548`.
+Every report's coverage disclosure states plainly that
+`reachable-vulnerable-dependency` / `known-exploited-dependency` are out of
+scope (no advisory feed, OUT-14) and that the SBOM export + a downstream
+scanner is the intended path — "no dep-vuln findings" must never read as
+"no vulnerable dependencies".
 
-## Explicitly not on the roadmap
+- **Touches:** `plugin/references/report-template.md` coverage section,
+  `plugin/references/evidence-rules.md` if needed, agent/skill mirrors per
+  AGENTS.md sync rule.
+- **Contract:** none (disclosure wording). **Effort:** XS.
 
-- Dependency-advisory egress or any network path — OUT-14 absolute (Q6).
-- Cloud-session support beyond the declared limitation (Q7).
-- Auto-remediation, penetration testing, live-environment scanning —
-  already out of scope in the requirements doc.
-- Attack-chain candidate generation — cut with measured ~1% yield; organic
-  QA-confirmed paths are the standing mechanism.
+---
+
+## Wave 2 — Findings quality
+
+### W2.1 Detection guidance — prose level (was B1a)
+
+Mitigation/narrative guidance requires naming the detection signal that
+would evidence exploitation (log line, metric, alert) or stating "no
+detection surface applicable"; the QA audit samples for it. No schema
+field — machine-readable detection data only on proven consumer demand.
+
+- **Touches:** `plugin/references/evidence-rules.md`,
+  `plugin/references/report-template.md`, matching agent/skill guidance.
+- **Contract:** none. **Effort:** S.
+
+### W2.2 Asset criticality — context.json input (was B2, shape decided)
+
+Optional `criticality` on `context.json` `assets[]` with enum
+**`crown-jewel | standard | low`** — deliberately not `high|medium|low`,
+which already means risk rating. Feeds Impact reasoning in threat-model/QA
+passes and report narrative; absent ⇒ current behaviour, disclosed.
+`findings.json` unchanged — no schema bump; emission only on consumer
+demand. Requires consumers to actually maintain `context.json` to earn its
+keep.
+
+- **Touches:** `plugin/references/context-schema.json`,
+  `plugin/references/risk-matrix.md`,
+  `plugin/references/discovery/data-classification.md`, threat-model
+  agent/skill guidance, `plugin/docs/usage.md` context.json docs.
+- **Contract:** context-schema (optional field — verify whether an OUT-18
+  note is warranted at implementation). **Effort:** S–M.
+
+### W2.3 Compliance crosswalks — NIST CSF 2.0 + SOC 2 (was B3, both approved)
+
+Two pinned reference files under `plugin/references/frameworks/` in the
+same pattern as `iso-27001-annex-a.md`: `nist-csf-2.0.md` (functions →
+defect-class mapping) and `soc2-cc.md` (Trust Services Criteria →
+defect-class mapping), each with pinned version/retrieval/review-by dates.
+Admit both in `categories[].framework` where the schema allows; update
+`frameworks/README.md` currency table and `plugin/docs/frameworks.md`.
+
+- **Touches:** two new reference files, `frameworks/README.md`,
+  `docs/frameworks.md`, possibly `findings-schema.json` framework enum +
+  `defect-classes.md`.
+- **Contract:** possible schema enum note. **Effort:** S each.
+
+### W2.4 OWASP ASVS verification reference (was B4)
+
+Pinned subset `plugin/references/frameworks/owasp-asvs.md` (latest stable
+at implementation time, per corpus convention) so each finding's
+`verification` hint can cite a stable requirement ID (`ASVS V4.x`).
+
+- **Touches:** new reference file, `frameworks/README.md`, agent/skill
+  verification-field guidance.
+- **Contract:** none. **Effort:** S–M.
+
+---
+
+## Wave 3 — Plugin self-protection
+
+### W3.1 Guard-presence probe (was D1, fail-loud approved)
+
+At `init`/preflight, verify the write guard is actually armed for this
+session — hook registered, sentinel writable, matcher covers the session's
+write tools. **Fail loudly** (abort) on a determined-unsupported surface
+*and* on an inconclusive probe, per the OUT-11 fail-closed principle;
+downgrade-with-disclosure is the fallback only if Desktop probing proves
+unreliable in practice.
+
+- **Touches:** `preflight.py` or `sec_review.py init`, possibly
+  `hook_guard.py --probe`, `plugin/docs/guardrails.md`, **OUT-21 wording**
+  if behaviour shifts from "out of scope" to "detected and refused".
+- **Contract:** OUT-21 possibly. **Effort:** S–M. **Risk:** medium —
+  false refusals on supported surfaces; test on CLI and Desktop.
+
+### W3.2 Exec-call telemetry — disclose only (was D2b)
+
+Count exec-tool calls observed during a run and disclose the count in the
+report's coverage section ("target-code execution is instruction-bound,
+not mechanically enforced"). No enforcement — a scoped exec denylist is
+parked until a dedicated legit-vs-illegit exec test corpus exists (a wrong
+deny breaks every review).
+
+- **Touches:** hook or driver counting, report-template coverage section,
+  `docs/guardrails.md` residual-gap note updated.
+- **Contract:** none. **Effort:** S.
+
+---
+
+## Wave 4 — Evaluation rigour
+
+### W4.1 Diff/sampled-mode corpus eval (was C1, harness first)
+
+Extend the evaluation harness to run existing corpora under `--since`
+(synthetic diff basis) and forced `sampled` mode; assert the scoped
+disclosure, excluded-component lists and carry-forward semantics appear
+and scores stay honest. Reuses existing ground truth — no new corpus.
+
+- **Touches:** `tools/evaluate.py` or a sibling, `evaluation/baseline.json`
+  entries for the new modes.
+- **Contract:** none (evaluation-only). **Effort:** S–M.
+
+### W4.2 `terraform-iac` corpus (was C1)
+
+New synthetic corpus with planted IaC-plane findings: exposure keys,
+state-file adjacency, unpinned providers, public buckets — exercising the
+secrets/IaC discovery paths end-to-end.
+
+- **Touches:** `evaluation/corpora/terraform-iac/`, `expected.json`,
+  `evaluation/baseline.json`.
+- **Contract:** none. **Effort:** M.
+
+### W4.3 Adversarial corpus extensions (was C3)
+
+Extend `prompt-injection-repo` with obfuscated finding shapes: findings in
+minified/generated code, base64-encoded config blobs, citations split
+across files — measuring whether citation discipline degrades under
+evasion.
+
+- **Touches:** `evaluation/corpora/prompt-injection-repo/`,
+  `expected.json`, baseline entry.
+- **Contract:** none. **Effort:** S.
+
+---
+
+## Wave 5 — Housekeeping
+
+- **W5.1 `tools/run_tests.py`** — discovers and runs all `tests/test_*.py`,
+  reports per-file pass/fail. No pytest migration. Effort XS.
+- **W5.2 `--previous` documentation** — verified: `sec_review.py`
+  auto-passes `--previous <out>/findings.json` when present, so delta is
+  automatic within the same `--out`; document that in `docs/usage.md` and
+  defer a user-facing flag until a cross-location consumer exists.
+  Effort XS.
+
+---
+
+## Parked with explicit triggers (not rejected — revisit on evidence)
+
+| Item | Trigger to revive |
+|---|---|
+| Bundled advisory snapshot (A3b) | Evidence of consumers without vuln scanners |
+| `detection` schema field (B1b) | Consumer asks for machine-readable detection data |
+| Criticality in `findings.json` (B2b) | Consumer demand → schema 3.1 |
+| Non-Azure work-item emitters (A4) | A real Jira/GitHub Issues consumer |
+| LINDDUN privacy lens (C2) | Confirmed PII-processing review target |
+| `api-first` / serverless corpora | Target-shape demand |
+| Framework expansion: SAMM, CSA CCM, MASVS (E2) | Consumer demand per framework |
+| Scoped exec enforcement (D2a) | Dedicated legit-vs-illegit exec test corpus |
+
+## Rejected (recorded so they are not re-proposed)
+
+- HTML/PDF report export — Markdown+Mermaid is the contract.
+- Auto-remediation / code-writing — findings only is the design.
+- Live advisory/framework fetch — OUT-14 absolute; pinned offline corpora
+  are the only compliant path.
+- Attack-chain candidate generator revival — measured ~1% yield; organic
+  QA-confirmed paths stay.
+- Jira/Slack/notification integrations — consumer-pipeline concerns.
+- Penetration testing / dynamic analysis — out of scope by design.
