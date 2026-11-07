@@ -313,6 +313,15 @@ cite it. No architectural rewrites where an incremental fix exists. Flag
 **"greenfield control, no existing pattern to extend"** where nothing exists to
 build on.
 
+Every mitigation also carries **detection guidance** inside
+`mitigation.recommendation` — it renders in the register's `Mitigation` cell and
+flows into `findings.json` and the SARIF/work-item exports unchanged; no schema
+field is added. Name the concrete detection signal that would evidence
+exploitation or its recurrence — a log line, metric, alert, or detection rule
+grounded in the repository's actual logging and telemetry surfaces — or state
+explicitly that no detection surface applies, with a one-line justification. See
+"Detection guidance" in `references/evidence-rules.md`.
+
 ### 6. Write the three output files
 
 1. `<work_dir>/threat-model-summary.md` — the Threat Model section and the Active Findings register table, in the fixed column order.

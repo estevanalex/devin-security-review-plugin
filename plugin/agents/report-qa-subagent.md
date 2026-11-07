@@ -159,6 +159,8 @@ Work through every item and report against each.
 - Are architectural rewrites recommended where an incremental fix exists?
 - Where an existing repository pattern is cited as the basis, does that pattern actually exist at the cited location?
 - Are greenfield recommendations flagged as such?
+- **Detection guidance — presence sweep.** Every register row's `Mitigation` cell must carry a detection clause: a concrete detection signal (log line, metric, alert, or detection rule) or an explicit "no detection surface applies" with justification (`references/evidence-rules.md`, "Detection guidance"). Sweep **every** row — it is one cell per finding and needs no file reads — and record the count in the manifest. A row with no detection clause at all is a defect on any finding, sampled or not.
+- **Detection guidance — quality sample.** For the sampled findings (the citation-sampling positions: all `Critical`/`High`, every 5th `Medium` in register order; `Low` not sampled — declare it), judge whether the named signal is *concrete and grounded*: it should name a logging or telemetry surface the repository actually runs (an audit log, a metric, an existing alert, a detection rule) — open the cited surface where the clause names one — not a generic "monitor for anomalies". An opt-out ("no detection surface applies") must carry its justification; a bare statement is an unevidenced absence claim, a defect under item 4's standard. A signal that names no real surface, or contradicts what the repository's telemetry actually does, is a defect — severity follows how misleading it would be to a blue-team reader.
 
 ### 9. Structure and consistency
 - Sections present and in OUT-1 order.
@@ -262,6 +264,8 @@ QA AUDIT MANIFEST
 - threat_narrative_headings_valid: <yes|no — '### Group:' headings remaining?>
 - scope_under_enumerated: <n — findings stating a count higher than their affected citations>
 - scope_missing_classification: <n — exhaustive findings without per-member data class>
+- detection_guidance_presence: <n of n register rows carrying a detection clause — presence swept on every row, unsampled>
+- detection_guidance_quality: <n of n sampled — Critical/High all, Medium every 5th (the citation_sampling positions), Low not sampled; each sampled signal confirmed concrete and grounded in the repository's logging/telemetry surfaces>
 - defects_critical: <n>   # would mislead a risk decision
 - defects_major: <n>      # requirement violation
 - defects_minor: <n>      # style, register, consistency
@@ -293,7 +297,8 @@ identical whether you checked everything or almost nothing. The remaining
 fields (`manifest_counts_reconciled`, `summary_pointers_valid`,
 `questions_to_verify_answered`, `mfe_realtime_categories_covered`,
 `threat_narrative_headings_valid`, `scope_under_enumerated`,
-`scope_missing_classification`, `external_citations`) are not in that
+`scope_missing_classification`, `external_citations`,
+`detection_guidance_presence`, `detection_guidance_quality`) are not in that
 line: any violation of these already produces its own `DEFECTS` entry with
 a citation, so they add no defect information a reader would otherwise
 miss, and it is `DEFECTS` — not these summary counts — that Step 6d actually

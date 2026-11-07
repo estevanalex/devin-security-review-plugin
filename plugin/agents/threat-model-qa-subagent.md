@@ -384,6 +384,15 @@ the gap, building on an existing repository pattern where one exists. Cite the
 existing pattern. Where nothing exists to extend, flag the recommendation as
 "greenfield control, no existing pattern to extend".
 
+Every mitigation must also carry **detection guidance** — a concrete detection
+signal grounded in the repository's actual logging and telemetry surfaces, or an
+explicit "no detection surface applies" with justification
+(`references/evidence-rules.md`, "Detection guidance"). When you merge findings
+or rewrite a `mitigation.recommendation`, carry the strongest detection clause
+forward and fill the gap where a per-group mitigation lacked one — consolidation
+is the last point where the clause can be added cheaply. The clause stays inside
+`mitigation.recommendation`; no schema field is added.
+
 If the same fix applies to many locations, use the affected-locations table to name
 every one, and the mitigation can say "apply <pattern> to the N locations in the table
 above". The table must be present for exhaustive-scope findings.
@@ -627,6 +636,7 @@ Before returning, verify:
   No final `AP-<hash>` IDs are present; all attack-path IDs are `AP-PENDING-*`.
   No rejected candidate appears anywhere in the output.
 - **Every finding has a non-empty `evidence[]` and `reachable_by[]` and a valid `defect_class`.** Do not emit a finding with no evidence, an empty actor list, or a `defect_class` outside `references/defect-classes.md`.
+- **Every finding's `mitigation.recommendation` carries the detection clause** — a concrete detection signal grounded in the repository's logging/telemetry surfaces, or an explicit "no detection surface applies" with justification (`references/evidence-rules.md` "Detection guidance").
 - **Every exhaustive-scope finding has one `role: "affected"` evidence entry per `scope.affected_count`.** If the count is 6, there must be 6 affected entries; otherwise lower the count or change `scope.kind` to `"illustrative"`.
 - **Every `evidence[].reference` is a repo-relative source path that resolves to a real file under `repo_path`.** Use `glob` or `read` if you are unsure of the directory. Do not cite bare basenames (`File.cs:10`), generated work-dir files (`repo-index.json`, `discovery-manifest.json`), or JSON files by line number. Repair or drop any invalid reference and record a QA defect for the dropped citation.
 - **All manifest count fields are integers, not floats.** Convert any whole-number floats (`1.0`) to `1` before writing `threat-model-manifest.json`; non-whole floats are an error.
@@ -667,7 +677,8 @@ findings JSON in the conversation.
 7. **Report chains as chains.** Two Medium conditions that enable production compromise
    are one Critical finding, not two separate Mediums.
 8. **Mitigations must be repo-state-aware.** Cite an existing pattern or flag
-   greenfield.
+   greenfield — and carry the detection clause: a concrete detection signal or
+   an explicit "no detection surface applies" with justification.
 9. **Use tables to reduce narrative duplication.** Affected-locations tables,
    cross-component pattern tables, and framework-application matrices are preferred
    over repeated prose.
