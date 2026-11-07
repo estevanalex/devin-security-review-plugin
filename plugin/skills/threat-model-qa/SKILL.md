@@ -93,9 +93,18 @@ consolidated Threat Model section and findings register.
 4. **QA-check** references for every `Critical` and `High` finding and a sample of
    others. Open the cited files; reject or re-score unsupported claims.
 5. **Refine scoring rationale** so every `likelihood` and `impact` explains the score
-   rather than restating it.
+   rather than restating it — including any declared asset `criticality`
+   (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from
+   `context.json`) cited in an impact rationale, applied per
+   `references/risk-matrix.md`'s "Declared asset criticality" rule.
 6. **Refine mitigations** to be repo-state-aware: cite an existing pattern or flag
-   greenfield.
+   greenfield — and ensure each carries **detection guidance**: a concrete
+   detection signal grounded in the repository's actual logging and telemetry
+   surfaces, or an explicit "no detection surface applies" with justification
+   (`references/evidence-rules.md` "Detection guidance"). The clause lives inside
+   `mitigation.recommendation`; `findings.json` gains no field. When merging or
+   rewriting a mitigation, carry the strongest detection clause forward and fill
+   the gap where a per-group mitigation lacked one.
 7. **Write `### Controls Observed`** from `arch_graph_path`'s `controls[]` where
    `status == "enforced"`: name, kind, evidence, and what depends on it in
    reader-facing terms. A control that is `unpinned`/`disabled`/`absent` is an

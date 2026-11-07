@@ -27,15 +27,15 @@ makes the residual gap visible rather than closing it.
 Armed window
 ------------
 The counter is gated on the same sentinel that arms the write guard
-(``~/.devin/sec-review-active.json``): the file must exist, parse as a JSON
-object, and be within its ``ttl_seconds``. It deliberately does NOT apply
-``hook_guard``'s PID-liveness check: the sentinel records ``preflight.py``'s
-own PID, which exits seconds after arming, so PID liveness cannot
-distinguish "review still running" from "preflight exited" -- gating
-telemetry on it would silently disable counting for the whole review.
-Telemetry's failure mode is benign either way: ``preflight.py`` truncates
-the log when it arms a new run, so lines recorded against a stale sentinel
-are discarded before the next report is assembled.
+(``~/.devin/sec-review-active.json``) with the same predicate
+``hook_guard._load_sentinel`` now uses: the file must exist, parse as a
+JSON object, and be within its ``ttl_seconds``. (An earlier ``pid``
+liveness field was removed from the sentinel upstream — it recorded
+``preflight.py``'s own short-lived PID, which is dead before the first
+review write.) Telemetry's failure mode is benign either way:
+``preflight.py`` truncates the log when it arms a new run, so lines
+recorded against a stale sentinel are discarded before the next report
+is assembled.
 
 The log lives under ``~/.devin/sec-review/`` -- outside every write-guard
 root -- so a review subagent cannot forge or truncate it with the ``write``
@@ -58,8 +58,8 @@ EXEC_CALLS_LOG = Path.home() / ".devin" / "sec-review" / "exec-calls.log"
 def _active_sentinel() -> dict | None:
     """Return the sentinel dict while a review is armed, else None.
 
-    Presence + TTL only -- see the module docstring for why the sentinel's
-    ``pid`` field is not consulted. Any parse or I/O problem counts as
+    Presence + TTL only — the same predicate ``hook_guard._load_sentinel``
+    applies (see the module docstring). Any parse or I/O problem counts as
     "not armed": telemetry fails open to silence, never to a wrong number.
     """
     try:

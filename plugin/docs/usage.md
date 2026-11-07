@@ -57,6 +57,9 @@ Why both matter:
 /security-architecture-review:review --since main /path/to/repo
 /security-architecture-review:review --since
 
+# Force sampled coverage on a repository of any size (explicit-request narrowing)
+/security-architecture-review:review --sampled /path/to/repo
+
 # Combined
 /security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo
 
@@ -82,6 +85,46 @@ decision stated. `accepted-risk` and `false-positive` render the finding
 Re-running a review against the same output directory tracks delta automatically: when a previous run's `findings.json` is present there, the driver passes it as `--previous` to the aggregation and findings-state steps (`sec_review.py` wires this itself — there is no `--previous` flag on the review command). That is what produces the `New` / `Persisting` / `Resolved` / `Accepted` statuses and the report's "Resolved Since Last Review" section. The delta basis is always the `findings.json` in the same output directory — `<repo>/.devin/sec-review/` by default, or the `--out` directory — the same place this run's `findings.json` is written, so repeat runs delta against each other and `--out` relocates the whole chain.
 
 Pointing the delta at a `findings.json` in a *different* location is a deferred path with no current consumer; the underlying scripts (`aggregate_threat_groups.py`, `findings_state.py`) still accept `--previous` for direct invocation.
+
+## Business context (`context.json`)
+
+`<repo>/.devin/sec-review/context.json` is user-owned business context the
+review reads when present: application type, exposure, operators, data
+classes, and an optional `fields.assets[]` list. The plugin keeps it fresh
+through a six-state lifecycle (absent/fresh/stale-calendar/stale-drift/
+inferred/confirmed) maintained by `context_state.py`; `--interactive` runs
+pause to confirm inferred fields. Its absence is disclosed in the report —
+it never blocks a run.
+
+Each `fields.assets[]` entry follows the `arch-graph.json` asset shape and
+may carry an optional **`criticality`**:
+
+```json
+{
+  "id": "asset:orders",
+  "name": "Orders",
+  "data_classes": ["financial", "pii"],
+  "worst_case": "Exposure or manipulation of financial tenant data.",
+  "stored_in": ["datastore:orders"],
+  "criticality": "crown-jewel"
+}
+```
+
+- **Enum:** `crown-jewel` | `standard` | `low` — deliberately *not*
+  `high`/`medium`/`low`, which already mean risk ratings in the findings
+  register. `validate_user_inputs.py` flags any other value as an input
+  error before subagents run.
+- **Effect:** criticality feeds Impact reasoning in the threat-model and QA
+  passes and the report narrative — a `crown-jewel` asset can justify a
+  one-band Impact increase with a stated business reason, `low` a one-band
+  decrease only where the data classification already supports it.
+  `standard` scores the same as no criticality but records that a human
+  assessed the asset.
+- **Scope:** prose reasoning only. `criticality` is never emitted into
+  `findings.json`, and absent means current behaviour — existing
+  `context.json` files need no changes.
+- **Provenance:** only `context.json` assets may declare it; assets the
+  plugin infers or Discovery proposes never carry the field.
 
 ## Exporting findings
 
@@ -119,6 +162,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 | `--interactive` | Pause after the DFD step for confirmation or corrections, and again at final finding/attack-path triage. |
 | `--out <path>` | Write the report, work directory, and `findings.json` here instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repository regardless. |
 | `--since <ref>` | Diff-scoped review: new-finding derivation is scoped to the files changed since the merge-base of `<ref>` and `HEAD`. With no ref, the basis defaults to the merge-base against the upstream branch; a repo with no upstream must pass an explicit ref. Discovery and the DFD still describe the whole repository — only *new* findings are diff-scoped, and the run fails at preflight (rather than silently running full) when no basis resolves. No fetch is performed; only local refs are consulted. The report's Scope and Context records the basis ref, resolved SHA and the components excluded from new-finding derivation. |
+| `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run, and the report discloses partial coverage and its basis. |
 
 ## Positional argument
 

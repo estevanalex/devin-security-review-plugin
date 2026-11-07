@@ -135,6 +135,10 @@ a number is never baselined unexplained. `scout_repo.py` seeds the
 architecture graph from manifests and lockfiles (npm, pnpm, Cargo, and
 workspace detectors); a repo shape it cannot parse produces a sparse graph
 that downstream steps compensate for, not a failure.
+`tools/measure_id_stability.py` re-bases stored findings through
+`findings_state.py` and compares recomputed ID sets — the method used to
+re-measure ID stability after the schema-3.0 basis change without re-running
+the pipeline (a basis-level measurement, not a substitute for fresh runs).
 
 **Repository layout.** The shippable plugin lives in `plugin/`; everything
 else at the root (`decisions.md`, requirements, `CHANGELOG.md`,
@@ -199,9 +203,15 @@ same recurring set produces the same IDs regardless of register order.
 Findings carry optional `risk_after_mitigation`, `cwe[]` and `verification`;
 the register carries optional top-level `derived_units[]` and
 `blast_radius[]`. `defect-classes.md` pins the canonical CWE per class —
-the basis for `cwe[]`, required-when-mapped — and
-`references/frameworks/iso-27001-annex-a.md` is the defect-class →
-ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+the basis for `cwe[]`, required-when-mapped — and the
+`references/frameworks/` defect-class crosswalks map each class to the
+framework control it defeats for governance reporting:
+`iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md`
+(NIST CSF 2.0 subcategories) and `soc2-cc.md` (SOC 2 Trust Services
+Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
+`ISO-27001`, `NIST-CSF` and `SOC2-TSC`, and `validate_report.py`'s
+`FRAMEWORK_SOURCES` now checks cited IDs against all three corpora
+(ISO-27001 was previously enum-admitted but unchecked).
 `migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
 findings.json (`--to`, default `v3`); underivable entries carry forward
 verbatim, marked `legacy`, never dropped (OUT-4).
@@ -269,7 +279,94 @@ subsection lacks the elements — same severity class as the
 `previous_missing` disclosure check. No schema or OUT-* contract change:
 disclosure wording only (ROADMAP W1.3).
 
-### 7. Exec-call telemetry — disclose only
+### 7. Asset criticality (0.2.0 W2.2)
+
+`context.json` `fields.assets[]` entries accept an optional `criticality`
+with the closed enum `crown-jewel | standard | low` — deliberately not
+`high`/`medium`/`low`, which already mean risk ratings in
+`references/risk-matrix.md`. The label is human-declared business
+judgement: `validate_user_inputs.py` enforces the enum at Step 0,
+`identify_assets.py` propagates only valid values from *context* assets
+onto `arch-graph.json` `assets[]` (discovery-proposed and inferred assets
+can never self-declare it — the script drops and records invalid values in
+its stats output rather than propagating them), and
+`scope_graph.py`'s wholesale asset copy carries it into per-group scoped
+graphs unchanged. The threat-model and QA passes consume it as prose input
+to Impact reasoning — crown-jewel may justify a one-band Impact increase
+with a stated business reason, low a one-band decrease only where the data
+classification already supports it — and the report's Business Context
+subsection discloses declared values. `findings.json` is untouched: no
+schema field, no `schema_version` bump; emission into the register is
+demand-gated per the parked-items table. While extending
+`validate_context` to the `fields.*` shape the check actually validates
+(previously it looked for `application_type`/`exposure` at the top level,
+which no schema-conformant `context.json` has — every real file errored;
+the pipeline runs the check fail-soft so this was noise, not a gate).
+
+### 8. Evaluation mode gates and forced sampled mode
+
+`tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
+modes in addition to `full`. The mode is read from `findings.json`
+`review.mode` (or forced with `--mode`); mode results are collected under
+`evaluation/results/<corpus>-<mode>/` carrying the sibling artefacts the
+assertions consume — `diff-scope.json`, `previous-findings.json` (the
+register present before the `--since` run) and the report — and `--all`
+scores them automatically. Diff assertions cover basis ref/SHA disclosure,
+consistent excluded-component disclosure, carry-forward of out-of-diff
+previous findings (never `Resolved`, never dropped), no `New` finding
+anchored outside the diff, and diff-scoped recall (`must_find` anchors
+outside `changed_files` are unscored, not misses). Sampled asserts
+`review.mode == 'sampled'` plus the report's `Discovery mode: sampled`
+header. `evaluation/baseline.json` gains per-corpus `modes` entries —
+`'pending'` until a real run lands, never a fabricated score — and a
+`mode_gates` block recording the assertion contracts; `tools/ci.py`
+envelopes mode findings counts once numeric entries exist.
+
+`tools/prepare_diff_basis.py` produces the synthetic `--since` basis: it
+appends a whitespace-only commit to a materialised corpus (changed files
+chosen deterministically from `expected.json` `must_find` anchors — first
+half by id — or `--files`) and tags the pre-change HEAD, so a diff run has
+a known, finding-neutral changed-file set.
+
+`--sampled` is a new `init`/`preflight.py` flag forcing sampled mode
+regardless of scale thresholds — the explicit-request narrowing
+`SKILL.md` already sanctioned but had no mechanism for. It records
+`triage.scale_mode`/`forced_sampled` provenance and warns when the
+thresholds alone would have selected `full`; it composes with `--since`
+exactly as a large-repository diff run does (diff scopes findings,
+sampled bounds content scanning). Contract: OUT-16/OUT-18 amended.
+
+### 9. Write-guard arming probe (ticket #9)
+
+Plugin hooks fail open on surfaces that do not load them, so a statically
+valid `hooks.json` never proved the write boundary existed at runtime.
+Arming is now verified in two layers. `preflight.py` does the static half:
+matcher coverage for all three write tools (`write`/`edit`/`notebook_edit`),
+verified hook-script install, atomic sentinel write, and direct hook-command
+probes whose payloads deliberately omit `session_id`. `sec_review.py` does
+the runtime half after input validation: `hook_guard.py` appends a JSONL
+receipt per enforced call to `~/.devin/sec-review/receipts/<session_id>.jsonl`
+(the sentinel's per-run token, written only when the payload carries a
+platform `session_id` — which is also why preflight's own probes cannot
+satisfy it), and the driver requires sentinel-present + session-matched +
+TTL-fresh + ≥1 receipt, emitting one forced write (`guard_probe_arm`) when
+none has appeared yet. `armed` proceeds; `unarmed` aborts immediately;
+still-inconclusive after the arm write aborts — terminally, via a persisted
+`guard_probe_terminal` flag so a stray `next` cannot walk past the refusal.
+The verdict is audited in `<work_dir>/guard-probe.json`.
+
+Two latent defects were fixed on the way: the sentinel's `pid` field named
+the one-shot `preflight.py` process, so the guard's liveness check inerted
+enforcement for every run (PID liveness removed; TTL + `SessionEnd` cleanup
+own orphan reaping now), and the sentinel rewrite was not atomic (temp file
++ `os.replace` — a torn read would have fail-closed-blocked unrelated
+sessions). Receipts are best-effort telemetry: they never alter an
+allow/block decision, and `cleanup_review.py` removes the receipts
+directory with the sentinel. This is the OUT-21 contract made enforceable:
+unsupported or unverifiable surfaces abort rather than run unguarded, so no
+downgrade-with-disclosure path exists.
+
+### 10. Exec-call telemetry — disclose only
 
 Every report's Coverage and Limitations must state how many `exec` tool
 calls the review session made — or an explicit **unavailable on this
@@ -285,30 +382,30 @@ within its TTL the hook appends one JSON line per delivered exec call to
 `~/.devin/sec-review/exec-calls.log` — outside every write-guard root, so
 subagents cannot forge it — and always exits 0: it never inspects, delays,
 or blocks a command, so legitimate orchestrator script invocations are
-unaffected. `preflight.py` truncates the log when a run arms (bounding the
-count to exactly that review), records the path in `preflight.json`, and
-probes the hook once — warn-only, since telemetry is observability, not a
-security control. `finalize_report.py` counts the lines at assembly and
-inserts the canonical paragraph at the end of `### Coverage and
-Limitations` in `appendix.md`, refreshing it on re-assembly; the count is
-labelled "up to report assembly" because calls after assembly are not in
-the disclosed number.
+unaffected. The armed predicate deliberately mirrors `hook_guard`'s
+post-#9 `_load_sentinel` semantics (sentinel present, parses, TTL fresh —
+PID liveness was removed upstream because it recorded preflight's own
+short-lived PID). `preflight.py` truncates the log when a run arms
+(bounding the count to exactly that review), records the path in
+`preflight.json`, and probes the hook once — warn-only, since telemetry is
+observability, not a security control. `finalize_report.py` counts the
+lines at assembly and inserts the canonical paragraph at the end of
+`### Coverage and Limitations` in `appendix.md`, refreshing it on
+re-assembly; the count is labelled "up to report assembly" because calls
+after assembly are not in the disclosed number.
 
-Two honesty properties are deliberate. First, the hook gates on sentinel
-presence + TTL but **not** `hook_guard`'s PID-liveness check: the sentinel
-records `preflight.py`'s own short-lived PID, which cannot distinguish
-"review still running" from "preflight exited", so gating on it would
-silently disable counting for the whole review; telemetry's failure mode
-is benign because each run's log is truncated at arm. Second, a missing,
-empty, or unreadable log yields the explicit unavailable disclosure — a
-real review always issues exec calls, so zero recorded events means the
-platform did not deliver them to hooks, and no number is fabricated.
-`validate_report.py` fails a report whose Coverage and Limitations lacks
-the count-or-unavailable statement or the boundary note; the canonical
-wording is mirrored through the report template, the driver's appendix
-spec, the review skill, the report-qa pair, and evidence-rules. No schema
-or OUT-* contract change: disclosure wording plus a hook mechanism
-(ROADMAP W3.2).
+Two honesty properties are deliberate. First, the count covers only exec
+calls the platform actually delivers to hooks — an observed total, not a
+platform-enforced ceiling — which is exactly why the unavailable state
+exists. Second, a missing, empty, or unreadable log yields the explicit
+unavailable disclosure: a real review always issues exec calls, so zero
+recorded events means the platform did not deliver them, and no number is
+fabricated. `validate_report.py` fails a report whose Coverage and
+Limitations lacks the count-or-unavailable statement or the boundary
+note; the canonical wording is mirrored through the report template, the
+driver's appendix spec, the review skill, the report-qa pair, and
+evidence-rules. No schema or OUT-* contract change: disclosure wording
+plus a hook mechanism (ROADMAP W3.2).
 
 ## Open Items
 

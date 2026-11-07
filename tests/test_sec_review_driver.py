@@ -24,6 +24,7 @@ import io
 import json
 import sys
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -48,10 +49,16 @@ def _fake_content(path: Path, work_dir: Path) -> str:
     """Valid placeholder content for artefacts the driver later parses."""
     name = path.name
     if name == "preflight.json":
+        # guard_dir/sentinel_path stand in for the real ~/.devin locations —
+        # the guard probe (ticket: fail loudly when the write guard is not
+        # armed) reads receipts under guard_dir and the sentinel at
+        # sentinel_path, so the fake run keeps them inside the temp tree.
         return json.dumps({
             "mode": "full", "session_id": "abc12345",
             "started": "2026-09-01T10:00:00", "errors": [],
             "triage": {"derived_unit_count": 1},
+            "guard_dir": str(work_dir / "guard-home"),
+            "sentinel_path": str(work_dir / "sentinel-active.json"),
         })
     if name == "component-groups.json":
         # Two groups keep the walkthrough on the multi-group path; the
@@ -80,8 +87,60 @@ def _fake_content(path: Path, work_dir: Path) -> str:
     return "# section\n"
 
 
+def _simulate_hook_receipt(work_dir: Path) -> None:
+    """Simulate what a real write-tool call does on an armed surface: the
+    PreToolUse hook fires and hook_guard.py appends a receipt under
+    <guard_dir>/receipts/<session_id>.jsonl. Reads the paths back out of the
+    fake preflight.json so the simulation follows the driver's own data
+    flow rather than hardcoding locations."""
+    try:
+        pf = json.loads((work_dir / "preflight.json").read_text(
+            encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    guard_dir = pf.get("guard_dir")
+    session_id = pf.get("session_id")
+    if not guard_dir or not session_id:
+        return
+    receipts = Path(guard_dir) / "receipts" / f"{session_id}.jsonl"
+    receipts.parent.mkdir(parents=True, exist_ok=True)
+    with receipts.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "ts": "2026-09-01T10:00:01+00:00",
+            "session_id": session_id,
+            "platform_session_id": "fake-platform-session",
+            "tool_name": "write",
+            "decision": "allow",
+            "path": "captured stdout",
+        }) + "\n")
+
+
+def _simulate_sentinel(work_dir: Path) -> None:
+    """Simulate the sentinel preflight.py leaves behind on an armed run."""
+    try:
+        pf = json.loads((work_dir / "preflight.json").read_text(
+            encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    sentinel_path = pf.get("sentinel_path")
+    if not sentinel_path:
+        return
+    Path(sentinel_path).parent.mkdir(parents=True, exist_ok=True)
+    Path(sentinel_path).write_text(json.dumps({
+        "ns_dir": str(work_dir.parent),
+        "work_dir": str(work_dir),
+        "output_dir": str(work_dir.parent),
+        "repo_path": "",
+        "plugin_root": "",
+        "started": datetime.now(timezone.utc).isoformat(),
+        "session_id": pf.get("session_id", "abc12345"),
+        "ttl_seconds": 14400,
+    }), encoding="utf-8")
+
+
 def _execute(action: dict, work_dir: Path,
-             skip_writes: bool = False) -> list[tuple[str, str | None]]:
+             skip_writes: bool = False,
+             simulate_guard: bool = True) -> list[tuple[str, str | None]]:
     """Simulate the orchestrator executing one action.  Returns (id, data)
     pairs — data is a JSON string to pass as ``done --data``, or None."""
     kind = action["action"]
@@ -95,6 +154,13 @@ def _execute(action: dict, work_dir: Path,
             if action.get("capture_stdout"):
                 Path(action["capture_stdout"]).write_text(
                     "captured stdout\n", encoding="utf-8")
+        if simulate_guard:
+            if action["id"] == "preflight":
+                _simulate_sentinel(work_dir)
+            if action.get("capture_stdout"):
+                # the capture_stdout write goes through the write tool, which
+                # fires the PreToolUse hook on an armed surface
+                _simulate_hook_receipt(work_dir)
         dones.append((action["id"], None))
     elif kind == "call_subagent":
         if not skip_writes:

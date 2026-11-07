@@ -45,7 +45,7 @@ Every factual claim cites a file path and line, or a config key, that supports i
 - `defect_class` comes only from `plugin/references/defect-classes.md`; the **most specific applicable class** must be used (e.g. missing network segmentation is `unpinned-exposure-property`, not a generic entry-point class).
 - Actors come only from `plugin/references/threat-actors.md`.
 - Framework category IDs come only from the bundled pinned corpus under `plugin/references/frameworks/` — no live refresh, no IDs invented or recalled from outside the corpus. A reference shortfall is recorded as `reference_gaps` and disclosed, never silently worked around.
-- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes `plugin/references/frameworks/iso-27001-annex-a.md`, the defect-class → ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+- `defect-classes.md` pins the canonical CWE ID for every class (`—` where none is sensible) — the basis for `cwe[]` under schema 3.0. The pinned corpus includes three defect-class crosswalks for governance reporting: `plugin/references/frameworks/iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `plugin/references/frameworks/nist-csf-2.0.md` (NIST CSF 2.0) and `plugin/references/frameworks/soc2-cc.md` (SOC 2 Trust Services Criteria); `categories[].framework` admits `ISO-27001`, `NIST-CSF` and `SOC2-TSC`.
 - Committed credential-shaped values are classified by liveness per the defect-class vocabulary (`live` vs `dead-or-placeholder`); the classification and its rationale are stated in the finding.
 
 *Gate: `validate_report.py` vocabulary checks + corpus `must_find`/`must_not_find` matching on `defect_class`.*
@@ -90,7 +90,7 @@ Each report section answers its question with cited evidence:
 
 ### OUT-11 — Write containment (fail-closed)
 
-Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation.
+Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation. The write guard's arming is part of the boundary: a run does not proceed on the assumption that hooks loaded — it is verified at run start (OUT-21).
 
 ### OUT-12 — No execution, no live access
 
@@ -112,7 +112,7 @@ The plugin reviews the target repository. It does not act on, modify, or exfiltr
 
 ### OUT-21 — Supported surface
 
-The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so a review driven from any other surface (cloud sessions, CI runners, hosted environments) is out of scope, not degraded-but-supported. Stating the limit is the requirement; a surface that cannot honour the boundaries in this section does not run the plugin.
+The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so the plugin does not merely disclaim other surfaces, it detects them. At preflight and again once input validation has produced a real write, the driver verifies the write guard is actually armed for the session: the hook is registered and its matcher covers the session's write tools, the sentinel is writable and session-matched, and the hook has left machine evidence of dispatching on a real tool call. A determined-unsupported surface **and** an inconclusive probe both abort the run with a clear error — the boundary is never run unverified, and downgrade-with-disclosure is not an option while arming cannot be proven. Stating the limit is therefore backed by enforcement: a surface that cannot honour the boundaries in this section does not run the plugin.
 
 ---
 
@@ -120,7 +120,7 @@ The supported runtime surface is **local Devin CLI and Devin Desktop agents only
 
 ### OUT-16 — Coverage disclosure
 
-The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; and every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so.
+The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold or on explicit `--sampled` request, and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; and every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so.
 
 ### OUT-17 — Quality gate
 
@@ -135,7 +135,8 @@ The assembled report passes deterministic structural validation (sections, order
 - **`--interactive`** — pause at defined checkpoints for human correction (DFD corrections persist to `dfd-corrections.md`; business context confirms to `context.json`).
 - **`--out <path>`** — redirect all run output. The triage baseline (`baseline.json`) and `dfd-corrections.md` remain per-repository state regardless.
 - **`--since <ref>`** — scope new-finding derivation to the diff; the default basis is the merge-base against the upstream/target branch, and an explicit ref overrides it. Structural discovery (component inventory, DFD) still describes the repository as it stands; only new-finding derivation is scoped. Delta statuses against the triage baseline and previous run still compute normally (OUT-3).
-- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed.
+- **`--sampled`** — force sampled review mode regardless of the scale thresholds; the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run and coverage disclosure is unchanged (OUT-16).
+- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed. Asset entries in `fields.assets[]` may carry an optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately distinct from risk-rating vocabulary) that informs Impact reasoning and report narrative only; it is never emitted into `findings.json` (emission there is demand-gated), and absent criticality means unchanged behaviour, disclosed as such.
 - Not supported: `--with-external-tools`, `--content-scan-cap`, `--max-history-*`. Content-scan and history-scan caps remain as internal defaults; the git-history secret scan stays enabled by default. Triage is a separate `triage` skill operating on the baseline (OUT-4), not a review flag.
 
 ### OUT-19 — Consumers

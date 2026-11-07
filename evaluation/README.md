@@ -167,6 +167,104 @@ python scripts/evaluate.py --corpus mono-node-ts --live
 python scripts/ci.py
 ```
 
+## Diff and sampled mode runs
+
+The same corpora are also scored under the two non-default review modes.
+Mode runs reuse each corpus's `expected.json` unchanged; what differs is the
+run configuration and the artefacts collected afterwards.
+
+**Results layout.** A mode run's artefacts go in a directory, not a flat
+file, because the assertions need more than `findings.json`:
+
+```
+evaluation/results/<corpus>-diff/
+├── findings.json               the --since run's final register
+├── diff-scope.json             <out>/.work/diff-scope.json after the run
+├── previous-findings.json      the <out>/findings.json that was present
+│                               BEFORE the diff run (the prior register)
+└── security-review-*.md        the report
+
+evaluation/results/<corpus>-sampled/
+├── findings.json
+└── security-review-*.md
+```
+
+`evaluate.py --all` scores every `<corpus>-diff/` and `<corpus>-sampled/`
+directory it finds; a flat `<corpus>-<mode>.json` file is skipped because
+mode runs cannot be asserted without their sibling artefacts.
+
+### Diff mode (`--since`)
+
+The synthetic diff basis is a whitespace-only commit appended after
+materialisation, so the changed-file set is known exactly and cannot alter
+any finding (anchors are file-level; line numbers never match):
+
+```bash
+python scripts/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
+python scripts/prepare_diff_basis.py --repo /tmp/python-fastapi --corpus python-fastapi
+#   -> prints {"basis_ref": "eval-diff-basis", "basis_sha": ..., "changed_files": [...]}
+
+# 1. Full run first — its findings.json becomes the diff run's --previous.
+/security-architecture-review:review --out /tmp/python-fastapi-review /tmp/python-fastapi
+cp /tmp/python-fastapi-review/findings.json /tmp/python-fastapi-review/previous-findings.json
+
+# 2. Diff run against the same --out: preflight resolves the basis, the
+#    driver auto-passes the existing findings.json as --previous.
+/security-architecture-review:review --since eval-diff-basis \
+    --out /tmp/python-fastapi-review /tmp/python-fastapi
+
+# 3. Collect the artefacts, then score.
+mkdir -p evaluation/results/python-fastapi-diff
+cp /tmp/python-fastapi-review/findings.json evaluation/results/python-fastapi-diff/
+cp /tmp/python-fastapi-review/.work/diff-scope.json evaluation/results/python-fastapi-diff/
+cp /tmp/python-fastapi-review/previous-findings.json evaluation/results/python-fastapi-diff/
+cp /tmp/python-fastapi-review/security-review-*.md evaluation/results/python-fastapi-diff/
+python scripts/evaluate.py --corpus python-fastapi \
+    --findings evaluation/results/python-fastapi-diff/findings.json
+```
+
+`prepare_diff_basis.py` picks the changed files deterministically: the
+first half (rounded up) of the corpus's `must_find` anchors by id, so at
+least one must_find stays inside the diff while the rest exercise
+carry-forward and exclusion. `--files a,b,c` overrides; corpora with no
+`must_find` (clean-repo) fall back to the first five tracked files.
+
+The diff-mode assertions: `review.mode == 'diff'`; `diff-scope.json`
+discloses basis ref/SHA, head SHA and a non-empty `changed_files`; excluded
+components are disclosed consistently; every previous finding outside the
+diff carries forward as `Persisting`/`Accepted` — never `Resolved`, never
+dropped; no `New` finding anchors outside the diff; and `must_find` anchors
+outside the diff are unscored for recall while in-diff anchors gate
+normally.
+
+### Sampled mode (`--sampled`)
+
+`--sampled` forces sampled coverage on a repository of any size — the
+explicit-request narrowing the review skill already sanctions, now
+mechanical. It exists so the sampled code path can be evaluated on the
+small synthetic corpora rather than only on repositories above the scale
+threshold:
+
+```bash
+python scripts/materialise_corpus.py --corpus python-fastapi --out /tmp/python-fastapi
+/security-architecture-review:review --sampled \
+    --out /tmp/python-fastapi-sampled /tmp/python-fastapi
+mkdir -p evaluation/results/python-fastapi-sampled
+cp /tmp/python-fastapi-sampled/findings.json evaluation/results/python-fastapi-sampled/
+cp /tmp/python-fastapi-sampled/security-review-*.md evaluation/results/python-fastapi-sampled/
+python scripts/evaluate.py --corpus python-fastapi \
+    --findings evaluation/results/python-fastapi-sampled/findings.json
+```
+
+The sampled assertion is the disclosure itself: `review.mode == 'sampled'`
+in `findings.json` and the report's `Discovery mode: sampled` header.
+Recall/FP/budget score exactly as in full mode — a sampled run that misses
+a `must_find` is a real recall failure, recorded, not excused.
+
+Accepted scores for both modes live in `baseline.json` under each corpus's
+`modes` block; entries read `'pending'` until a real run lands — never a
+fabricated number.
+
 ### Fixture mode versus live mode
 
 Advisory data changes upstream, so scoring against it would make this suite fail for
@@ -175,6 +273,17 @@ reasons unrelated to any change in the plugin. Fixture mode reads
 
 `--live` exercises the real fetch path and is a smoke test, never a hard gate. It answers
 "does the network code still work", not "is the analysis still correct".
+
+### Measuring ID stability across an ID-basis change
+
+`evaluate.py --baseline` compares the IDs stored in two findings files, which only
+works when both were produced under the same ID basis. After a basis change, older
+results must be re-based before they can be compared: `tools/measure_id_stability.py`
+feeds each run's `findings.json` through `plugin/scripts/findings_state.py` (the sole
+ID authority — it always recomputes rather than trusting stored IDs) and compares the
+recomputed `SR-`/`AP-` ID sets, including a per-(defect_class, anchor) decomposition
+that separates ID instability from run-to-run finding-set variance. See
+`baseline.json`'s `id_stability` section for the accepted numbers and method.
 
 ## Adding a corpus
 

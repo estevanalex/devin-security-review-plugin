@@ -107,7 +107,8 @@ quality-gate failure.
 Follow the twelve-part checklist in your subagent profile: citation integrity,
 attack path end-to-end verification, scope completeness and actionability,
 absence-claim honesty, scoring, repository-evidenced dependency claims, framework
-coverage, mitigation quality, structure and consistency, prohibited register,
+coverage, mitigation quality (including the detection-guidance presence sweep
+and sampled quality check), structure and consistency, prohibited register,
 duplication and padding, and manifest/report reconciliation.
 
 For every entry in `### Attack Paths`, verify the **whole chain**, not just that
@@ -138,6 +139,16 @@ enforced). A missing disclosure, a fabricated-looking count with no
 "unavailable" fallback wording, or wording that implies exec calls are
 blocked is a defect to record; `validate_report.py` fails the structural
 gate on the first two.
+
+For detection guidance (`references/evidence-rules.md`, "Detection guidance"):
+sweep **every** register row's `Mitigation` cell for a detection clause — a
+concrete signal or an explicit "no detection surface applies" with justification
+— then judge *quality* on the citation-sampling positions (all `Critical`/`High`,
+every 5th `Medium`, `Low` not sampled — declare it). A named signal must be
+concrete and grounded in the repository's actual logging and telemetry surfaces,
+not a generic "monitor for anomalies"; open the cited surface where the clause
+names one. Record both counts in the manifest
+(`detection_guidance_presence`, `detection_guidance_quality`).
 
 ### 4. Reconcile manifest counts
 
