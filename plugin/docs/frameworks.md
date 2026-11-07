@@ -8,7 +8,7 @@ Frameworks are applied by component type — complementary, not interchangeable.
 | AI/ML (models, RAG, embeddings) | STRIDE, OWASP GenAI LLM Top 10 2026, MITRE ATLAS v6 |
 | Agentic (autonomous agents, tool use) | STRIDE, OWASP LLM Top 10 2026, OWASP Agentic Top 10 2026 (ASI), MITRE ATLAS v6, CSA MAESTRO |
 
-The corpus also carries `references/frameworks/iso-27001-annex-a.md`, a defect-class → ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting — it maps defect classes, not component types, so it sits outside the per-component application table above.
+The corpus also carries three defect-class crosswalks for governance reporting — `references/frameworks/iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `references/frameworks/nist-csf-2.0.md` (NIST CSF 2.0) and `references/frameworks/soc2-cc.md` (SOC 2 Trust Services Criteria). Each maps defect classes to framework controls, not component types, so they sit outside the per-component application table above; findings cite them through `categories[].framework` (`ISO-27001`, `NIST-CSF`, `SOC2-TSC`).
 
 Framework content is **bundled** under `references/frameworks/`, each file carrying a pinned version, retrieval date, and review-by date. This makes output reproducible between runs and removes the network from the framework-content critical path. `webfetch` is never used to source framework or standards content — it is granted to no profile at all (see `docs/guardrails.md`). Where a bundled file is insufficient or past its `review-by` date, the subagent reports a `reference_gap` rather than filling it from memory.
 

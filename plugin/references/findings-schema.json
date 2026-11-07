@@ -132,11 +132,11 @@
               "properties": {
                 "framework": {
                   "type": "string",
-                  "enum": ["STRIDE", "OWASP-WEB", "OWASP-API", "OWASP-LLM", "OWASP-AGENTIC", "MITRE-ATTACK", "MITRE-ATLAS", "CSA-MAESTRO", "ISO-27001"]
+                  "enum": ["STRIDE", "OWASP-WEB", "OWASP-API", "OWASP-LLM", "OWASP-AGENTIC", "MITRE-ATTACK", "MITRE-ATLAS", "CSA-MAESTRO", "ISO-27001", "NIST-CSF", "SOC2-TSC"]
                 },
                 "id": {
                   "type": "string",
-                  "description": "e.g. 'S', 'A01:2025', 'API1:2023', 'LLM08:2026', 'ASI03', 'T1552.001', 'AML.T0051', 'L2', 'A.8.3'"
+                  "description": "e.g. 'S', 'A01:2025', 'API1:2023', 'LLM08:2026', 'ASI03', 'T1552.001', 'AML.T0051', 'L2', 'A.8.3', 'PR.AA-05', 'CC6.1'"
                 },
                 "name": { "type": "string" }
               }

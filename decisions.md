@@ -199,9 +199,15 @@ same recurring set produces the same IDs regardless of register order.
 Findings carry optional `risk_after_mitigation`, `cwe[]` and `verification`;
 the register carries optional top-level `derived_units[]` and
 `blast_radius[]`. `defect-classes.md` pins the canonical CWE per class —
-the basis for `cwe[]`, required-when-mapped — and
-`references/frameworks/iso-27001-annex-a.md` is the defect-class →
-ISO/IEC 27001:2022 Annex A control crosswalk for governance reporting.
+the basis for `cwe[]`, required-when-mapped — and the
+`references/frameworks/` defect-class crosswalks map each class to the
+framework control it defeats for governance reporting:
+`iso-27001-annex-a.md` (ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md`
+(NIST CSF 2.0 subcategories) and `soc2-cc.md` (SOC 2 Trust Services
+Criteria, 2017 with 2022 points of focus). `categories[].framework` admits
+`ISO-27001`, `NIST-CSF` and `SOC2-TSC`, and `validate_report.py`'s
+`FRAMEWORK_SOURCES` now checks cited IDs against all three corpora
+(ISO-27001 was previously enum-admitted but unchecked).
 `migrate_baseline.py` bridges v2 triage baselines to v3 IDs via a bridge
 findings.json (`--to`, default `v3`); underivable entries carry forward
 verbatim, marked `legacy`, never dropped (OUT-4).

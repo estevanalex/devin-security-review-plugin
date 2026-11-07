@@ -43,8 +43,10 @@ the tables below. An identifier is any value in a first column formatted as
 The `CWE` column pins the canonical CWE ID for each class — the basis for `cwe[]`
 on findings, required-when-mapped from schema 3.0. `—` marks a class with no
 sensible CWE; the per-finding disclosure for those classes is part of the
-schema-3.0 contract, not this file. The Annex A crosswalk for governance
-reporting lives in `references/frameworks/iso-27001-annex-a.md`.
+schema-3.0 contract, not this file. The governance crosswalks for compliance
+reporting live in `references/frameworks/` — `iso-27001-annex-a.md`
+(ISO/IEC 27001:2022 Annex A), `nist-csf-2.0.md` (NIST CSF 2.0) and `soc2-cc.md`
+(SOC 2 Trust Services Criteria).
 
 ---
 
