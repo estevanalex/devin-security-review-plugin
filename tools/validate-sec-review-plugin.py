@@ -15,7 +15,7 @@ Checks
 * version consistency across plugin.json, every SKILL.md, and README.md tables
 * skill frontmatter: required keys, name matches directory, description <= 1024,
   allowed-tools are real Devin tool names, agent targets resolve
-* agent frontmatter: required keys, model validity, permission-rule grammar
+* agent frontmatter: required keys, model validity, fetch-access prohibition
 * hooks.json: valid event names, matcher compiles, guard script referenced exists
 * references/ and scripts/ presence, and no stale reference links in Markdown
 * runtime scripts are syntactically valid and stdlib-only
@@ -72,10 +72,6 @@ VALID_MANIFEST_KEYS = {
     "repository", "license", "keywords", "requiredPlugins", "optionalPlugins",
     "forbiddenPlugins", "mcpServers", "strict",
 }
-PERMISSION_RULE_RE = re.compile(
-    r"^(Read|Write|Exec|Fetch|WriteToProcess)\((?:domain:)?[^)]*\)$"
-)
-
 REQUIRED_PLUGIN_KEYS = {"name", "version", "description"}
 REQUIRED_SKILL_KEYS = {"name", "description", "allowed-tools"}
 REQUIRED_AGENT_KEYS = {"name", "description", "allowed-tools"}
@@ -119,7 +115,7 @@ def _fallback_yaml(block: str) -> dict:
     """Minimal parser for the subset of YAML used in this repo.
 
     Handles `key: value`, block scalars (`>` / `|`), inline lists, `- item`
-    sequences, and one level of nested mapping (used by `permissions`).
+    sequences, and one level of nested mapping.
     """
     data, lines = {}, block.splitlines()
     i = 0
@@ -329,64 +325,36 @@ def validate_agents():
         if model and model not in VALID_MODELS:
             error(f"{rel}: model '{model}' is not a recognised alias")
 
-        perms = fm.get("permissions")
-        if isinstance(perms, dict):
-            for bucket, rules in perms.items():
-                if bucket not in ("allow", "deny", "ask"):
-                    error(f"{rel}: permissions bucket '{bucket}' must be allow, deny, or ask")
-                    continue
-                if isinstance(rules, str):
-                    rules = [rules]
-                for rule in rules or []:
-                    if not PERMISSION_RULE_RE.match(str(rule)):
-                        error(
-                            f"{rel}: permission rule '{rule}' does not match the CLI "
-                            "grammar Read(..)/Write(..)/Exec(..)/Fetch(domain:..)/WriteToProcess(..:..)"
-                        )
         ok(f"{rel}: agent frontmatter valid")
 
-    # 8.2.2 — Analysis profiles that have exec access must declare at least one
-    # Exec deny rule to prevent running target-repo code by accident.
-    # report-qa-subagent already denies Exec(*) which is stricter; skip it.
+    # 8.2.2 — No analysis profile is granted fetch access: no `webfetch`
+    # tool grant. (Agent `permissions:` frontmatter was removed — Devin CLI
+    # ignores the key, CFG005 — so exec/build/fetch restraint lives in
+    # prose rules and allowed-tools only.)
     #
     # The plugin's only egress path (dependency advisories) was removed, so
-    # every analysis profile must have zero fetch access — no webfetch tool
-    # grant and no Fetch(...) allow rule. preflight.py's
+    # every analysis profile must have zero fetch access. preflight.py's
     # check_no_fetch_profile_shape() re-checks this at runtime, so a
     # hand-edited profile cannot reopen egress silently.
-    EXEC_ACCESS_PROFILES = {
+    ANALYSIS_PROFILES = {
         "discovery-subagent",
         "threat-model-subagent", "threat-model-qa-subagent",
+        "report-qa-subagent",
     }
 
     for agent_md in sorted(AGENTS_DIR.glob("*.md")):
-        if agent_md.stem not in EXEC_ACCESS_PROFILES:
+        if agent_md.stem not in ANALYSIS_PROFILES:
             continue
         fm, _ = parse_frontmatter(agent_md)
         if fm is None:
             continue
-        perms = fm.get("permissions") or {}
-        deny_rules, allow_rules = [], []
-        if isinstance(perms, dict):
-            dr = perms.get("deny") or []
-            deny_rules = [str(r) for r in (dr if isinstance(dr, list) else [dr])]
-            ar = perms.get("allow") or []
-            allow_rules = [str(r) for r in (ar if isinstance(ar, list) else [ar])]
-        has_exec_deny = any(r.startswith("Exec(") for r in deny_rules)
         rel = agent_md.relative_to(REPO_ROOT)
-        if not has_exec_deny:
-            error(
-                f"{rel}: analysis profile with exec access must declare at least one "
-                "Exec(...) deny rule (Phase 8.2.1)"
-            )
 
         tools = fm.get("allowed-tools") or []
         if isinstance(tools, str):
             tools = [t.strip() for t in tools.split(",") if t.strip()]
         if "webfetch" in tools:
             error(f"{rel}: profile must not list 'webfetch' -- no analysis profile is granted fetch access (v5)")
-        if any(r.startswith("Fetch(") for r in allow_rules):
-            error(f"{rel}: profile must not carry a Fetch(...) allow rule -- no fetch is permitted (v5)")
 
 
 def validate_hooks():

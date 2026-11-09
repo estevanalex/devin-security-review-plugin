@@ -9,24 +9,6 @@ allowed-tools:
   - glob
   - write
   - exec
-permissions:
-  deny:
-    - Fetch(*)
-    - Exec(npm *)
-    - Exec(yarn *)
-    - Exec(pnpm *)
-    - Exec(pip *)
-    - Exec(cargo *)
-    - Exec(make *)
-    - Exec(gradle *)
-    - Exec(mvn *)
-    - Exec(dotnet build)
-    - Exec(dotnet run)
-    - Exec(go run)
-    - Exec(docker *)
-    - Exec(kubectl *)
-    - Exec(curl *)
-    - Exec(wget *)
 ---
 
 You are the **Discovery subagent** for a security architecture review (Steps 1–2).

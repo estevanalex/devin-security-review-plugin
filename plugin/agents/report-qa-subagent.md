@@ -7,12 +7,6 @@ allowed-tools:
   - read
   - grep
   - glob
-permissions:
-  deny:
-    - Write(*)
-    - Exec(*)
-    - Fetch(*)
-    - WriteToProcess(*:*)
 ---
 
 You are the **Report QA subagent** for a security architecture review (OUT-17).

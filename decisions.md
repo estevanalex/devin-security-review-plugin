@@ -546,6 +546,24 @@ covers bounded audits and interactive turns. `VALID_MODELS` in
 A maintainer may still override `model` per profile; the orchestrator
 must not.
 
+### 16. Agent `permissions:` frontmatter removed — unsupported key
+
+The four agent profiles carried a `permissions: deny:` frontmatter
+block (Fetch, package-manager/build/container exec denials) inherited
+from an earlier agent format. `devin doctor` reports the key as
+unsupported (CFG005) and ignores it — the denials were never enforced
+on this platform, while the repo validator required at least one
+`Exec(...)` deny rule, so the check guarded a fiction. The blocks are
+removed. Nothing is lost: `allowed-tools` already scopes each profile's
+toolset (report-qa has no `write`/`exec` at all), and the restraint the
+deny list expressed — no target-code execution, no builds/tests, no
+URL fetches — is prose in every analysis profile ("You must not execute
+code from the repository under review, run builds/tests, or fetch
+URLs"). The validator's 8.2.2 check now verifies only what the platform
+honours: no `webfetch` grant in any profile's `allowed-tools`,
+re-checked at runtime by `preflight.py`'s
+`check_no_fetch_profile_shape()`.
+
 ## Open Items
 
 None.

@@ -9,6 +9,12 @@
   `gpt-5.6-luna-high` / `gpt-5.6-terra-medium` / `sonnet` mix is removed —
   no paid model is required to run the plugin. Recorded in `decisions.md`
   §15.
+- **Agent `permissions:` frontmatter removed.** Devin CLI does not
+  support the key (CFG005 warning, silently ignored), so the deny lists
+  were never enforced. Tool restraint remains via `allowed-tools` and
+  the profiles' prose rules; the repo validator now checks only the
+  fetch-access prohibition the platform actually honours. Recorded in
+  `decisions.md` §16.
 
 ## v0.2.0 — Findings quality, self-protection and evaluation rigour
 
