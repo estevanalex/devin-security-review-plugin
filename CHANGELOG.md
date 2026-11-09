@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Free-model profiles.** Every shipped `model:` declaration now uses a
+  free SWE-2 family tier: `swe-2-max` for the review orchestrator,
+  discovery, per-group threat modelling and threat-model QA; and
+  `swe-2-flash-max` for report QA and the `triage` skill. The previous
+  `gpt-5.6-luna-high` / `gpt-5.6-terra-medium` / `sonnet` mix is removed —
+  no paid model is required to run the plugin. Recorded in `decisions.md`
+  §15.
+
 ## v0.2.0 — Findings quality, self-protection and evaluation rigour
 
 Second release of the `security-architecture-review` Devin CLI plugin: the

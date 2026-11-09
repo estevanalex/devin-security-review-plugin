@@ -60,7 +60,9 @@ VALID_TOOLS = {
     "browser_preview", "close_browser_preview", "write_to_process",
     "mcp_call_tool", "mcp_list_tools", "mcp_list_servers", "mcp_read_resource",
 }
-VALID_MODELS = {"swe", "swe-1", "sonnet", "opus", "haiku", "gpt-5", "gpt-5.6-terra-medium", "gpt-5.6-luna-high"}
+VALID_MODELS = {"swe", "swe-1", "swe-2", "swe-2-high", "swe-2-medium", "swe-2-max",
+                "swe-2-flash", "swe-2-flash-medium", "swe-2-flash-high", "swe-2-flash-max",
+                "sonnet", "opus", "haiku", "gpt-5", "gpt-5.6-terra-medium", "gpt-5.6-luna-high"}
 VALID_HOOK_EVENTS = {
     "PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart",
     "SessionEnd", "Stop", "SubagentStop", "Notification",

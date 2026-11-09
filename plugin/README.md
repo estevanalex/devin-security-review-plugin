@@ -20,7 +20,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - Evidence-first data-flow tracing: flows are read and verified before being drawn, repeated endpoints are sampled as groups, and upstream findings are carried on flows without appearing in the diagrams.
 - Threat modelling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
 - A deterministic `repo-index.json` plus a `repo-facts.json` produced by `scout_repo.py` that gives every subagent a verified inventory and a starting set of security-relevant facts (secret candidates, credentials, unpinned dependencies, IaC exposure keys, runtime settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files).
-- Always-multi-group threat modelling: even single-component repositories get a per-group run. Discovery, DFD, and per-group threat modelling now use `gpt-5.6-luna-high`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then a `gpt-5.6-terra-medium` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned.
+- Always-multi-group threat modelling: even single-component repositories get a per-group run. Discovery, DFD, per-group threat modelling and threat-model QA consolidation run on `swe-2-max`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then the `swe-2-max` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned. All shipped profiles use free SWE-2 family models — no paid model is required.
 - Interactive DFD review (`--interactive`).
 - Diff-scoped reviews (`--since [<ref>]`) that derive only new findings from changed files while discovery still describes the whole repository, and explicit sampled coverage (`--sampled`) for large repositories.
 - A fail-loud guard-arming probe: the run aborts rather than proceed unverified when the write guard cannot be confirmed armed on the current surface, and exec-tool calls are counted and disclosed in the report's coverage section.
@@ -59,12 +59,12 @@ See [`docs/install.md`](docs/install.md) for Windows symlink instructions, `pyth
 
 ## Quick usage
 
-Run the session on the SWE model with Bypass permission mode — the plugin's
-own write guard still confines writes to the review roots:
+Run the session on `swe-2-max` (free SWE-2 tier) with Bypass permission mode —
+the plugin's own write guard still confines writes to the review roots:
 
 ```bash
-devin --model swe --permission-mode bypass
-# then, inside the session: /model swe and /bypass
+devin --model swe-2-max --permission-mode bypass
+# then, inside the session: /model swe-2-max and /bypass
 ```
 
 ```bash

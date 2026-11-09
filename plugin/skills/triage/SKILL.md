@@ -21,7 +21,7 @@ description: >
   findings.json, or changing code.
 argument-hint: "[--id SR-… --decision <decision> --reason \"…\" --owner \"…\"]"
 user-invocable: true
-model: sonnet
+model: swe-2-flash-max
 triggers:
   - user
   - model

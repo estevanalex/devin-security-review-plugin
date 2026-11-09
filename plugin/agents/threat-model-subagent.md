@@ -1,7 +1,7 @@
 ---
 name: threat-model-subagent
 description: Threat modelling and findings register generation using STRIDE, OWASP, MITRE ATT&CK/ATLAS, and CSA MAESTRO against discovery and DFD output.
-model: gpt-5.6-luna-high
+model: swe-2-max
 max-nesting: 0
 allowed-tools:
   - read

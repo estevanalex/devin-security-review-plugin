@@ -530,6 +530,22 @@ is deliberately unused for direct/transitive signalling (`sec-review:direct`
 is authoritative because first-party->package edges cannot appear in
 `dependencies[]`).
 
+### 15. All profiles run on free SWE-2 family models
+
+Every shipped `model:` declaration now names a free SWE-2 tier:
+`swe-2-max` for the review orchestrator (`skills/review`), discovery,
+per-group threat modelling and threat-model QA consolidation;
+`swe-2-flash-max` for the bounded report-QA audit and the interactive
+`triage` skill. The previous mix (`gpt-5.6-luna-high`,
+`gpt-5.6-terra-medium`, `sonnet`, and the `swe` family alias) is gone —
+no paid model is required to run the plugin. The tier rationale is
+unchanged: max-tier models carry the reasoning-heavy steps
+(consolidation, deduplication, citation verification), flash-tier
+covers bounded audits and interactive turns. `VALID_MODELS` in
+`tools/validate-sec-review-plugin.py` recognises the `swe-2*` aliases.
+A maintainer may still override `model` per profile; the orchestrator
+must not.
+
 ## Open Items
 
 None.

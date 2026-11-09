@@ -1,7 +1,7 @@
 ---
 name: report-qa-subagent
 description: Strictly read-only auditor that checks an assembled security review report against the evidence and scoring requirements before it is finalised.
-model: sonnet
+model: swe-2-flash-max
 max-nesting: 0
 allowed-tools:
   - read

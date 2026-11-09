@@ -87,7 +87,7 @@ consolidated Threat Model section and findings register.
    severity above any individual step's own rating
    (`agents/threat-model-subagent.md` rule 8) — that judgement is yours.
    This is real judgement work, which is why it runs on
-   `gpt-5.6-terra-medium` rather than being fully mechanical. A chain you
+   `swe-2-max` rather than being fully mechanical. A chain you
    cannot confirm is dropped entirely — an unconfirmed chain is never
    published in any form. Use `terminal_data_class` (with
    `terminal_asset_id` null) for a chain whose destination has no

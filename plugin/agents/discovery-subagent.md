@@ -1,7 +1,7 @@
 ---
 name: discovery-subagent
 description: Read-only repository discovery and data-flow analysis for security architecture review. Produces the evidence-grounded Architecture Discovery and Data Flow Diagrams sections plus the shared manifest.
-model: gpt-5.6-luna-high
+model: swe-2-max
 max-nesting: 0
 allowed-tools:
   - read
