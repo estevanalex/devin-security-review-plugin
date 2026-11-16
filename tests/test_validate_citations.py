@@ -95,6 +95,26 @@ def main() -> int:
         if errors:
             failures.append(f"a wildcard reference must be skipped, got: {errors}")
 
+        # --- 4: citations must resolve inside the repository ---
+        # '../' traversal and absolute paths are not repository-relative and
+        # must be rejected even when the target exists on disk. NOTE: the
+        # name must avoid SKIP_RE chars ('_', '*', '?', '<', '>', '|', '…') —
+        # underscore-bearing names are skipped as illustrative references.
+        outside = Path(tmp).parent / 'zz-citation-escape-target.txt'
+        outside.write_text('outside\n' * 5, encoding='utf-8')
+        try:
+            errors = vc._validate_ref(repo, '../zz-citation-escape-target.txt:1-2')
+            if not errors or 'escapes repository root' not in errors[0]:
+                failures.append(f"parent-traversal citation must be rejected, got: {errors}")
+            errors = vc._validate_ref(repo, 'src/../../zz-citation-escape-target.txt:1-2')
+            if not errors or 'escapes repository root' not in errors[0]:
+                failures.append(f"nested traversal citation must be rejected, got: {errors}")
+            errors = vc._validate_ref(repo, str(outside) + ':1-2')
+            if not errors:
+                failures.append("absolute-path citation must be rejected")
+        finally:
+            outside.unlink(missing_ok=True)
+
     if failures:
         print("FAILURES:")
         for f in failures:

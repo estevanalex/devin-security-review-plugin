@@ -105,6 +105,43 @@ def test_hook_counts_only_while_armed(tmp: Path) -> None:
     assert code == 0 and len(lines) == 2, lines
 
 
+def test_hook_classifies_commands(tmp: Path) -> None:
+    """Each logged event carries program + kind so the report can say what
+    KIND of exec calls ran — without recording command text (which may
+    carry secrets)."""
+    sentinel = tmp / "sec-review-active.json"
+    sentinel.write_text(json.dumps({"work_dir": str(tmp / "work"),
+                                    "session_id": "abc12345"}),
+                        encoding="utf-8")
+    log = tmp / "exec-calls.log"
+    cases = [
+        ("git status", "git", "other"),
+        ("git clone https://example.invalid/x", "git", "network"),
+        ("curl -s https://example.invalid", "curl", "network"),
+        ("npm install lodash", "npm", "network"),
+        ("npm test", "npm", "build-or-run"),
+        ("python plugin/scripts/x.py", "python", "other"),
+        ("make build", "make", "build-or-run"),
+        ("sudo FOO=1 git fetch origin", "git", "network"),
+        # Compound command: strongest segment wins the classification.
+        ("cd repo && npm install", "cd", "network"),
+        ("git status; make build", "git", "build-or-run"),
+    ]
+    for cmd, want_prog, want_kind in cases:
+        payload = json.dumps({"tool_name": "exec",
+                              "tool_input": {"command": cmd}})
+        code, lines = _run_telemetry(payload, sentinel, log)
+        assert code == 0, (cmd, code)
+        ev = lines[-1]
+        assert ev.get("program") == want_prog, (cmd, ev)
+        assert ev.get("kind") == want_kind, (cmd, ev)
+
+    # No command field at all -> still counted, honestly unclassified.
+    code, lines = _run_telemetry(
+        json.dumps({"tool_name": "exec"}), sentinel, log)
+    assert code == 0 and lines[-1].get("kind") == "unclassified", lines[-1]
+
+
 def test_hook_never_blocks_on_bad_input(tmp: Path) -> None:
     sentinel = tmp / "sec-review-active.json"
     sentinel.write_text(json.dumps({"work_dir": str(tmp / "work")}),
@@ -168,6 +205,29 @@ def test_finalize_counts_and_inserts(tmp: Path) -> None:
     text = _insert_and_read(appendix, log)
     assert text.count("**Exec-call telemetry.**") == 1
     assert "**4**" in text
+
+
+def test_finalize_reports_classification_breakdown(tmp: Path) -> None:
+    """The disclosure carries a heuristic breakdown: kind counts plus the
+    most frequent program names — enough to distinguish `ls` from `curl`."""
+    appendix = tmp / "appendix.md"
+    appendix.write_text(_appendix(), encoding="utf-8")
+    log = tmp / "exec-calls.log"
+    log.write_text(
+        '{"ts":"t","program":"python","kind":"other"}\n'
+        '{"ts":"t","program":"git","kind":"other"}\n'
+        '{"ts":"t","program":"curl","kind":"network"}\n'
+        '{"ts":"t","program":"npm","kind":"build-or-run"}\n'
+        '{"ts":"t"}\n',  # legacy/fieldless line -> unclassified
+        encoding="utf-8")
+
+    text = _insert_and_read(appendix, log)
+    assert "**5**" in text
+    assert "1 network-shaped" in text
+    assert "1 build/tool" in text
+    assert "2 other" in text
+    assert "1 unclassified" in text
+    assert "curl×1" in text and "python×1" in text
 
 
 def test_finalize_unavailable_states(tmp: Path) -> None:
@@ -282,8 +342,10 @@ def main() -> int:
     failures = 0
     tests = [
         test_hook_counts_only_while_armed,
+        test_hook_classifies_commands,
         test_hook_never_blocks_on_bad_input,
         test_finalize_counts_and_inserts,
+        test_finalize_reports_classification_breakdown,
         test_finalize_unavailable_states,
     ]
     for t in tests:

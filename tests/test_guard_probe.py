@@ -56,7 +56,10 @@ def _write_sentinel(path: Path, **overrides) -> dict:
         "ns_dir": str(path.parent / "ns"),
         "work_dir": str(path.parent / "ns" / ".work"),
         "output_dir": str(path.parent / "ns"),
-        "repo_path": str(path.parent / "repo"),
+        # repo_path must contain ns_dir — hook_guard fails closed when the
+        # sentinel's namespace resolves outside the reviewed repository
+        # (the real layout is <repo>/.devin/sec-review, always inside).
+        "repo_path": str(path.parent.parent),
         "plugin_root": str(path.parent / "plugin"),
         "started": _fresh_started(),
         "session_id": "abc12345",
