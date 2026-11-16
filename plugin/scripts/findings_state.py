@@ -203,15 +203,28 @@ def evidence_paths(finding: dict) -> list:
     return paths
 
 
-def in_diff_scope(finding: dict, changed: "set | None") -> bool:
+def in_diff_scope(
+    finding: dict,
+    changed: "set | None",
+    changed_components: "set | None" = None,
+) -> bool:
     """True unless every evidence anchor resolves to a file outside the
-    changed-file set recorded in diff-scope.json.
+    changed-file set recorded in diff-scope.json — or, when the run's
+    grouping proved component-level membership, the finding's component is
+    itself in the changed set.
 
-    A finding with no usable anchor is conservatively in scope: absence of a
-    locatable anchor is not proof it sits outside the diff, and silently
-    dropping it would under-report.
+    Component membership widens the anchor rule deliberately: a change can
+    newly expose a latent defect anchored in an unchanged file (a changed
+    caller reaching a pre-existing unsafe sink), and dropping that finding
+    would under-report new risk. Membership is matched on the normalised
+    component name; an absent/empty component set falls back to the
+    anchor-only rule, and a missing or unlocatable anchor stays
+    conservatively in scope.
     """
     if changed is None:
+        return True
+    comp = _normalise(finding.get("component", ""))
+    if changed_components and comp and comp in changed_components:
         return True
     refs = evidence_paths(finding)
     if not refs:
@@ -445,6 +458,18 @@ def main() -> int:
         diff_scope.get("changed_files"), list
     ):
         changed_files = normalise_changed_files(diff_scope["changed_files"])
+    # Component-level widening (written back by group_components): the flat
+    # union of components proven to intersect the diff. Normalised so the
+    # match against a finding's `component` field survives naming drift.
+    changed_components = None
+    if isinstance(diff_scope, dict) and isinstance(
+        diff_scope.get("changed_components"), list
+    ):
+        changed_components = {
+            _normalise(c)
+            for c in diff_scope["changed_components"]
+            if _normalise(c)
+        } or None
 
     # ---- populate review metadata from preflight (authoritative) ----------------
     if isinstance(preflight, dict):
@@ -700,7 +725,7 @@ def main() -> int:
         kept = []
         for finding in findings:
             if finding["status"] == "New" and not in_diff_scope(
-                finding, changed_files
+                finding, changed_files, changed_components
             ):
                 excluded_outside_diff.append(finding)
                 counts["New"] -= 1
@@ -728,7 +753,7 @@ def main() -> int:
         if prev.get("status") == "Resolved":
             continue  # already reported resolved in an earlier run
         if changed_files is not None and not in_diff_scope(
-            prev, changed_files
+            prev, changed_files, changed_components
         ):
             # Outside the diff the finding was not re-assessed this run, so
             # 'Resolved' would claim a verification that never happened --

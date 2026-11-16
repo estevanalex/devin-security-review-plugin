@@ -128,9 +128,13 @@ def _load_sentinel():
     'no review' -- otherwise corrupting the file would disable the guard.
 
     A sentinel is also treated as absent (return None) when its TTL has
-    expired (started + ttl_seconds < now): the session crashed or was
-    abandoned without cleanup. Activating the guard on a stale session would
-    block unrelated writes indefinitely.
+    expired — measured against ``last_activity`` (falling back to
+    ``started`` for sentinels written before the field existed). The TTL
+    bounds *inactivity*, not total session age: hooks stamp
+    ``last_activity`` on each delivered call, so a long review stays armed
+    while a crashed session still expires ``ttl_seconds`` after its last
+    sign of life. Activating the guard on a stale session would block
+    unrelated writes indefinitely.
 
     The TTL check fails open (returns None rather than error) so that an
     expired sentinel does not become a permanent write lock. The strict
@@ -141,8 +145,8 @@ def _load_sentinel():
     ``pid`` field, but it named the one-shot ``preflight.py`` process, which
     exits immediately -- so the check disarmed the guard for every review.
     TTL expiry plus the SessionEnd cleanup hook now own orphan reaping; a
-    crashed review can confine writes for at most ``ttl_seconds`` and the
-    block message names the sentinel to remove.
+    crashed review can confine writes for at most ``ttl_seconds`` past its
+    last activity and the block message names the sentinel to remove.
     """
     if not SENTINEL.is_file():
         return None
@@ -151,25 +155,58 @@ def _load_sentinel():
     if not isinstance(data, dict):
         raise ValueError("sentinel is not a JSON object")
 
-    # TTL check
+    # TTL check — inactivity-bounded (see docstring).
     ttl = data.get("ttl_seconds")
-    started_str = data.get("started")
-    if ttl is not None and started_str:
+    activity_str = data.get("last_activity") or data.get("started")
+    if ttl is not None and activity_str:
         try:
-            started_dt = datetime.fromisoformat(started_str.replace("Z", "+00:00"))
-            age = (datetime.now(timezone.utc) - started_dt).total_seconds()
+            activity_dt = datetime.fromisoformat(
+                str(activity_str).replace("Z", "+00:00"))
+            age = (datetime.now(timezone.utc) - activity_dt).total_seconds()
             if age > ttl:
                 # Expired sentinel — treat as absent (fail-open)
                 print(
-                    f"[sec-review guard] sentinel expired after {age:.0f}s (ttl={ttl}s); "
-                    "treating as absent",
+                    f"[sec-review guard] sentinel inactive for {age:.0f}s "
+                    f"(ttl={ttl}s); treating as absent",
                     file=sys.stderr,
                 )
                 return None
         except (ValueError, TypeError):
-            pass  # Unparseable started field — ignore TTL check, continue
+            pass  # Unparseable timestamp — ignore TTL check, continue
 
     return data
+
+
+# How stale ``last_activity`` may be before a delivered hook call rewrites
+# it. Bounds sentinel-file churn to roughly one rewrite per minute per hook
+# while keeping the inactivity window honest — any delivered call proves
+# the review is alive.
+_ACTIVITY_REFRESH_SECONDS = 60
+
+
+def _touch_activity(sentinel: dict) -> None:
+    """Refresh ``last_activity`` when stale — throttled, best-effort.
+
+    The sentinel's TTL bounds inactivity rather than total session age, so
+    every delivered hook call is proof of life. A failed refresh must
+    never change the allow/block decision, so all errors are swallowed.
+    """
+    try:
+        last_str = sentinel.get("last_activity") or sentinel.get("started")
+        if not last_str:
+            return
+        last_dt = datetime.fromisoformat(str(last_str).replace("Z", "+00:00"))
+        if last_dt.tzinfo is None:
+            last_dt = last_dt.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if (now - last_dt).total_seconds() < _ACTIVITY_REFRESH_SECONDS:
+            return
+        sentinel["last_activity"] = now.isoformat()
+        tmp = SENTINEL.with_name(f"{SENTINEL.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(sentinel), encoding="utf-8")
+        os.replace(tmp, SENTINEL)
+    except Exception:  # noqa: BLE001 - activity refresh never gates
+        pass
 
 
 def _norm(p: str) -> str:
@@ -445,6 +482,8 @@ def main(argv) -> int:
     if sentinel is None:
         # No review in progress: the guard is inert by design.
         return ALLOW
+
+    _touch_activity(sentinel)
 
     if tool_name in ("write", "edit", "notebook_edit"):
         code = check_write(tool_input, sentinel)

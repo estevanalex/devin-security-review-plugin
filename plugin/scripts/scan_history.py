@@ -82,60 +82,16 @@ DEFAULT_MAX_COMMITS = 20_000
 DEFAULT_MAX_SECONDS = 600
 
 # ---------------------------------------------------------------------------
-# Secret-shaped patterns
-#
-# Duplicated from `scout_repo.py`'s `SECRET_PATTERNS` / `extract_secret_
-# candidates()` so the vocabulary of "what looks like a secret" is consistent
-# between the live-tree scanner and this git-history scanner. Not re-derived
-# from scratch, and not imported (this plugin's scripts do not import one
-# another; see `derive_units.py` / `context_state.py`).
-# ---------------------------------------------------------------------------
-
-SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
-    ("aws_access_key_id", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "high"),
-    ("aws_secret_access_key", re.compile(r"(?i)aws[_\-]?secret[_\-]?access[_\-]?key\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{20,}['\"]?"), "high"),
-    ("github_pat", re.compile(r"\b(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b"), "high"),
-    ("github_oauth", re.compile(r"\b(gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{20,}\b"), "high"),
-    ("gitlab_pat", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"), "high"),
-    ("openai_key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"), "high"),
-    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b"), "high"),
-    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "high"),
-    ("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"), "high"),
-    ("stripe_live_key", re.compile(r"\b(?:sk_live_|pk_live_|rk_live_)[A-Za-z0-9]{20,}\b"), "high"),
-    ("sendgrid_key", re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\."), "high"),
-    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"), "high"),
-    ("dockerhub_pat", re.compile(r"\bdckr_pat_[A-Za-z0-9_-]+\b"), "high"),
-    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----"), "high"),
-    ("generic_secret_assignment", re.compile(r"(?i)(?:password|passwd|pwd|secret|api[_\-]?key|apikey|access[_\-]?token|auth[_\-]?token|client[_\-]?secret|private[_\-]?key)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "medium"),
-    ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._-]{20,}\b"), "medium"),
-    ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{16,}\b"), "medium"),
-    ("connection_string_with_password", re.compile(r"(?i)(?:mongodb|postgres|postgresql|mysql|redis|amqp|amqps)://[^/\s\"']*:[^/\s\"'@]*@[^/\s\"']+"), "high"),
-    ("ado_password", re.compile(r"(?i)(?:Password|Pwd)\s*=\s*[^;\"'\s]{3,}"), "medium"),
-    ("azure_account_key", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "high"),
-    ("shared_access_key", re.compile(r"(?i)SharedAccessKey="), "high"),
-    ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "medium"),
-]
+# Secret-shaped patterns and masking come from the canonical
+# `secret_mask.py` module (single source shared with `scout_repo.py` and
+# the output-masking pass) — imported above; the previous verbatim copy
+# is gone so "what we detect" and "what we scrub" cannot drift.
+from secret_mask import SECRET_PATTERNS, mask_value as _mask_value  # noqa: E402
 
 COMMIT_HEADER_RE = re.compile(r"^commit ([0-9a-f]{40})")
 DATE_HEADER_RE = re.compile(r"^Date:\s+(\S+)")
 NEW_FILE_HEADER_RE = re.compile(r"^\+\+\+ b/(.+)$")
 OLD_FILE_HEADER_RE = re.compile(r"^--- a/(.+)$")
-
-
-def _mask_value(value: str, keep: int = 4) -> str:
-    """Mask a secret value, keeping only a few characters at each end.
-
-    Duplicated from `scout_repo.py`'s `_mask_value()` so history-derived
-    findings and live-tree findings look the same shape to a downstream
-    consumer. Never returns the unmasked value for anything longer than
-    `keep * 2` characters.
-    """
-    value = value.strip()
-    if not value:
-        return ""
-    if len(value) <= keep * 2:
-        return "*" * len(value)
-    return value[:keep] + "..." + value[-keep:]
 
 
 def load_state(state_path: Path) -> dict:

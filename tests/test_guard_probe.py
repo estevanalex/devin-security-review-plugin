@@ -280,6 +280,83 @@ def test_expired_ttl_treated_as_absent() -> None:
             hook_guard.SENTINEL = old
 
 
+def test_stale_started_fresh_activity_stays_armed() -> None:
+    """The TTL bounds inactivity, not session age: a review older than
+    ttl_seconds whose hooks keep firing must stay armed — this was the
+    silent mid-run disarm (#22)."""
+    with tempfile.TemporaryDirectory() as td:
+        sentinel = Path(td) / ".devin" / "sec-review-active.json"
+        _write_sentinel(
+            sentinel,
+            started=_fresh_started(hours_ago=6),   # beyond 4h ttl
+            last_activity=_fresh_started(hours_ago=0.01),
+            ttl_seconds=14400,
+        )
+        old = hook_guard.SENTINEL
+        hook_guard.SENTINEL = sentinel
+        try:
+            inside = Path(json.loads(sentinel.read_text())["work_dir"]) / "ok.txt"
+            code, _ = _run_guard({
+                "tool_name": "write",
+                "tool_input": {"file_path": str(inside)},
+            })
+            assert code == 0, "fresh last_activity must keep a long review armed"
+        finally:
+            hook_guard.SENTINEL = old
+
+
+def test_fresh_started_stale_activity_treated_as_absent() -> None:
+    """Symmetric case: a sentinel whose last hook activity is older than
+    ttl_seconds is dead even if started looks fresh — inactivity expiry."""
+    with tempfile.TemporaryDirectory() as td:
+        sentinel = Path(td) / ".devin" / "sec-review-active.json"
+        _write_sentinel(
+            sentinel,
+            started=_fresh_started(hours_ago=0.01),
+            last_activity=_fresh_started(hours_ago=5),
+            ttl_seconds=3600,
+        )
+        old = hook_guard.SENTINEL
+        hook_guard.SENTINEL = sentinel
+        try:
+            outside = Path(td) / "evil.txt"
+            code, _ = _run_guard({
+                "tool_name": "write",
+                "tool_input": {"file_path": str(outside)},
+            })
+            assert code == 0, "stale last_activity must expire the sentinel"
+        finally:
+            hook_guard.SENTINEL = old
+
+
+def test_activity_refresh_is_throttled() -> None:
+    """_touch_activity rewrites last_activity only when it is stale —
+    bounded churn, and the rewrite preserves every other sentinel field."""
+    with tempfile.TemporaryDirectory() as td:
+        sentinel = Path(td) / ".devin" / "sec-review-active.json"
+        data = _write_sentinel(
+            sentinel,
+            started=_fresh_started(hours_ago=1),
+            last_activity=_fresh_started(hours_ago=1),
+        )
+        old = hook_guard.SENTINEL
+        hook_guard.SENTINEL = sentinel
+        try:
+            prior_activity = data["last_activity"]  # _touch mutates the dict
+            hook_guard._touch_activity(data)
+            after = json.loads(sentinel.read_text())
+            # 1h-stale last_activity exceeds the 60s throttle -> refreshed.
+            assert after.get("last_activity") != prior_activity
+            assert after["session_id"] == "abc12345"
+            assert after["work_dir"] == data["work_dir"]
+            # Immediate second call: fresh last_activity -> no rewrite.
+            hook_guard._touch_activity(after)
+            assert json.loads(sentinel.read_text())["last_activity"] == \
+                after["last_activity"]
+        finally:
+            hook_guard.SENTINEL = old
+
+
 def test_unparseable_sentinel_fails_closed() -> None:
     with tempfile.TemporaryDirectory() as td:
         sentinel = Path(td) / ".devin" / "sec-review-active.json"
@@ -579,6 +656,9 @@ def main() -> int:
         test_selftest_leaves_no_receipts,
         test_dead_pid_does_not_disarm_guard,
         test_expired_ttl_treated_as_absent,
+        test_stale_started_fresh_activity_stays_armed,
+        test_fresh_started_stale_activity_treated_as_absent,
+        test_activity_refresh_is_throttled,
         test_unparseable_sentinel_fails_closed,
         test_coverage_ok_for_shipped_hooks_json,
         test_coverage_flags_missing_write_tool,

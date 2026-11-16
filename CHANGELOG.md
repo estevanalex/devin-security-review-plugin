@@ -32,6 +32,29 @@
   and `finalize_report.py` renders the breakdown into the Coverage and
   Limitations disclosure. Recorded in `decisions.md` §17; issues
   #17–#22, #24.
+- **Boundary + coverage hardening batch.** The sentinel TTL is now an
+  inactivity window: `last_activity` is refreshed (throttled ~60 s,
+  atomic) by both hooks, so a long-running review no longer loses write
+  containment mid-run (#22). `scout_repo.py` never follows tracked
+  symlinks — every content reader guards on `is_symlink()`, and
+  `repo-facts.json` `symlinks_skipped` discloses each link's declared
+  target (#20 remainder). `preflight.py` fails on executable target
+  agent-platform config (`.devin/hooks*.json`, `.devin/config*.json`,
+  `.devin/mcp_config*.json`, `.claude/settings*.json`) unless
+  `--allow-target-agent-config` is passed; instruction files become
+  `scope_notes` instead (#23). New canonical `secret_mask.py` consolidates
+  the duplicated secret patterns/masking; `finalize_report.py` masks
+  report prose and output JSON, `export_sarif.py`/`export_sbom.py` mask
+  before writing — `repo-facts.json` stays raw internal (#26).
+  `preflight.json` gains `scope_notes` (submodules via
+  `git submodule status`, target instruction files, config override)
+  surfaced in Scope and Context; the report template states the
+  git-tracked-files scope bound; `diff-scope.json` gains a
+  `changed_components` union that widens `in_diff_scope` to component
+  membership (#24). `finalize_report.py` adds a labelled-heuristic
+  detection tri-state roll-up plus the cryptographic-properties
+  not-assessed sentence to Coverage (#27). Recorded in `decisions.md`
+  §18; issues #20, #22–#24, #26, #27.
 
 ## v0.2.0 — Findings quality, self-protection and evaluation rigour
 

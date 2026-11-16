@@ -73,6 +73,9 @@ import sys
 import urllib.parse
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from secret_mask import mask_jsonable  # noqa: E402
+
 BOM_FORMAT = "CycloneDX"
 SPEC_VERSION = "1.5"
 
@@ -411,7 +414,11 @@ def main(argv: list[str] | None = None) -> int:
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        out_path.write_text(json.dumps(bom, indent=2) + "\n", encoding="utf-8")
+        # Public export: mask secret-shaped spans (e.g. resolved_via or
+        # evidence text quoting a credential) before the BOM leaves.
+        out_path.write_text(
+            json.dumps(mask_jsonable(bom), indent=2) + "\n",
+            encoding="utf-8")
     except OSError as exc:
         die(f"could not write {out_path}: {exc}")
 

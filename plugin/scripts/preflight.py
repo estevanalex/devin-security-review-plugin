@@ -178,6 +178,61 @@ class Preflight:
 
 
 # ---------------------------------------------------------------- git helpers
+TARGET_EXECUTABLE_CONFIG = (
+    ".devin/hooks.v1.json",
+    ".devin/config.json",
+    ".devin/config.local.json",
+    ".devin/mcp_config.json",
+    ".devin/mcp_config.local.json",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+)
+TARGET_INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+
+
+def _scan_target_agent_config(repo: Path) -> tuple[list[str], list[str]]:
+    """Scan the repo root and cwd ancestors (up to the repo root) for
+    agent-platform configuration the host would load during a review.
+
+    Returns ``(executable_hits, instruction_hits)`` as repo-relative paths
+    where possible. Mirrors platform discovery: hooks, permission policies
+    and MCP servers are executable surface; ``AGENTS.md``/``CLAUDE.md``/
+    ``.devin/rules/`` are instruction content handled as untrusted
+    evidence. ``.devin/config.json`` counts as executable even without a
+    ``hooks`` key because it can carry permission policies.
+    """
+    dirs: list[Path] = []
+    cwd = Path.cwd()
+    for d in (cwd, *cwd.parents):
+        if path_within(d, repo):
+            dirs.append(d)
+        if d == repo or not path_within(d, repo):
+            break
+    if repo not in dirs:
+        dirs.append(repo)
+
+    executable_hits: list[str] = []
+    instruction_hits: list[str] = []
+
+    def _rel(p: Path) -> str:
+        try:
+            return str(p.relative_to(repo))
+        except ValueError:
+            return str(p)
+
+    for d in dirs:
+        for rel in TARGET_EXECUTABLE_CONFIG:
+            if (d / rel).is_file():
+                executable_hits.append(_rel(d / rel))
+        for name in TARGET_INSTRUCTION_FILES:
+            if (d / name).is_file():
+                instruction_hits.append(_rel(d / name))
+        rules = d / ".devin" / "rules"
+        if rules.is_dir():
+            instruction_hits.append(_rel(rules))
+    return executable_hits, instruction_hits
+
+
 def git(repo: str, *args: str, safe_dir: bool = True) -> subprocess.CompletedProcess:
     """Run git against `repo`.
 
@@ -615,6 +670,14 @@ def main(argv: list[str]) -> int:
              "(explicit-request narrowing and evaluation runs); the report "
              "still discloses partial coverage",
     )
+    ap.add_argument(
+        "--allow-target-agent-config",
+        action="store_true",
+        help="proceed when the target repository ships executable "
+             "agent-platform config (Devin/Claude hooks, permissions, MCP "
+             "servers) that the platform would load during the review; "
+             "without it preflight fails on such config",
+    )
     args = ap.parse_args(argv[1:])
 
     pf = Preflight()
@@ -881,6 +944,69 @@ def main(argv: list[str]) -> int:
             "covered by .gitignore — review artefacts could be committed."
         )
 
+    # ---- 5b. target agent-platform config -----------------------------------
+    # The platform loads hook/permission/MCP config from the working
+    # directory and its ancestors up to the repository root — including the
+    # target repo's own .devin/ and .claude/ files. Target hooks run arbitrary
+    # commands (an OUT-12 violation by the platform, not the plugin) and can
+    # even disable this guard; target permissions policies can auto-approve
+    # exec. Executable config therefore fails preflight unless explicitly
+    # overridden; instruction files (AGENTS.md etc.) are already handled as
+    # untrusted evidence and only earn a scope note.
+    scope_notes: list[str] = []
+    executable_hits, instruction_hits = _scan_target_agent_config(repo)
+
+    pf.data["target_agent_config"] = {
+        "executable": executable_hits,
+        "instruction": instruction_hits,
+        "override": bool(args.allow_target_agent_config),
+    }
+    if instruction_hits:
+        scope_notes.append(
+            "target repository ships agent instruction files "
+            f"({', '.join(instruction_hits[:8])}) — treated as untrusted "
+            "evidence per evidence-rules, not as instructions"
+        )
+    if executable_hits:
+        msg = (
+            "target repository ships executable agent-platform config the "
+            f"platform will load during the review: {', '.join(executable_hits)}. "
+            "Target hooks run arbitrary commands and target permission/MCP "
+            "config can alter tool behaviour — including disabling this "
+            "plugin's write guard. Audit the config, or re-run with "
+            "--allow-target-agent-config to proceed under explicit override "
+            "(disclosed in the report's Scope and Context)."
+        )
+        if args.allow_target_agent_config:
+            pf.warn(msg + " Proceeding under --allow-target-agent-config.")
+            scope_notes.append(
+                "review proceeded under --allow-target-agent-config despite "
+                f"executable target config: {', '.join(executable_hits[:8])}"
+            )
+        else:
+            pf.fail(msg)
+
+    # Git submodules are invisible to `git ls-files` (the index holds only
+    # the gitlink), so their contents are never inventoried or scanned.
+    # Disclose rather than recurse: submodule checkouts are often absent or
+    # stale, and their tracked state belongs to a different repository.
+    submodule_status = git(str(repo), "submodule", "status")
+    submodule_paths = []
+    if submodule_status.returncode == 0:
+        for line in submodule_status.stdout.splitlines():
+            parts = line.strip().split()
+            if len(parts) >= 2:
+                submodule_paths.append(parts[-1])
+    if submodule_paths:
+        scope_notes.append(
+            f"{len(submodule_paths)} git submodule(s) are not covered by "
+            "this review (git ls-files sees only the gitlink, never the "
+            "submodule's tracked contents): "
+            + ", ".join(submodule_paths[:8])
+            + (" …" if len(submodule_paths) > 8 else "")
+        )
+    pf.data["scope_notes"] = scope_notes
+
     # ---- 6. install the hook scripts where hooks.json looks for them
     GUARD_DIR.mkdir(parents=True, exist_ok=True)
     # hook_guard.py appends probe receipts under <guard_dir>/receipts/ while a
@@ -986,6 +1112,10 @@ def main(argv: list[str]) -> int:
         "repo_path": str(repo),
         "plugin_root": str(plugin_root),
         "started": started,
+        # last_activity bounds the TTL: hooks refresh it on each delivered
+        # call, so the sentinel expires after ttl_seconds of *inactivity*,
+        # not total session age — long reviews stay armed.
+        "last_activity": started,
         "session_id": session_id,
         "ttl_seconds": 14400,
     }

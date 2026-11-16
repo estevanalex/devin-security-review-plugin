@@ -325,30 +325,10 @@ SKIP_CONTENT_SCAN_CATEGORIES = {
 # Extraction patterns
 # ---------------------------------------------------------------------------
 
-SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
-    ("aws_access_key_id", re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "high"),
-    ("aws_secret_access_key", re.compile(r"(?i)aws[_\-]?secret[_\-]?access[_\-]?key\s*[:=]\s*['\"]?[A-Za-z0-9/+=]{20,}['\"]?"), "high"),
-    ("github_pat", re.compile(r"\b(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,})\b"), "high"),
-    ("github_oauth", re.compile(r"\b(gho_|ghu_|ghs_|ghr_)[A-Za-z0-9]{20,}\b"), "high"),
-    ("gitlab_pat", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"), "high"),
-    ("openai_key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"), "high"),
-    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b"), "high"),
-    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "high"),
-    ("slack_token", re.compile(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"), "high"),
-    ("stripe_live_key", re.compile(r"\b(?:sk_live_|pk_live_|rk_live_)[A-Za-z0-9]{20,}\b"), "high"),
-    ("sendgrid_key", re.compile(r"\bSG\.[A-Za-z0-9_-]{22}\."), "high"),
-    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"), "high"),
-    ("dockerhub_pat", re.compile(r"\bdckr_pat_[A-Za-z0-9_-]+\b"), "high"),
-    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----"), "high"),
-    ("generic_secret_assignment", re.compile(r"(?i)(?:password|passwd|pwd|secret|api[_\-]?key|apikey|access[_\-]?token|auth[_\-]?token|client[_\-]?secret|private[_\-]?key)\s*[:=]\s*['\"][^'\"\n]{8,}['\"]"), "medium"),
-    ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._-]{20,}\b"), "medium"),
-    ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{16,}\b"), "medium"),
-    ("connection_string_with_password", re.compile(r"(?i)(?:mongodb|postgres|postgresql|mysql|redis|amqp|amqps)://[^/\s\"']*:[^/\s\"'@]*@[^/\s\"']+"), "high"),
-    ("ado_password", re.compile(r"(?i)(?:Password|Pwd)\s*=\s*[^;\"'\s]{3,}"), "medium"),
-    ("azure_account_key", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "high"),
-    ("shared_access_key", re.compile(r"(?i)SharedAccessKey="), "high"),
-    ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "medium"),
-]
+# Canonical secret vocabulary lives in secret_mask.py — the single source
+# shared with scan_history.py and the output-masking pass, so "what we
+# detect" and "what we scrub" can never drift apart.
+from secret_mask import SECRET_PATTERNS, mask_value as _mask_value  # noqa: E402
 
 REFERENCE_SIGNALS = re.compile(
     r"(?i)("
@@ -498,6 +478,46 @@ def git_ls_files(repo: Path) -> list[str]:
     return [l.strip() for l in ls.stdout.splitlines() if l.strip()]
 
 
+def git_tracked_symlinks(repo: Path) -> list[str]:
+    """Return tracked symlink paths (git index mode 120000).
+
+    The index mode is authoritative and platform-independent: on
+    filesystems that materialise symlinks, ``Path.is_symlink()`` catches
+    them too, but platforms that check symlinks out as plain text files
+    (e.g. Windows without symlink support) still declare them here. A
+    symlink's blob content is the target path text, never file content —
+    and following a real link would read outside the repository.
+    """
+    ls = git_run(repo, "ls-files", "-s")
+    if ls.returncode != 0:
+        raise GitError(f"git ls-files -s failed: {ls.stderr.strip()[:300]}")
+    links: list[str] = []
+    for line in ls.stdout.splitlines():
+        if not line.strip():
+            continue
+        meta, sep, path = line.partition("\t")
+        if sep and meta.split(None, 1)[0] == "120000":
+            links.append(path.strip())
+    return links
+
+
+def _symlink_target(repo: Path, rel: str) -> str | None:
+    """The link target as declared by the repo, capped for facts output.
+
+    ``os.readlink`` for real symlinks; file text for platforms that check
+    symlinks out as plain files (the blob *is* the target path). The value
+    is repository-declared data — it is never dereferenced.
+    """
+    path = repo / rel
+    try:
+        if path.is_symlink():
+            return os.readlink(path)[:500]
+        text = path.read_text(encoding="utf-8", errors="replace").strip()
+        return text[:500] or None
+    except OSError:
+        return None
+
+
 def git_head_sha(repo: Path) -> str | None:
     """Return the current HEAD commit SHA, or None if it cannot be determined."""
     proc = git_run(repo, "rev-parse", "HEAD")
@@ -517,6 +537,11 @@ def classify_path(path: str, compiled: dict[str, list[re.Pattern]]) -> str | Non
 
 
 def is_binary(path: Path, sample: int = 8192) -> bool:
+    # A symlink is never opened: following it would read outside the
+    # reviewed tree. Treated as unclassifiable (binary) so every caller
+    # skips it.
+    if path.is_symlink():
+        return True
     try:
         with path.open("rb") as f:
             chunk = f.read(sample)
@@ -534,6 +559,8 @@ def is_binary(path: Path, sample: int = 8192) -> bool:
 
 def read_text_lines(path: Path, max_bytes: int = 200_000) -> list[str] | None:
     """Return text lines or None if the file is binary/unreadable."""
+    if path.is_symlink():
+        return None  # never follow a link outside the reviewed tree
     try:
         if is_binary(path):
             return None
@@ -546,6 +573,8 @@ def read_text_lines(path: Path, max_bytes: int = 200_000) -> list[str] | None:
 
 
 def read_json_safe(path: Path) -> dict | None:
+    if path.is_symlink():
+        return None
     try:
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
         return data if isinstance(data, dict) else None
@@ -615,7 +644,7 @@ def has_mfe_signals(repo: Path, rel_pkg: str, data: dict) -> bool:
     for config_name in ("vite.config", "webpack.config", "rspack.config"):
         for ext in ("ts", "js", "mjs", "cjs", "json"):
             cfg = pkg_dir / f"{config_name}.{ext}"
-            if cfg.is_file():
+            if cfg.is_file() and not cfg.is_symlink():
                 text = cfg.read_text(encoding="utf-8", errors="replace")[:50_000]
                 low = text.lower()
                 if "module-federation" in low or "mferesolve" in low or "federation" in low:
@@ -654,7 +683,7 @@ def extract_mfe_package_details(repo: Path, rel_pkg: str, data: dict) -> dict:
     for config_name in ("vite.config", "webpack.config", "rspack.config"):
         for ext in ("ts", "js", "mjs", "cjs", "json"):
             cfg = pkg_dir / f"{config_name}.{ext}"
-            if cfg.is_file():
+            if cfg.is_file() and not cfg.is_symlink():
                 text = cfg.read_text(encoding="utf-8", errors="replace")[:50_000]
                 low = text.lower()
                 if "module-federation" in low or "mferesolve" in low or "federation" in low or "remotes" in low:
@@ -699,15 +728,6 @@ def extract_secret_candidates(repo: Path, files: list[str], category_map: dict[s
     return candidates
 
 
-def _mask_value(value: str, keep: int = 4) -> str:
-    value = value.strip()
-    if not value:
-        return ""
-    if len(value) <= keep * 2:
-        return "*" * len(value)
-    return value[:keep] + "..." + value[-keep:]
-
-
 def extract_package_source_credentials(repo: Path, files: list[str], categories: dict[str, list[str]]) -> list[dict]:
     """Extract declared package/source feed credentials and URLs."""
     candidates: list[dict] = []
@@ -719,6 +739,8 @@ def extract_package_source_credentials(repo: Path, files: list[str], categories:
     for rel in sorted(credential_files):
         path = repo / rel
         name = path.name.lower()
+        if path.is_symlink():
+            continue
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
@@ -1203,6 +1225,8 @@ def extract_large_and_binary_files(repo: Path, files: list[str], size_threshold:
     results: list[dict] = []
     for rel in files:
         path = repo / rel
+        if path.is_symlink():
+            continue  # never stat/follow a link outside the reviewed tree
         try:
             size = path.stat().st_size
         except OSError:
@@ -1302,8 +1326,11 @@ def _match_manifest_glob(files: list[str], pattern: str, manifest_name: str, bas
 
 
 def _read_text_safe(repo: Path, rel: str, max_bytes: int = 500_000) -> str | None:
+    path = repo / rel
+    if path.is_symlink():
+        return None
     try:
-        text = (repo / rel).read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     return text[:max_bytes]
@@ -2477,6 +2504,23 @@ def build_index(
     # Discovery's sweep does not silently skip the whole framework family.
     facts["ai_agentic_signals"] = extract_ai_agentic_signals(repo, files, categories)
     facts["ai_agentic_detected"] = bool(facts["ai_agentic_signals"])
+
+    # Tracked symlinks: content scans never follow them (every reader
+    # guards on is_symlink), so they are disclosed here rather than
+    # silently scanned-or-missed. `target` is the repo-declared link text,
+    # never dereferenced. A symlink escaping the repo is itself reviewable
+    # evidence; an in-repo link is still skipped for uniformity.
+    try:
+        link_paths = git_tracked_symlinks(repo)
+    except GitError:
+        link_paths = []
+    facts["symlinks_skipped"] = {
+        "count": len(link_paths),
+        "entries": [
+            {"path": rel, "target": _symlink_target(repo, rel)}
+            for rel in link_paths[:200]
+        ],
+    }
 
     # Architecture graph: uses the full (unsampled) `categories` dict so
     # workspace/lockfile detection is not limited by the SAMPLE_SIZE cap

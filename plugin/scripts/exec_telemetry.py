@@ -39,13 +39,15 @@ Armed window
 The counter is gated on the same sentinel that arms the write guard
 (``~/.devin/sec-review-active.json``) with the same predicate
 ``hook_guard._load_sentinel`` now uses: the file must exist, parse as a
-JSON object, and be within its ``ttl_seconds``. (An earlier ``pid``
-liveness field was removed from the sentinel upstream — it recorded
-``preflight.py``'s own short-lived PID, which is dead before the first
-review write.) Telemetry's failure mode is benign either way:
-``preflight.py`` truncates the log when it arms a new run, so lines
-recorded against a stale sentinel are discarded before the next report
-is assembled.
+JSON object, and be within its ``ttl_seconds`` — measured against
+``last_activity`` (falling back to ``started``), so the TTL bounds
+*inactivity* rather than total session age. Both hooks stamp
+``last_activity`` on each delivered call (throttled to one rewrite per
+``_ACTIVITY_REFRESH_SECONDS``), so a long review keeps both guard and
+telemetry armed while a crashed session still expires. Telemetry's
+failure mode is benign either way: ``preflight.py`` truncates the log
+when it arms a new run, so lines recorded against a stale sentinel are
+discarded before the next report is assembled.
 
 The log lives under ``~/.devin/sec-review/`` -- outside every write-guard
 root -- so a review subagent cannot forge or truncate it with the ``write``
@@ -57,6 +59,7 @@ missing or unwritable log surfaces in the report as an explicit
 """
 
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -161,12 +164,45 @@ def _classify(command: str) -> str:
     return best
 
 
+# Mirrors hook_guard._ACTIVITY_REFRESH_SECONDS — duplicated because the
+# installed copies of these hooks must stay independently runnable.
+_ACTIVITY_REFRESH_SECONDS = 60
+
+
+def _touch_activity(sentinel: dict) -> None:
+    """Refresh ``last_activity`` when stale — throttled, best-effort.
+
+    Same contract as ``hook_guard._touch_activity``: any delivered exec
+    call is proof the review is alive, so the sentinel TTL bounds
+    inactivity, not total session age. Never changes telemetry behaviour.
+    """
+    try:
+        last_str = sentinel.get("last_activity") or sentinel.get("started")
+        if not last_str:
+            return
+        last_dt = datetime.fromisoformat(str(last_str).replace("Z", "+00:00"))
+        if last_dt.tzinfo is None:
+            last_dt = last_dt.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if (now - last_dt).total_seconds() < _ACTIVITY_REFRESH_SECONDS:
+            return
+        sentinel["last_activity"] = now.isoformat()
+        tmp = SENTINEL.with_name(f"{SENTINEL.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(sentinel), encoding="utf-8")
+        os.replace(tmp, SENTINEL)
+    except Exception:  # noqa: BLE001 - activity refresh never gates
+        pass
+
+
 def _active_sentinel() -> dict | None:
     """Return the sentinel dict while a review is armed, else None.
 
-    Presence + TTL only — the same predicate ``hook_guard._load_sentinel``
-    applies (see the module docstring). Any parse or I/O problem counts as
-    "not armed": telemetry fails open to silence, never to a wrong number.
+    Presence + inactivity-TTL only — the same predicate
+    ``hook_guard._load_sentinel`` applies (see the module docstring): the
+    file must exist, parse as a JSON object, and be within its
+    ``ttl_seconds`` measured against ``last_activity`` (falling back to
+    ``started``). Any parse or I/O problem counts as "not armed":
+    telemetry fails open to silence, never to a wrong number.
     """
     try:
         data = json.loads(SENTINEL.read_text(encoding="utf-8"))
@@ -176,8 +212,9 @@ def _active_sentinel() -> dict | None:
         return None
     try:
         ttl = float(data.get("ttl_seconds"))
+        activity_str = data.get("last_activity") or data.get("started")
         started = datetime.fromisoformat(
-            str(data.get("started")).replace("Z", "+00:00")
+            str(activity_str).replace("Z", "+00:00")
         )
         age = (datetime.now(timezone.utc) - started).total_seconds()
         if age > ttl:
@@ -218,6 +255,8 @@ def main() -> int:
         sentinel = _active_sentinel()
         if sentinel is None:
             return 0
+
+        _touch_activity(sentinel)
 
         command = ""
         tool_input = payload.get("tool_input") if payload else None

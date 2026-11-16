@@ -44,6 +44,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from secret_mask import mask_jsonable, mask_text  # noqa: E402
+
 # Exec-call telemetry log written by the exec_telemetry.py PreToolUse hook
 # (ticket #10). One JSON line per exec tool call observed while the review
 # sentinel was armed; preflight.py truncates it when a run starts. Lines may
@@ -347,8 +350,189 @@ def _insert_exec_telemetry(appendix_path: Path,
     return True
 
 
+# Detection-guidance roll-up (#27). The detection clause lives in
+# `mitigation.recommendation` prose (references/evidence-rules.md
+# "Detection guidance"); there is no schema field, so this classification
+# is a labelled heuristic over that prose, not a verified count.
+_DECLARES_NONE_RE = re.compile(
+    r"(?i)\bno detection\b|\bnot applicable\b|"
+    r"\bno\s+(?:detection\s+)?(?:surface|telemetry|logging|signal|observable)"
+    r"\w*\s+(?:applies|apply|exists|available|surface)\b|"
+    r"\bwithout\s+(?:a\s+)?(?:detection|telemetry|logging)\s+surface\b|"
+    r"\bno\s+runtime\s+observable\b"
+)
+_NAMES_SIGNAL_RE = re.compile(
+    r"(?i)\b(?:log|logs|logging|log line|metric|metrics|alert|alerts|alarm|"
+    r"siem|detection rule|signature|telemetry|audit(?: log| trail| event)?|"
+    r"monitor|anomal\w+|threshold|notify|notification|webhook|page|watch)\b"
+)
+
+
+def _detection_rollup(findings_path: Path) -> dict | None:
+    """Classify every finding's mitigation prose into the detection
+    tri-state: ``names-signal`` / ``declares-none-applicable`` / ``silent``.
+
+    Returns ``None`` when the findings file cannot be read — the caller
+    then omits the paragraph rather than fabricating counts. The
+    classification is explicitly heuristic (prose parsing is fragile);
+    the rendered paragraph says so.
+    """
+    try:
+        data = json.loads(findings_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    findings = data.get("findings")
+    if not isinstance(findings, list):
+        return None
+    counts = Counter()
+    for f in findings:
+        if not isinstance(f, dict):
+            continue
+        mitigation = f.get("mitigation")
+        text = ""
+        if isinstance(mitigation, dict):
+            text = str(mitigation.get("recommendation") or "")
+        if _DECLARES_NONE_RE.search(text):
+            counts["declares-none-applicable"] += 1
+        elif _NAMES_SIGNAL_RE.search(text):
+            counts["names-signal"] += 1
+        else:
+            counts["silent"] += 1
+    return {
+        "total": len([f for f in findings if isinstance(f, dict)]),
+        "names_signal": counts["names-signal"],
+        "declares_none": counts["declares-none-applicable"],
+        "silent": counts["silent"],
+    }
+
+
+def _coverage_facts(work_dir: Path) -> dict:
+    """Machine-detected coverage facts for the Coverage and Limitations
+    disclosure: tracked symlinks skipped by content scans (repo-facts.json)
+    and preflight scope notes (submodules, target agent instruction files,
+    explicit config override)."""
+    facts: dict = {"symlinks": [], "symlink_count": 0, "scope_notes": []}
+    try:
+        repo_facts = json.loads(
+            (work_dir / "repo-facts.json").read_text(encoding="utf-8"))
+        skipped = repo_facts.get("symlinks_skipped") or {}
+        facts["symlink_count"] = int(skipped.get("count") or 0)
+        facts["symlinks"] = [
+            e for e in (skipped.get("entries") or [])
+            if isinstance(e, dict) and e.get("path")
+        ][:8]
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass
+    try:
+        preflight = json.loads(
+            (work_dir / "preflight.json").read_text(encoding="utf-8"))
+        notes = preflight.get("scope_notes")
+        if isinstance(notes, list):
+            facts["scope_notes"] = [str(n) for n in notes if str(n).strip()]
+    except (OSError, json.JSONDecodeError):
+        pass
+    return facts
+
+
+def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
+                           findings_path: Path) -> bool:
+    """Insert or refresh the coverage-facts disclosures at the end of the
+    ``### Coverage and Limitations`` subsection in ``appendix.md``.
+
+    Emits up to three canonical paragraphs, each idempotent on re-assembly:
+
+    - ``**Detection coverage (heuristic).**`` — the mitigation-prose
+      tri-state roll-up plus the static cryptographic-properties sentence.
+    - ``**Repository coverage facts.**`` — tracked symlinks skipped and
+      preflight scope notes, only when either is non-empty.
+
+    Returns False when the subsection is absent; validate_report.py then
+    fails the report on the missing disclosures.
+    """
+    if not appendix_path.is_file():
+        return False
+    original = appendix_path.read_text(encoding="utf-8")
+    match = re.search(r"^(###\s+Coverage\s+and\s+Limitations\b.*)$",
+                      original, re.MULTILINE | re.IGNORECASE)
+    if not match:
+        _err("could not find '### Coverage and Limitations' in appendix.md")
+        return False
+    start = match.start()
+    next_head = re.search(r"\n(?=#{2,3}\s)", original[start:])
+    end = len(original) if not next_head else start + next_head.start()
+
+    fragments: list[str] = []
+
+    rollup = _detection_rollup(findings_path)
+    if rollup is not None:
+        n = rollup["total"]
+        noun = "finding" if n == 1 else "findings"
+        fragments.append(
+            "**Detection coverage (heuristic).** Of **" + str(n) + "** " + noun
+            + " in the register, **" + str(rollup["names_signal"]) + "** name "
+            "a concrete detection signal in their mitigation prose, **"
+            + str(rollup["declares_none"]) + "** explicitly declare that no "
+            "detection surface applies, and **" + str(rollup["silent"]) + "** "
+            "carry no detection clause at all. This roll-up is a heuristic "
+            "over `mitigation.recommendation` prose — it is fragile by "
+            "nature and is not a verified count; a schema-level detection "
+            "field is the tracked improvement. Cryptographic properties — "
+            "algorithm choice, key management, protocol strength — were "
+            "**not assessed** in this review."
+        )
+
+    facts = _coverage_facts(work_dir)
+    fact_parts: list[str] = []
+    if facts["symlink_count"]:
+        shown = ", ".join(
+            f"`{e['path']}`" + (f" → `{e['target']}`" if e.get("target") else "")
+            for e in facts["symlinks"]
+        )
+        more = (f" (+{facts['symlink_count'] - len(facts['symlinks'])} more)"
+                if facts["symlink_count"] > len(facts["symlinks"]) else "")
+        fact_parts.append(
+            f"**{facts['symlink_count']}** tracked symlink(s) were skipped "
+            "by content scans — links are never followed outside the "
+            "reviewed tree, so their targets were not analysed: "
+            + (shown + more if shown else "(paths withheld)")
+            + "."
+        )
+    for note in facts["scope_notes"]:
+        fact_parts.append(note if note.endswith(".") else note + ".")
+    if fact_parts:
+        fragments.append(
+            "**Repository coverage facts.** " + " ".join(fact_parts)
+        )
+
+    if not fragments:
+        return True
+
+    kept = [
+        line for line in original[start:end].split("\n")
+        if not (
+            line.lstrip().startswith("**Detection coverage (heuristic).**")
+            or line.lstrip().startswith("**Repository coverage facts.**")
+        )
+    ]
+    new_section = ("\n".join(kept).rstrip() + "\n\n"
+                   + "\n\n".join(fragments) + "\n")
+    new_text = original[:start] + new_section + original[end:]
+    if new_text != original:
+        appendix_path.write_text(new_text, encoding="utf-8")
+    return True
+
+
 def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
-    """Copy the final register and related manifests to the output directory."""
+    """Copy the final register and related manifests to the output directory.
+
+    Every JSON artefact is passed through ``mask_jsonable`` on the way out:
+    ``repo-facts.json`` stays raw internal evidence (liveness
+    classification needs the context), but the public copies — findings,
+    threat-model manifest, QA decisions — never carry a reproduced secret
+    value. Masking replaces secret-shaped spans with ``<redacted:kind>``;
+    paths, keys and stable finding IDs (derived from path + anchor, never
+    from captured values) are unaffected.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
     for src_name, dst_name in (
         (findings_path.name, "findings.json"),
@@ -357,8 +541,17 @@ def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
     ):
         src = work_dir / src_name
         dst = out_dir / dst_name
-        if src.is_file():
+        if not src.is_file():
+            continue
+        try:
+            data = json.loads(src.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
             dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            continue
+        dst.write_text(
+            json.dumps(mask_jsonable(data), indent=2) + "\n",
+            encoding="utf-8",
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -428,6 +621,12 @@ def main(argv: list[str] | None = None) -> int:
     # fabricated number.
     _insert_exec_telemetry(work_dir / "appendix.md")
 
+    # 4c. Coverage facts + detection roll-up into the same subsection —
+    # symlink skips, scope notes, the heuristic detection tri-state and the
+    # cryptographic-properties sentence, all read from artefacts at
+    # assembly time so re-assembly refreshes them.
+    _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
+
     # 5. Copy final artifacts to out_dir.
     _copy_artifacts(work_dir, out_dir, findings)
 
@@ -453,6 +652,19 @@ def main(argv: list[str] | None = None) -> int:
 
     # 7a. Normalise table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
+
+    # 7a2. Secret-value masking on the assembled report — the public
+    # artefact never carries a reproduced secret value. Runs before the QA
+    # gate so validate_report compares masked report prose against the
+    # masked findings.json copy consistently.
+    try:
+        report_path.write_text(
+            mask_text(report_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        _err(f"could not mask report prose: {exc}")
+        return 1
 
     # 7b. Normalize manifest count fields so model-emitted floats like 1.0 are
     # stored as integers before the QA gate checks them.

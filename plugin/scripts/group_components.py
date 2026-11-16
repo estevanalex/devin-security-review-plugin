@@ -282,6 +282,16 @@ def main() -> int:
         scope_doc["groups"] = detail
         scope_doc["excluded_components"] = excluded_components
         scope_doc["excluded_component_count"] = excluded_component_count
+        # Flat union of every component proven to intersect the diff, so
+        # downstream consumers (findings_state) can widen diff-scope
+        # membership to component level without re-deriving group detail.
+        scope_doc["changed_components"] = sorted(
+            {
+                name
+                for g in detail["in_scope"].values()
+                for name in g["changed_components"]
+            }
+        )
         try:
             scope_path.write_text(
                 json.dumps(scope_doc, indent=2) + "\n", encoding="utf-8")

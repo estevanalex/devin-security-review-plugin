@@ -71,15 +71,16 @@ The sentinel carries:
 | Field | Purpose |
 |---|---|
 | `ns_dir`, `work_dir`, `output_dir` | The allowed write roots, resolved by preflight (including any `--out` override). |
-| `repo_path`, `plugin_root`, `started` | Context recorded for audit; `started` anchors the TTL. |
+| `repo_path`, `plugin_root`, `started` | Context recorded for audit; `started` anchors the TTL fallback for sentinels lacking `last_activity`. |
+| `last_activity` | ISO-8601 timestamp of the most recent hook-delivered call, refreshed (throttled to ~60 s, atomic temp+rename) by both `hook_guard.py` and `exec_telemetry.py`. This is the primary TTL basis: expiry is `now − last_activity > ttl_seconds`, so an active long-running review never loses containment mid-run; a crashed review still expires after `ttl_seconds` of inactivity. Refresh failure never alters an allow/block decision. |
 | `session_id` | A fresh 8-hex token per run. The guard names its probe receipts `<session_id>.jsonl` with it, and the driver uses it to prove the hook fired *for this run*. |
-| `ttl_seconds` | Maximum age (default 14400 = 4 h). An expired sentinel is treated as absent (fail-open), preventing a stale file from locking out unrelated writes. |
+| `ttl_seconds` | Maximum inactivity window (default 14400 = 4 h). An expired sentinel is treated as absent (fail-open), preventing a stale file from locking out unrelated writes. |
 
 An earlier `pid` field was removed: it recorded the one-shot `preflight.py`
 process, which exits before the first review write, so the liveness check
-inerted the guard for every run. Orphan reaping is now TTL- plus
+inerted the guard for every run. Orphan reaping is now inactivity-TTL- plus
 `SessionEnd`-cleanup-based — a crashed review can confine writes for at most
-`ttl_seconds`.
+`ttl_seconds` after its last hook-delivered call.
 
 The sentinel is written atomically (temp file + rename) so the guard never
 reads a torn JSON document, and it lives outside every allowed write root so
@@ -271,6 +272,57 @@ them.
 
 ---
 
+## Read-side containment — instructional only (residual)
+
+Writes are mechanically contained; **reads are not**. Subagent `read`,
+`grep` and `glob` calls are not path-scoped, and no read hook exists on this
+platform surface. The concrete exfiltration paths that read access could
+open are closed elsewhere instead:
+
+- `scout_repo.py` never follows a tracked symlink — every content reader
+  guards on `Path.is_symlink()`, and `repo-facts.json` `symlinks_skipped`
+  discloses each skipped link (path + declared target, never dereferenced)
+  so the blind spot is stated, not silent.
+- `validate_citations.py` rejects citation references that resolve outside
+  the repository (`../` traversal, absolute paths, symlink escapes), so a
+  finding cannot launder an out-of-repo read into the report as evidence.
+- The exec boundary above means a read alone cannot exfiltrate; combined
+  with unrestricted exec it could, which is why exec telemetry discloses
+  every delivered call.
+
+A `read`-tool hook remains future work pending verified platform support —
+the same probe debt as the manual hook checks. Until then, read containment
+is an instructional expectation, listed under "What is NOT a guardrail".
+
+## Target agent-platform config — detected at preflight
+
+The platform discovers executable agent configuration — hooks, permission
+policies, MCP servers — in the working directory and its ancestors up to
+the repository root, which includes the **target** repository's own files.
+Target hooks run arbitrary commands (an OUT-12 violation *by the platform*,
+not the plugin) and target permission/MCP config can alter tool behaviour —
+including disabling this plugin's write guard.
+
+`preflight.py` therefore scans the repo root and cwd ancestors for:
+
+- `.devin/hooks.v1.json`, `.devin/config.json`, `.devin/config.local.json`,
+  `.devin/mcp_config.json`, `.devin/mcp_config.local.json`
+- `.claude/settings.json`, `.claude/settings.local.json`
+
+Any hit **fails preflight** unless `--allow-target-agent-config` is passed;
+the override is recorded in `preflight.json` `target_agent_config` and
+disclosed in the report's Scope and Context. Instruction-only files
+(`AGENTS.md`, `CLAUDE.md`, `.devin/rules/`) are not refusal conditions —
+they are already handled as untrusted evidence — but are recorded in
+`scope_notes` and surfaced in Scope and Context.
+
+`preflight.json` also carries a `scope_notes` array for other
+machine-detected coverage limitations (currently: git submodules, whose
+contents `git ls-files` never sees). The review skill surfaces every entry
+in Scope and Context — a coverage gap must be stated, never silent.
+
+---
+
 ## What is NOT a guardrail
 
 The following are correctness expectations, not security controls:
@@ -281,3 +333,4 @@ The following are correctness expectations, not security controls:
 - Report schema validity — enforced by `validate_report.py` and the report QA
   subagent.
 - Scope honesty rules (the `Honesty about coverage` instructions in the agent profiles and `references/report-template.md`) — instructional.
+- Read-side path containment — instructional only; see "Read-side containment" above. The write guard, symlink skip-and-flag, and citation containment are the mechanical compensations.

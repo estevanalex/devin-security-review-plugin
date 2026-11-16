@@ -81,13 +81,25 @@ aborts the run; the verdict is recorded in `<work_dir>/guard-probe.json`.
 _Avoid_: hook test (that is preflight's static check), self-test
 
 **Exec-call telemetry**:
-The disclose-only count of `exec` tool calls a review session made,
-recorded by the `exec_telemetry.py` `PreToolUse` hook (one JSON line per
+The disclose-only record of `exec` tool calls a review session made,
+written by the `exec_telemetry.py` `PreToolUse` hook (one JSON line per
 delivered call in `~/.devin/sec-review/exec-calls.log`, truncated at each
 run's arm) and disclosed in Coverage and Limitations by
-`finalize_report.py` — a real count, or an explicit "unavailable on this
-surface" state; never a fabricated number, never a block.
+`finalize_report.py` — a real count plus a heuristic breakdown by
+command class (`network-shaped` / `build/tool` / `other` /
+`unclassified`) and top program names, or an explicit "unavailable on
+this surface" state; never a fabricated number, never a block, and
+never the raw command text (it may carry secrets).
 _Avoid_: exec guard, exec enforcement
+
+**User-owned review state**:
+The three files under `<repo>/.devin/sec-review/` that record human
+decisions rather than run output: `baseline.json` (triage baseline),
+`context.json` (confirmed business context) and `dfd-corrections.md`
+(human DFD corrections). Mutated only by their owning scripts
+(`record_decision.py`, `context_state.py`, the review driver) under
+`exec`; the write guard refuses `write`/`edit`/`notebook_edit` calls
+targeting them. _Avoid_: plugin state, working files
 
 **Reference gap**:
 A disclosed shortfall where the pinned framework corpus lacks content a
