@@ -564,6 +564,53 @@ honours: no `webfetch` grant in any profile's `allowed-tools`,
 re-checked at runtime by `preflight.py`'s
 `check_no_fetch_profile_shape()`.
 
+### 17. Write-guard hardening batch — symlinked roots, user-owned state, citation containment, exec telemetry classification
+
+A security-architecture pass over the plugin's own boundary produced four
+mechanism changes, all fail-closed where a check can be made mechanical:
+
+- **Namespace containment is verified, not assumed.** `preflight.py`
+  resolves `ns_dir` and requires it inside the resolved repo *before*
+  creating it — a committed symlink at `.devin/` or
+  `.devin/sec-review` would otherwise relocate every permitted write
+  outside the reviewed tree while `hook_guard`'s resolve-both-sides
+  comparison still passed. `hook_guard.py` repeats the check per write
+  when the sentinel carries `repo_path` (`work_dir`/`output_dir` exempt:
+  `--out` legitimately places them outside). Resolved paths are recorded
+  in preflight data for transparency.
+- **User-owned state is write-tool-protected.** `baseline.json`,
+  `context.json` and `dfd-corrections.md` under `ns_dir` record human
+  accountability — triage decisions suppress findings at `ci_gate`, DFD
+  corrections shape diagrams. They are mutated only by their owning
+  scripts under `exec` (`record_decision.py`, `context_state.py`, the
+  driver), so the guard now refuses `write`/`edit`/`notebook_edit` calls
+  targeting them. Append-only was previously convention; direct-write
+  tampering was a live suppression path.
+- **`.gitignore` coverage is enforced as a warning.** Preflight always
+  checks `ns_dir` (it holds committable state even under `--out`) and an
+  in-repo `--out`, warning when either is un-ignored — the previous
+  `output_dir_gitignored` field was computed but never consumed, so the
+  "plugin will remind you" claim was unimplemented. Still warn-never-
+  block: tracking the namespace may be deliberate.
+- **Citations must resolve inside the repository.** `validate_citations`
+  now rejects `../` traversal, absolute paths and symlink escapes — the
+  "repository-relative" rule in `evidence-rules.md` was unenforced prose.
+- **Exec telemetry records a heuristic classification.** Each log line
+  gains `program` (command basename) and `kind`
+  (`network`/`build-or-run`/`other`/`unclassified`); the raw command is
+  deliberately not stored (may carry secrets). `finalize_report.py`
+  renders a kind/program breakdown into the Coverage disclosure, so the
+  report can distinguish `git status` from `curl`. Disclose-only
+  unchanged — the hook still never gates, and the classifier errs toward
+  under-flagging (`python -c` classifies `other`).
+
+Residual, deliberately not mechanised here: read-side containment
+(subagent `read`/`grep` are not path-scoped), tracked-symlink reads in
+`scout_repo.py`, sentinel TTL expiry mid-run, target-repo agent
+configuration as an injection surface, submodule/untracked-file
+coverage bounds, output tamper-resistance, and secret-value scrubbing in
+artefacts — tracked as issues #17–#27.
+
 ## Open Items
 
 None.

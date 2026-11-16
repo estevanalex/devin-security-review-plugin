@@ -15,6 +15,23 @@
   the profiles' prose rules; the repo validator now checks only the
   fetch-access prohibition the platform actually honours. Recorded in
   `decisions.md` §16.
+- **Write-guard hardening batch.** `preflight.py` now verifies the
+  review namespace resolves inside the repository before creating it —
+  a committed symlink at `.devin/` or `.devin/sec-review` fails closed
+  rather than relocating every permitted write — and `hook_guard.py`
+  repeats the check per write when the sentinel carries `repo_path`.
+  The guard also refuses `write`/`edit`/`notebook_edit` calls targeting
+  the user-owned state files (`baseline.json`, `context.json`,
+  `dfd-corrections.md`), which only their owning scripts mutate under
+  `exec`. Preflight warns when `ns_dir` or an in-repo `--out` is not
+  covered by `.gitignore` — the previously dead `output_dir_gitignored`
+  check is now surfaced. `validate_citations.py` rejects citations that
+  resolve outside the repository (`../` traversal, absolute paths,
+  symlink escapes). `exec_telemetry.py` records a heuristic `program`/
+  `kind` classification per exec call (command text is never stored)
+  and `finalize_report.py` renders the breakdown into the Coverage and
+  Limitations disclosure. Recorded in `decisions.md` §17; issues
+  #17–#22, #24.
 
 ## v0.2.0 — Findings quality, self-protection and evaluation rigour
 

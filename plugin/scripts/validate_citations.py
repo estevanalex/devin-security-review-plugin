@@ -19,6 +19,7 @@ Exit codes
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -73,15 +74,23 @@ def _validate_ref(repo: Path, ref: str) -> list[str]:
     # citation into ".github/x" as "github/x", a directory that does not exist.
     if rel_path.startswith('./'):
         rel_path = rel_path[2:]
-    target = repo / rel_path
-    target = target.resolve()
+
+    # Citations are repository-relative by contract (evidence-rules.md).
+    # Resolve and require containment: '../x', absolute paths and symlink
+    # escapes must not validate — a citation only means something if it
+    # points inside the reviewed tree.
+    repo_root = os.path.normcase(str(repo.resolve()))
+    target = (repo / rel_path).resolve()
+    target_norm = os.path.normcase(str(target))
+    if not (target_norm == repo_root or
+            target_norm.startswith(repo_root.rstrip(os.sep) + os.sep)):
+        errors.append(
+            f'citation escapes repository root: {ref} (resolved {target})')
+        return errors
+
     if not target.is_file():
-        # Check if it exists under repo before resolving fails due to parent traversal.
-        alt = (repo / rel_path).resolve()
-        if not alt.is_file():
-            errors.append(f'reference not found on disk: {ref} (resolved {target})')
-            return errors
-        target = alt
+        errors.append(f'reference not found on disk: {ref} (resolved {target})')
+        return errors
 
     # Only check line numbers when a line is supplied.
     if m.group(2):

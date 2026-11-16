@@ -369,6 +369,20 @@ def posix_parent(path: str) -> str:
     return parent or "."
 
 
+def path_within(child: Path, parent: Path) -> bool:
+    """True when resolved `child` equals or sits under resolved `parent`.
+
+    Case-folded and symlink-resolved on both sides, matching the comparison
+    hook_guard.py applies to write targets — used here to prove the review
+    namespace stays inside the reviewed repository before any directory is
+    created (a committed symlink at .devin/ or sec-review would otherwise
+    relocate every permitted write outside the tree).
+    """
+    c = os.path.normcase(str(child.resolve()))
+    p = os.path.normcase(str(parent.resolve()))
+    return c == p or c.startswith(p.rstrip(os.sep) + os.sep)
+
+
 def read_text_safely(path: Path, limit: int = 200_000) -> str:
     try:
         with path.open("r", encoding="utf-8", errors="replace") as fh:
@@ -672,6 +686,25 @@ def main(argv: list[str]) -> int:
     ns_dir = repo / ".devin" / NAMESPACE
     out_dir = Path(args.out).expanduser().resolve() if args.out else ns_dir
     work_dir = out_dir / ".work"
+
+    # Namespace containment, checked BEFORE any mkdir: the namespace must
+    # resolve inside the reviewed repository. A committed symlink at .devin/
+    # or .devin/sec-review would otherwise move every permitted write outside
+    # the reviewed tree while hook_guard's resolve-both-sides comparison
+    # still passes — fail here instead. work_dir/output_dir are exempt when
+    # --out places them outside the repo by design; their resolved paths are
+    # recorded for transparency either way.
+    if not path_within(ns_dir, repo):
+        pf.fail(
+            f"the review namespace {ns_dir} resolves outside the repository "
+            f"{repo} — a symlinked .devin/ or sec-review component would "
+            "move every permitted write outside the reviewed tree. Remove "
+            "the symlink or choose a different repository."
+        )
+    pf.data["ns_dir_resolved"] = str(ns_dir.resolve())
+    pf.data["output_dir_resolved"] = str(out_dir.resolve())
+    pf.data["work_dir_resolved"] = str(work_dir.resolve())
+
     try:
         ns_dir.mkdir(parents=True, exist_ok=True)
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -815,12 +848,38 @@ def main(argv: list[str]) -> int:
                             "the run proceeds so discovery, delta and report "
                             "still produce.")
 
-    # ---- 5. gitignore note (exact, no reading the file)
-    ignored = None
-    if not args.out:
-        chk = git(str(repo), "check-ignore", "-q", str(ns_dir))
-        ignored = chk.returncode == 0
-    pf.data["output_dir_gitignored"] = ignored
+    # ---- 5. gitignore coverage ---------------------------------------------
+    # The namespace holds user-owned state (baseline.json, context.json,
+    # dfd-corrections.md) plus run artefacts; un-ignored it can be committed
+    # wholesale — the findings register, triage decisions, the works. Warn,
+    # never block: tracking it may be deliberate. The namespace is checked
+    # even under --out because baseline/context/corrections stay in the repo.
+    def _git_ignored(path: Path) -> bool | None:
+        chk = git(str(repo), "check-ignore", "-q", str(path))
+        if chk.returncode == 0:
+            return True
+        if chk.returncode == 1:
+            return False
+        return None
+
+    ns_ignored = _git_ignored(ns_dir)
+    out_ignored = (
+        _git_ignored(out_dir) if path_within(out_dir, repo) else None
+    )
+    pf.data["ns_dir_gitignored"] = ns_ignored
+    pf.data["output_dir_gitignored"] = out_ignored
+    if ns_ignored is False:
+        pf.warn(
+            f"the review namespace {ns_dir} is not covered by .gitignore — "
+            "findings.json, baseline.json and dfd-corrections.md could be "
+            "committed to the repository. Add '.devin/sec-review/' to "
+            ".gitignore, or run with --out outside the repo."
+        )
+    if args.out and out_ignored is False:
+        pf.warn(
+            f"the --out directory {out_dir} is inside the repository and not "
+            "covered by .gitignore — review artefacts could be committed."
+        )
 
     # ---- 6. install the hook scripts where hooks.json looks for them
     GUARD_DIR.mkdir(parents=True, exist_ok=True)

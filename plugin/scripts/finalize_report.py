@@ -41,11 +41,14 @@ import json
 import re
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 # Exec-call telemetry log written by the exec_telemetry.py PreToolUse hook
 # (ticket #10). One JSON line per exec tool call observed while the review
-# sentinel was armed; preflight.py truncates it when a run starts.
+# sentinel was armed; preflight.py truncates it when a run starts. Lines may
+# carry "program"/"kind" classification fields (added later); older or
+# unparseable lines count toward the total but land in "unclassified".
 EXEC_CALLS_LOG = Path.home() / ".devin" / "sec-review" / "exec-calls.log"
 
 
@@ -210,35 +213,61 @@ def _normalise_report_tables(report_path: Path) -> int:
     return fixed
 
 
-def _exec_telemetry_state(log_path: Path | None = None) -> tuple[int | None, str]:
+_KIND_LABELS = {
+    "network": "network-shaped",
+    "build-or-run": "build/tool",
+    "other": "other",
+    "unclassified": "unclassified",
+}
+
+
+def _exec_telemetry_state(
+    log_path: Path | None = None,
+) -> tuple[int | None, str, dict]:
     """Count exec-call telemetry events recorded for this run.
 
-    Returns ``(count, detail)``: ``count`` is the number of events the hook
-    logged, or ``None`` with ``detail`` explaining why the count is
-    unavailable. A missing, empty, or unreadable log all mean "unavailable"
-    -- the count is never fabricated. An empty log in particular cannot be
-    read as "zero exec calls": a real review always issues exec calls, so
-    zero events means the platform did not deliver them to hooks.
+    Returns ``(count, detail, stats)``: ``count`` is the number of events
+    the hook logged, or ``None`` with ``detail`` explaining why the count
+    is unavailable; ``stats`` carries ``kinds``/``programs`` Counters for
+    the disclosure breakdown (empty when unavailable). A missing, empty,
+    or unreadable log all mean "unavailable" -- the count is never
+    fabricated. An empty log in particular cannot be read as "zero exec
+    calls": a real review always issues exec calls, so zero events means
+    the platform did not deliver them to hooks.
     """
+    stats = {"kinds": Counter(), "programs": Counter()}
     path = log_path or EXEC_CALLS_LOG
     if not path.is_file():
-        return None, "no telemetry log was recorded for this run"
+        return None, "no telemetry log was recorded for this run", stats
     try:
-        lines = [
-            line for line in path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
     except OSError as exc:
-        return None, f"the telemetry log could not be read ({exc})"
+        return None, f"the telemetry log could not be read ({exc})", stats
+    lines = [line for line in raw_lines if line.strip()]
     if not lines:
         return None, (
             "the telemetry log recorded zero events — the platform may not "
             "deliver `exec` calls to hooks on this surface"
-        )
-    return len(lines), ""
+        ), stats
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            event = None
+        if not isinstance(event, dict):
+            stats["kinds"]["unclassified"] += 1
+            continue
+        kind = event.get("kind")
+        stats["kinds"][kind if kind in _KIND_LABELS else "unclassified"] += 1
+        program = event.get("program")
+        if isinstance(program, str) and program:
+            stats["programs"][program] += 1
+    return len(lines), "", stats
 
 
-def _exec_telemetry_fragment(count: int | None, detail: str) -> str:
+def _exec_telemetry_fragment(
+    count: int | None, detail: str, stats: dict | None = None,
+) -> str:
     """Render the canonical exec-telemetry paragraph for Coverage and
     Limitations. Single line: the insertion helper treats the
     ``**Exec-call telemetry.**`` prefix as the refresh anchor."""
@@ -255,10 +284,27 @@ def _exec_telemetry_fragment(count: int | None, detail: str) -> str:
             f"fabricated one. {boundary}"
         )
     noun = "call" if count == 1 else "calls"
+    breakdown = ""
+    if stats:
+        kind_parts = [
+            f"{stats['kinds'][kind]} {_KIND_LABELS[kind]}"
+            for kind in ("network", "build-or-run", "other", "unclassified")
+            if stats["kinds"].get(kind)
+        ]
+        top = ", ".join(
+            f"{prog}×{n}" for prog, n in stats["programs"].most_common(5)
+        )
+        clauses = []
+        if kind_parts:
+            clauses.append("classified: " + ", ".join(kind_parts))
+        if top:
+            clauses.append(f"top programs: {top}")
+        if clauses:
+            breakdown = " (" + "; ".join(clauses) + ")"
     return (
         "**Exec-call telemetry.** The session's `PreToolUse` hook recorded "
         f"**{count}** `exec` tool {noun} while this review was active, "
-        f"counted up to report assembly. {boundary}"
+        f"counted up to report assembly{breakdown}. {boundary}"
     )
 
 
@@ -287,8 +333,8 @@ def _insert_exec_telemetry(appendix_path: Path,
     next_head = re.search(r"\n(?=#{2,3}\s)", original[start:])
     end = len(original) if not next_head else start + next_head.start()
 
-    count, detail = _exec_telemetry_state(log_path)
-    fragment = _exec_telemetry_fragment(count, detail)
+    count, detail, stats = _exec_telemetry_state(log_path)
+    fragment = _exec_telemetry_fragment(count, detail, stats)
 
     kept = [
         line for line in original[start:end].split("\n")

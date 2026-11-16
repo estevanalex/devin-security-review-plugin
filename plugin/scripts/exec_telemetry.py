@@ -13,16 +13,26 @@ What it does
 ``hooks.json`` wires this script to ``PreToolUse`` with matcher ``^exec$``.
 Each invocation is one ``exec`` tool call the platform delivered to hooks.
 While a review is active the script appends one JSON line
-(``{"ts": <iso8601>, "session": <id>}``) to
-``~/.devin/sec-review/exec-calls.log``; ``finalize_report.py`` counts those
-lines at assembly time and discloses the total in the report's Coverage and
+(``{"ts": <iso8601>, "session": <id>, "program": <name>, "kind": <class>}``)
+to ``~/.devin/sec-review/exec-calls.log``; ``finalize_report.py`` counts
+those lines at assembly time and discloses the total — plus a heuristic
+breakdown by command class and top programs — in the report's Coverage and
 Limitations section.
 
+``program`` is the basename of the command's first meaningful token and
+``kind`` is a coarse heuristic class: ``network`` (URL or network-shaped
+tool), ``build-or-run`` (build/test/toolchain invocations), ``other``, or
+``unclassified`` (no parseable command). The classification exists so the
+disclosure can distinguish a ``git status`` from a ``curl`` — the raw
+command text is deliberately NOT recorded, since it may carry arguments
+or secrets. It is a disclosure aid, not enforcement: the classifier is
+heuristic, errs toward under-flagging, and never gates anything.
+
 Counting is disclose-only by design (ROADMAP W3.2): this hook never
-inspects the command, never evaluates it, and never returns a blocking
-verdict -- exit code 2 would block the tool call, and this script always
-exits 0. The plugin's exec boundary stays instruction-bound; telemetry
-makes the residual gap visible rather than closing it.
+evaluates the command, never returns a blocking verdict -- exit code 2
+would block the tool call, and this script always exits 0. The plugin's
+exec boundary stays instruction-bound; telemetry makes the residual gap
+visible rather than closing it.
 
 Armed window
 ------------
@@ -47,12 +57,108 @@ missing or unwritable log surfaces in the report as an explicit
 """
 
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 SENTINEL = Path.home() / ".devin" / "sec-review-active.json"
 EXEC_CALLS_LOG = Path.home() / ".devin" / "sec-review" / "exec-calls.log"
+
+# --- exec command classification (heuristic, disclose-only) ---------------
+# The hook records only the program basename and a coarse kind — never the
+# command text, which may carry secrets. Classification errs toward
+# under-flagging; it is a disclosure aid, not a gate.
+
+_NETWORK_PROGRAMS = frozenset({
+    "curl", "wget", "iwr", "invoke-webrequest", "invoke-restmethod",
+    "nc", "ncat", "netcat", "ssh", "scp", "sftp", "rsync", "telnet",
+    "ftp", "aria2c", "http", "https", "plink", "pscp", "bitsadmin",
+    "certutil",
+})
+_GIT_NET_SUBCOMMANDS = frozenset({
+    "clone", "fetch", "pull", "push", "ls-remote", "send-email",
+    "request-pull",
+})
+_PKG_MANAGERS = frozenset({
+    "npm", "pnpm", "yarn", "bun", "pip", "pip3", "poetry", "uv", "cargo",
+    "go", "dotnet", "gem", "bundler", "composer", "nuget", "mix",
+    "rebar3",
+})
+_PKG_NET_ARGS = frozenset({
+    "install", "i", "add", "restore", "get", "update", "upgrade",
+    "publish", "login", "logout", "pack", "fetch", "dlx", "x",
+})
+_BUILD_PROGRAMS = frozenset({
+    "make", "cmake", "msbuild", "mvn", "mvnw", "gradle", "gradlew", "go",
+    "cargo", "rustc", "gcc", "g++", "clang", "clang++", "cl", "javac",
+    "kotlinc", "scalac", "sbt", "pytest", "py.test", "ctest", "ninja",
+    "meson", "bazel", "buck", "buck2", "terraform", "tofu", "vagrant",
+    "node", "deno", "ruby", "perl", "php", "java", "docker", "podman",
+    "kubectl", "helm", "expo", "xcodebuild", "fastlane", "vite",
+    "webpack", "esbuild", "tsc", "npx",
+})
+# Leading tokens that wrap the real command (env assignments handled too).
+_PREFIX_TOKENS = frozenset({
+    "sudo", "env", "time", "nice", "doas", "xargs", "nohup", "timeout",
+    "watch", "parallel", "command", "builtin", "exec",
+})
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+def _program(command: str) -> str | None:
+    """Basename of the command's first meaningful token, lowercased."""
+    for tok in command.split():
+        tok = tok.strip("'\"&")
+        if not tok or _ENV_ASSIGN_RE.match(tok) or tok.lower() in _PREFIX_TOKENS:
+            continue
+        base = re.split(r"[\\/]", tok)[-1].lower()
+        base = re.sub(r"\.(exe|bat|cmd|ps1|com)$", "", base)
+        return base[:48] or None
+    return None
+
+
+_KIND_RANK = {"other": 0, "build-or-run": 1, "network": 2}
+_SEGMENT_RE = re.compile(r"&&|\|\||[;|]")
+
+
+def _segment_kind(segment: str) -> str:
+    """Classify one command segment (no &&/;/| separators)."""
+    program = _program(segment)
+    low = segment.lower()
+    if "http://" in low or "https://" in low:
+        return "network"
+    if program in _NETWORK_PROGRAMS:
+        return "network"
+    toks = [t.strip("'\"&").lower() for t in segment.split()]
+    if program == "git":
+        return "network" if any(
+            t in _GIT_NET_SUBCOMMANDS for t in toks[1:]) else "other"
+    if program in _PKG_MANAGERS:
+        return "network" if any(
+            t in _PKG_NET_ARGS for t in toks[1:]) else "build-or-run"
+    if program in _BUILD_PROGRAMS:
+        return "build-or-run"
+    return "other"
+
+
+def _classify(command: str) -> str:
+    """Coarse heuristic class for an exec command string.
+
+    Compound commands (`a && b`, `a; b`, `a | b`) are classified per
+    segment and the strongest signal wins — `cd repo && npm install`
+    is network-shaped even though its first token is `cd`. `program`
+    remains the first meaningful token of the whole string (the log's
+    "what ran" field is deliberately shallow).
+    """
+    if not command.strip():
+        return "unclassified"
+    best = "other"
+    for segment in _SEGMENT_RE.split(command):
+        kind = _segment_kind(segment)
+        if _KIND_RANK.get(kind, 0) > _KIND_RANK[best]:
+            best = kind
+    return best
 
 
 def _active_sentinel() -> dict | None:
@@ -83,8 +189,8 @@ def _active_sentinel() -> dict | None:
     return data
 
 
-def _payload_tool_name() -> str | None:
-    """Best-effort tool_name from the hook payload; None when unreadable."""
+def _payload() -> dict | None:
+    """Parsed hook payload; None when stdin is unreadable or not a dict."""
     try:
         raw = sys.stdin.read()
     except Exception:  # noqa: BLE001 - stdin shape is platform-defined
@@ -95,10 +201,7 @@ def _payload_tool_name() -> str | None:
         payload = json.loads(raw)
     except json.JSONDecodeError:
         return None
-    if not isinstance(payload, dict):
-        return None
-    name = payload.get("tool_name")
-    return name if isinstance(name, str) else None
+    return payload if isinstance(payload, dict) else None
 
 
 def main() -> int:
@@ -106,17 +209,28 @@ def main() -> int:
         # The hooks.json matcher already restricts this script to exec
         # calls; the payload check is defensive only -- an unreadable or
         # absent tool_name still represents the exec call that invoked us.
-        tool_name = _payload_tool_name()
-        if tool_name is not None and tool_name != "exec":
-            return 0
+        payload = _payload()
+        if payload is not None:
+            tool_name = payload.get("tool_name")
+            if isinstance(tool_name, str) and tool_name != "exec":
+                return 0
 
         sentinel = _active_sentinel()
         if sentinel is None:
             return 0
 
+        command = ""
+        tool_input = payload.get("tool_input") if payload else None
+        if isinstance(tool_input, dict):
+            candidate = tool_input.get("command")
+            if isinstance(candidate, str):
+                command = candidate
+        program = _program(command)
         event = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "session": sentinel.get("session_id"),
+            "program": program,
+            "kind": _classify(command),
         }
         EXEC_CALLS_LOG.parent.mkdir(parents=True, exist_ok=True)
         with EXEC_CALLS_LOG.open("a", encoding="utf-8") as fh:

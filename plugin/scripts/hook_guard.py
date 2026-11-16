@@ -81,6 +81,25 @@ exclude.
 `work_dir` and `output_dir` are named separately because `--out` may place them
 outside the repository.
 
+Two narrower rules sit inside the roots:
+
+* **User-owned state is write-tool-protected.** `baseline.json`,
+  `context.json` and `dfd-corrections.md` under `ns_dir` record human
+  accountability (triage decisions, confirmed business context, DFD
+  corrections). They are mutated only by their owning scripts
+  (`record_decision.py`, `context_state.py`, the review driver) running
+  under `exec`, never through the write tools — so this guard refuses
+  `write`/`edit`/`notebook_edit` calls that target them. Without this,
+  a subagent could rewrite or delete recorded triage decisions and
+  silently suppress findings at the CI gate.
+* **The namespace must stay inside the repository.** When the sentinel
+  carries `repo_path`, `ns_dir` must resolve inside it. A committed
+  symlink at `.devin/` or `.devin/sec-review` would otherwise relocate
+  every permitted write outside the reviewed tree while the
+  resolve-both-sides comparison still passes; this check fails closed
+  on that shape. (`work_dir`/`output_dir` are exempt: `--out` legitimately
+  places them outside the repo.)
+
 The sentinel lives outside every allowed write root, so a subagent restricted by
 this guard cannot write to it to disable the guard.
 """
@@ -164,6 +183,24 @@ def _is_within(child: str, parent: str) -> bool:
     return c == p or c.startswith(p.rstrip(os.sep) + os.sep)
 
 
+# User-owned review state under ns_dir: written only by their owning
+# scripts (exec), never through the write tools. See the module docstring.
+USER_OWNED_FILES = ("baseline.json", "context.json", "dfd-corrections.md")
+
+
+def _user_owned_target(path: str, sentinel: dict) -> str | None:
+    """Return the protected filename when `path` resolves to a user-owned
+    state file under the sentinel's ns_dir, else None."""
+    ns_dir = sentinel.get("ns_dir")
+    if not ns_dir:
+        return None
+    resolved = _norm(path)
+    for name in USER_OWNED_FILES:
+        if resolved == _norm(os.path.join(ns_dir, name)):
+            return name
+    return None
+
+
 def _record_receipt(sentinel: dict, payload: dict, tool_name: str,
                     code: int, tool_input: dict) -> None:
     """Append one JSONL receipt for an *enforced* tool call.
@@ -211,6 +248,21 @@ def _record_receipt(sentinel: dict, payload: dict, tool_name: str,
 
 def check_write(tool_input: dict, sentinel: dict) -> int:
     """Allow writes only inside the review's own directories."""
+    # Namespace integrity: when the sentinel names the reviewed repository,
+    # ns_dir must resolve inside it. A symlinked .devin/ or sec-review
+    # component (committable by the target repo) would otherwise move every
+    # permitted write outside the reviewed tree while still satisfying the
+    # roots test below. Fails closed.
+    repo_path = sentinel.get("repo_path")
+    ns_dir = sentinel.get("ns_dir")
+    if repo_path and ns_dir and not _is_within(ns_dir, repo_path):
+        return _block(
+            "sentinel ns_dir resolves outside repo_path — the review "
+            "namespace is not contained in the reviewed repository "
+            "(symlinked .devin/ or sec-review component?). Refusing all "
+            "writes; remove the symlink and re-run preflight."
+        )
+
     path = (
         tool_input.get("file_path")
         or tool_input.get("path")
@@ -231,6 +283,16 @@ def check_write(tool_input: dict, sentinel: dict) -> int:
 
     for root in roots:
         if _is_within(path, root):
+            owned = _user_owned_target(path, sentinel)
+            if owned:
+                return _block(
+                    f"write to '{path}' targets user-owned review state "
+                    f"({owned}). These files are mutated only by their "
+                    "owning scripts (record_decision.py, context_state.py, "
+                    "the review driver) — correct them by hand outside the "
+                    "review or via the owning tool, never through the write "
+                    "tool."
+                )
             return ALLOW
 
     return _block(
@@ -282,10 +344,11 @@ def selftest() -> int:
                 ("allow report in namespace", check_write,
                  ({"file_path": os.path.join(ns, "security-review-20260818.md")},
                   full), ALLOW),
-                ("allow user-owned baseline in namespace", check_write,
-                 ({"file_path": os.path.join(ns, "baseline.json")}, full), ALLOW),
-                ("allow DFD corrections in namespace", check_write,
-                 ({"file_path": os.path.join(ns, "dfd-corrections.md")}, full), ALLOW),
+                # User-owned state is write-tool-protected (owned by scripts).
+                ("block user-owned baseline in namespace", check_write,
+                 ({"file_path": os.path.join(ns, "baseline.json")}, full), BLOCK),
+                ("block DFD corrections in namespace", check_write,
+                 ({"file_path": os.path.join(ns, "dfd-corrections.md")}, full), BLOCK),
                 ("block .devin/hooks.v1.json", check_write,
                  ({"file_path": os.path.join(devin, "hooks.v1.json")}, full), BLOCK),
                 ("block .devin/rules/", check_write,
@@ -300,6 +363,25 @@ def selftest() -> int:
                  ({"file_path": os.path.join(ns, "..", "..", "src", "Evil.cs")}, full), BLOCK),
                 ("block namespace-prefix sibling", check_write,
                  ({"file_path": os.path.join(devin, "sec-review-evil", "x.md")}, full), BLOCK),
+                # User-owned state files: write-tool-protected even though
+                # they sit inside ns_dir (scripts own them via exec).
+                # (baseline.json / dfd-corrections.md are covered above.)
+                ("block context.json write", check_write,
+                 ({"file_path": os.path.join(ns, "context.json")}, full), BLOCK),
+                # A baseline.json-shaped name outside ns_dir is unaffected.
+                ("allow work-dir baseline.json", check_write,
+                 ({"file_path": os.path.join(allowed, "baseline.json")}, full), ALLOW),
+                # Namespace integrity: ns_dir resolving outside repo_path
+                # (e.g. a committed symlink) fails closed for every write.
+                ("block ns_dir outside repo_path", check_write,
+                 ({"file_path": os.path.join(allowed, "x.md")},
+                  {"ns_dir": os.path.join(tmp, "elsewhere"),
+                   "work_dir": allowed, "output_dir": allowed,
+                   "repo_path": repo}), BLOCK),
+                ("allow ns_dir inside repo_path", check_write,
+                 ({"file_path": os.path.join(allowed, "x.md")},
+                  {"ns_dir": ns, "work_dir": allowed, "output_dir": allowed,
+                   "repo_path": repo}), ALLOW),
             ]
 
             devnull = open(os.devnull, "w")
