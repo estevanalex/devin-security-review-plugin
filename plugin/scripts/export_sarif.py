@@ -63,6 +63,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from secret_mask import mask_jsonable  # noqa: E402
+
 LEVELS = {"Critical": "error", "High": "error", "Medium": "warning", "Low": "note"}
 BASELINE_STATES = {
     "New": "new",
@@ -366,7 +369,11 @@ def main(argv: list[str] | None = None) -> int:
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        out_path.write_text(json.dumps(sarif, indent=2) + "\n", encoding="utf-8")
+        # Public export: secret-shaped spans become <redacted:kind> — a
+        # reproduced credential value must never reach a SARIF upload.
+        out_path.write_text(
+            json.dumps(mask_jsonable(sarif), indent=2) + "\n",
+            encoding="utf-8")
     except OSError as exc:
         die(f"could not write {out_path}: {exc}")
 

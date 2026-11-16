@@ -12,7 +12,8 @@
     "sensitive_material_files", "route_and_handler_files",
     "auth_and_middleware_files", "test_and_fixture_files",
     "rest_and_http_test_files", "generated_and_build_output",
-    "gitignored_but_tracked", "ai_agentic_signals", "ai_agentic_detected"
+    "gitignored_but_tracked", "ai_agentic_signals", "ai_agentic_detected",
+    "symlinks_skipped"
   ],
   "additionalProperties": false,
   "properties": {
@@ -269,6 +270,27 @@
     "ai_agentic_detected": {
       "type": "boolean",
       "description": "bool(ai_agentic_signals) -- true iff ai_agentic_signals is non-empty. Intended for a later orchestrator step to force the OWASP LLM/Agentic Top-10 framework families into applicable_frameworks even if Discovery's own judgement misses the same dependency."
+    },
+    "symlinks_skipped": {
+      "type": "object",
+      "description": "Tracked symlinks (git index mode 120000) whose content was never scanned: every content reader guards on Path.is_symlink() so a link is never followed outside the reviewed tree. `target` is the repo-declared link text (os.readlink for real symlinks, file text where the platform checks symlinks out as plain files) -- never dereferenced. Entries are capped at 200; `count` is always the full total. A symlink escaping the repository is itself reviewable evidence and should be reported, not silently skipped.",
+      "required": ["count", "entries"],
+      "additionalProperties": false,
+      "properties": {
+        "count": { "type": "integer", "description": "Total tracked symlink count (may exceed entries.length when capped)." },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "target"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "description": "Repo-relative symlink path." },
+              "target": { "type": ["string", "null"], "description": "Repo-declared link target text, or null when unreadable." }
+            }
+          }
+        }
+      }
     }
   },
 

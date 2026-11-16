@@ -138,7 +138,10 @@ Add `Sampled mode — coverage is partial; see the Appendix.` when `mode` is
 Scope and Context.` when `mode` is `diff`. These are the models as configured; the manifests' `model_used`
 fields say what actually ran — surface any difference in the close-out.
 
-Also surface every `preflight.json` `warnings` entry to the user as it stands.
+Also surface every `preflight.json` `warnings` entry to the user as it stands,
+and every `preflight.json` `scope_notes` entry in the report's Scope and
+Context (submodule coverage gaps, target agent instruction files, and any
+`--allow-target-agent-config` override are recorded there — never drop them).
 
 ## Sections you own
 

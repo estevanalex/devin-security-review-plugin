@@ -242,19 +242,21 @@ def _guard_probe_verdict(sentinel_path, receipts_path, session_id: str,
         return verdict
 
     ttl = data.get("ttl_seconds")
-    started_str = data.get("started")
-    if ttl is not None and started_str:
+    # TTL bounds inactivity: last_activity (refreshed by the hooks on each
+    # delivered call) wins over started, matching hook_guard's predicate.
+    activity_str = data.get("last_activity") or data.get("started")
+    if ttl is not None and activity_str:
         try:
-            started_dt = datetime.fromisoformat(
-                str(started_str).replace("Z", "+00:00"))
-            if started_dt.tzinfo is None:
-                started_dt = started_dt.replace(tzinfo=timezone.utc)
-            age = (now - started_dt).total_seconds()
+            activity_dt = datetime.fromisoformat(
+                str(activity_str).replace("Z", "+00:00"))
+            if activity_dt.tzinfo is None:
+                activity_dt = activity_dt.replace(tzinfo=timezone.utc)
+            age = (now - activity_dt).total_seconds()
             evidence["sentinel_age_seconds"] = round(age)
             if age > ttl:
                 verdict["reason"] = (
-                    f"sentinel TTL expired ({age:.0f}s > {ttl}s) — the guard "
-                    "treats it as absent")
+                    f"sentinel inactive for {age:.0f}s (> ttl {ttl}s) — the "
+                    "guard treats it as absent")
                 return verdict
         except (ValueError, TypeError):
             pass  # unparseable timestamp — same tolerance as the guard

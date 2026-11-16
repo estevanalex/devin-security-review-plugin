@@ -609,7 +609,65 @@ Residual, deliberately not mechanised here: read-side containment
 `scout_repo.py`, sentinel TTL expiry mid-run, target-repo agent
 configuration as an injection surface, submodule/untracked-file
 coverage bounds, output tamper-resistance, and secret-value scrubbing in
-artefacts — tracked as issues #17–#27.
+artefacts — tracked as issues #17–#27. Most of those residuals are closed
+by §18 below; output tamper-resistance (#25) stays deferred pending a
+consumer that verifies manifests.
+
+### 18. Boundary + coverage hardening batch — inactivity sentinel, symlink skip, target config, secret masking, scope notes, detection roll-up
+
+Second pass over the same boundary, implementing the accepted design for
+issues #20 (remainder), #22–#24 and #26–#27:
+
+- **Sentinel TTL is now an inactivity window, not a fixed max-age**
+  (#22). `preflight.py` writes `last_activity`; `hook_guard.py` and
+  `exec_telemetry.py` refresh it (throttled ~60 s, atomic temp+rename) on
+  each delivered call, and expiry is `now − last_activity > ttl_seconds`
+  with `started` as fallback for older sentinels. A review running past
+  4 h no longer silently loses write containment; a crashed review still
+  expires after `ttl_seconds` of hook silence. Refresh failure never
+  alters an allow/block decision — activity telemetry is not a control.
+- **Tracked symlinks are skipped, never followed** (#20 remainder).
+  Every `scout_repo.py` content reader guards on `Path.is_symlink()`;
+  `git ls-files -s` mode-120000 detection records each link (path +
+  repo-declared target, never dereferenced) in
+  `repo-facts.json` `symlinks_skipped`, surfaced in Coverage. Read-side
+  containment for subagent `read`/`grep` stays instructional — documented
+  as residual in `guardrails.md`; a read hook remains future work.
+- **Target agent-platform config fails preflight by default** (#23).
+  The platform loads hooks/permissions/MCP config from cwd ancestors up
+  to the repo root — including the target's own `.devin/`/`.claude/`
+  files, which could disable this guard or auto-approve exec.
+  `preflight.py --allow-target-agent-config` is the explicit override;
+  hits are recorded in `target_agent_config` and disclosed in Scope and
+  Context. Instruction files (`AGENTS.md`, `.devin/rules/`) are scope
+  notes, not refusals — already untrusted evidence.
+- **Canonical `secret_mask.py`** (#26). The 22 `SECRET_PATTERNS` and
+  `_mask_value` were verbatim-duplicated between `scout_repo.py` and
+  `scan_history.py`; they now import one module, joined by
+  `mask_text`/`mask_jsonable` applied at the output boundary:
+  `finalize_report.py` masks the assembled report prose and every JSON
+  artefact copied to the output dir, `export_sarif.py`/`export_sbom.py`
+  mask before writing. `repo-facts.json` stays raw internal evidence.
+  Values only — paths, keys and stable IDs (path+anchor derived) are
+  unaffected.
+- **`scope_notes` channel + component-level diff scope** (#24).
+  `preflight.json` gains `scope_notes` (submodule count+paths via
+  `git submodule status`, target instruction files, config override);
+  the review skill surfaces each in Scope and Context, and the report
+  template carries the static "git-tracked files only; untracked
+  working-tree files out of scope" statement. `group_components.py`
+  writes a flat `changed_components` union into `diff-scope.json`;
+  `findings_state.in_diff_scope` now accepts a finding when its
+  normalised component is in that set OR its anchor is in
+  `changed_files` — a change exposing a latent defect in an unchanged
+  file is new risk, not out of scope.
+- **Detection roll-up is a labelled heuristic** (#27).
+  `finalize_report.py` classifies each finding's
+  `mitigation.recommendation` prose into `names-signal` /
+  `declares-none-applicable` / `silent` and renders counts plus the
+  static "cryptographic properties not assessed" sentence into
+  Coverage. Prose parsing is fragile — disclosed as such; a schema
+  field stays parked.
 
 ## Open Items
 

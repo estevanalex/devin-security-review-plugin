@@ -47,6 +47,12 @@ hand-written; an unset risk_after_mitigation counts at the current rating. -->
 
 ## Scope and Context
 
+<!-- This subsection always opens with the tracked-state scope statement:
+the review covers git-tracked files at the reviewed commit; untracked
+working-tree files are out of scope. Then one line per
+`preflight.json` `scope_notes` entry (submodule coverage gaps, target
+agent instruction files, `--allow-target-agent-config` override), then
+the mode-specific subsections below. -->
 ### Business Context
 ### Confirmation Age
 ### Deferred Units
