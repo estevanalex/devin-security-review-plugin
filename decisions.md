@@ -921,6 +921,45 @@ Batch 2 de-duplication, same change set:
   non-applicability once) were preserved in the pointer text.
 
 
+### 25. Deterministic backstops from the componode evaluation run
+
+A full review of the plugin's own output (`componode` run,
+2026-11-17) surfaced failure modes the prose contracts could not prevent.
+This batch adds script-level backstops; none change the outcome contract.
+
+- **Manifest identifier repair.** The discovery subagent emitted legacy
+  alias keys (`id`, `title`, `verification_question`, `data_classification`,
+  `candidates`) for 100% of candidates and flows. `verify_manifest.py
+  --repair` now normalizes aliases to the canonical keys
+  (`candidate_id`, `title_hint`, `question_to_verify`, `data_class`,
+  `candidate_ids`) and deterministically assigns `DC-<n>`/`F<n>` IDs where
+  neither form exists — suffixes skip numbers a flow's `candidate_ids`
+  already references so an assignment can never steal a dangling reference.
+  `sec_review.py` passes `--model <agent frontmatter model>` so
+  `model_used` is stamped from configuration instead of `"unknown"`.
+- **Post-mask artifact gates.** `finalize_report.py` now re-checks Markdown
+  table pipe-counts immediately after `mask_text` (masking a `KEY=value`
+  literal once corrupted a register row) and runs `validate_citations.py`
+  on the masked `findings.json` copy — the shipped artifact, not the
+  work-dir original.
+- **Consolidation-time citation gate.** `qa_consolidate_findings.py`
+  accepts `--repo` and validates the register it just wrote, exiting 1
+  with `citation_errors` so the QA subagent can repair references through
+  `qa-decisions.json` rewrites while it can still act — instead of the
+  driver discovering them at report assembly. All three driver call sites
+  (single-group fast path, QA fallback, subagent prompt) pass `--repo`.
+- **Work-dir hygiene.** `cleanup_review.py --work-dir` sweeps DOS-device
+  junk (`nul`, `con`, `com1`-`com9`, `lpt1`-`lpt9`, extension optional).
+  On Windows these names resolve to devices — `is_file()` is false and
+  plain `unlink()` fails — so removal retries through the extended-length
+  path prefix. Agent profiles now tell subagents to redirect discarded
+  output to `/dev/null`, never `nul`, under Git Bash.
+- **Model provenance.** `finalize_report.py` backfills `model_used` on
+  every manifest from the producing agent profile's `model:` frontmatter
+  when the field is missing or `"unknown"` — subagents cannot reliably
+  name their own model, but the profile declares it.
+
+
 ## Open Items
 
 None.

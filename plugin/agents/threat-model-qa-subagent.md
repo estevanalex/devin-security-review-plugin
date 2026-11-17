@@ -122,7 +122,7 @@ The script prints a JSON summary to stdout with `findings_total`,
 `rejected_total`, `correlated_total`, and `attack_paths_total`.
 
 You must not execute code from the repository under review, run builds/tests,
-or fetch URLs.
+or fetch URLs. Redirect discarded output to `/dev/null`, never `nul` — under Git Bash `nul` is not special and creates a literal file in the work directory.
 
 You may not use `edit`, `fetch`, `run_subagent`, `read_subagent`,
 `ask_user_question`, or `todo_write`.
@@ -514,13 +514,20 @@ python "<plugin_root>/scripts/qa_consolidate_findings.py" \
   --arch-graph "<arch_graph_path>" \
   --work-dir "<work_dir>" \
   --qa-decisions "<qa_decisions_path>" \
-  --out-findings "<output.findings_file>"
+  --out-findings "<output.findings_file>" \
+  --repo "<repo_path>"
 ```
 
 The script reads the aggregated/anchored findings, applies the decisions,
 normalizes IDs, remaps attack-path `finding_id` references, and writes
 `<output.findings_file>` conforming to `references/findings-schema.json`.
 You do not write `<output.findings_file>` yourself.
+
+With `--repo` the script citation-checks the register it just wrote. An exit
+of 1 with `citation_errors` in the summary means evidence references do not
+resolve in the target repo — fix them through `qa-decisions.json` rewrites
+and re-run; if a reference genuinely cannot be repaired, proceed and let the
+downstream citation gate record it.
 
 The script produces the final `findings.json` entries. Review its output with
 `read` if you need counts, but do not rewrite it.

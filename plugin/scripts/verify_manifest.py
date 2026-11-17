@@ -75,6 +75,116 @@ def _repair_mojibake(obj: object, path: str = "$",
     return changes
 
 
+def _repair_collections(manifest: dict, changes: list[str]) -> None:
+    """Normalise drifted field names in the discovery manifest's collections.
+
+    Subagents sometimes emit alias keys (`id`, `verification_question`,
+    `title`, `data_classification`, `candidates`) where the contract names
+    `candidate_id`, `question_to_verify`, `title_hint`, `data_class` and
+    `candidate_ids`. The canonical key is set from the alias; the alias is
+    left in place so nothing downstream that happened to read it breaks.
+    No values are invented — a missing canonical field with no alias stays
+    missing and is still reported by validate_report.
+    """
+    flows = manifest.get("flows")
+    if isinstance(flows, list):
+        for i, flow in enumerate(flows):
+            if not isinstance(flow, dict):
+                continue
+            if "flow_id" not in flow and "id" in flow:
+                flow["flow_id"] = flow["id"]
+                changes.append(f"flows[{i}]: id -> flow_id")
+            if "data_class" not in flow and "data_classification" in flow:
+                flow["data_class"] = flow["data_classification"]
+                changes.append(f"flows[{i}]: data_classification -> data_class")
+            cands = flow.get("candidates")
+            if ("candidate_ids" not in flow and isinstance(cands, list)
+                    and all(isinstance(x, str) for x in cands)):
+                flow["candidate_ids"] = cands
+                changes.append(f"flows[{i}]: candidates -> candidate_ids")
+
+    candidates = manifest.get("security_finding_candidates")
+    if isinstance(candidates, list):
+        aliases = (
+            ("candidate_id", "id"),
+            ("question_to_verify", "verification_question"),
+            ("title_hint", "title"),
+        )
+        for i, cand in enumerate(candidates):
+            if not isinstance(cand, dict):
+                continue
+            for canonical, alias in aliases:
+                if canonical not in cand and alias in cand:
+                    cand[canonical] = cand[alias]
+                    changes.append(
+                        f"security_finding_candidates[{i}]: {alias} -> {canonical}")
+
+    _assign_missing_ids(manifest, changes)
+
+
+def _numeric_ids(values) -> set[int]:
+    """Integer suffixes of `PREFIX-<n>` / `PREFIX<n>` style IDs."""
+    out = set()
+    for v in values:
+        m = re.fullmatch(r"[A-Za-z]+-?(\d+)", str(v or ""))
+        if m:
+            out.add(int(m.group(1)))
+    return out
+
+
+def _assign_missing_ids(manifest: dict, changes: list[str]) -> None:
+    """Deterministically assign candidate_id/flow_id where neither the
+    canonical key nor an alias survived.
+
+    Suffixes continue after the highest numeric ID already present and skip
+    numbers a flow's candidate_ids already references, so an assigned ID can
+    never collide with — or silently steal — a reference the subagent wrote.
+    """
+    candidates = manifest.get("security_finding_candidates")
+    flows = manifest.get("flows")
+
+    referenced: set[int] = set()
+    if isinstance(flows, list):
+        for flow in flows:
+            if not isinstance(flow, dict):
+                continue
+            cids = flow.get("candidate_ids") or flow.get("candidates")
+            if isinstance(cids, list):
+                referenced |= _numeric_ids(cids)
+
+    if isinstance(candidates, list):
+        existing = _numeric_ids(
+            c.get("candidate_id") or c.get("id")
+            for c in candidates if isinstance(c, dict))
+        taken = existing | referenced
+        nxt = 1
+        for i, cand in enumerate(candidates):
+            if not isinstance(cand, dict) or cand.get("candidate_id"):
+                continue
+            while nxt in taken:
+                nxt += 1
+            cand["candidate_id"] = f"DC-{nxt}"
+            taken.add(nxt)
+            changes.append(
+                f"security_finding_candidates[{i}]: assigned candidate_id DC-{nxt}")
+            nxt += 1
+
+    if isinstance(flows, list):
+        existing = _numeric_ids(
+            f.get("flow_id") or f.get("id")
+            for f in flows if isinstance(f, dict))
+        nxt = 1
+        for i, flow in enumerate(flows):
+            if not isinstance(flow, dict) or flow.get("flow_id"):
+                continue
+            while nxt in existing:
+                nxt += 1
+            flow["flow_id"] = f"F{nxt}"
+            existing.add(nxt)
+            changes.append(f"flows[{i}]: assigned flow_id F{nxt}")
+            nxt += 1
+
+
 def _extract_first_json(text: str) -> tuple[dict, str | None]:
     """Try to parse the first top-level JSON object from text.
 
@@ -136,6 +246,10 @@ def main() -> int:
         "--expected-model",
         help="fail if the manifest's model_used does not match this value (use to detect subagent model swaps)"
     )
+    parser.add_argument(
+        "--model",
+        help="with --repair, stamp model_used when it is missing or 'unknown'"
+    )
     args = parser.parse_args()
 
     errors = []
@@ -174,7 +288,11 @@ def main() -> int:
                 missing = [k for k in REQUIRED_KEYS if k not in manifest]
                 if args.repair:
                     manifest, changes = _repair_manifest(manifest, section_path, manifest_path)
+                    _repair_collections(manifest, changes)
                     changes.extend(_repair_mojibake(manifest))
+                    if args.model and manifest.get("model_used") in (None, "", "unknown"):
+                        manifest["model_used"] = args.model
+                        changes.append(f"model_used -> {args.model}")
                     if changes:
                         result["changes"] = changes
                         try:

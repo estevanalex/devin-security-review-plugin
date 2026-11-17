@@ -124,6 +124,19 @@ def _script(state: dict, name: str) -> str:
     return str(Path(state["config"]["plugin_root"]) / "scripts" / name)
 
 
+def _agent_model(plugin_root: str, profile: str) -> str | None:
+    """Return the `model:` frontmatter value declared by an agent profile."""
+    try:
+        head = (Path(plugin_root) / "agents" / f"{profile}.md").read_text(
+            encoding="utf-8")[:2000]
+    except OSError:
+        return None
+    for line in head.splitlines():
+        if line.startswith("model:"):
+            return line.split(":", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
 def _py() -> str:
     return sys.executable
 
@@ -392,8 +405,13 @@ and `### Blast Radius` from shared-library consumer fan-in.
 
 Write your consolidation decisions to `{qa_decisions_path}` (rejected findings,
 rewrites, correlations, confirmed attack paths) and then run
-`python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}"`.
-The script writes the final findings.json and prints a JSON summary. Then write
+`python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}" --repo "{repo_path}"`.
+The script writes the final findings.json and prints a JSON summary. If it
+exits 1 with `citation_errors`, the consolidated register cites paths or
+lines that do not resolve in the target repo — fix the offending evidence
+references through `qa-decisions.json` rewrites and re-run the script; if a
+reference genuinely cannot be repaired, proceed and let the downstream
+citation gate record it. Then write
 the consolidated "{work_dir}/threat-model-summary.md" (including `### Controls
 Observed`, `### Attack Paths`, and `### Blast Radius`
 subsections) and "{work_dir}/threat-model-manifest.json". Emit only
@@ -693,7 +711,8 @@ def compute_action(state: dict) -> dict:
         return _run_action(
             state, "verify_discovery", "verify_manifest.py",
             ["--section", str(disc_summary), "--manifest", str(disc_manifest),
-             "--repair"],
+             "--repair", "--model",
+             _agent_model(P, "discovery-subagent") or "unknown"],
             on_fail="note")
 
     # ---- Step 1b: interactive context + scope gate ---------------------------
@@ -817,7 +836,9 @@ def compute_action(state: dict) -> dict:
                 return _run_action(
                     state, "verify_dfd_rerun", "verify_manifest.py",
                     ["--section", str(disc_summary),
-                     "--manifest", str(disc_manifest), "--repair"],
+                     "--manifest", str(disc_manifest), "--repair",
+                     "--model",
+                     _agent_model(P, "discovery-subagent") or "unknown"],
                     on_fail="note")
         elif gate.get("choice") in ("rerun", "correct") and not _done(state, "dfd_rerun"):
             state["answers"]["dfd_feedback"] = gate.get("feedback")
@@ -1110,6 +1131,7 @@ def compute_action(state: dict) -> dict:
         if not _done(state, "consolidate_single"):
             args = ["--findings-aggregated", str(gdir / "findings.json"),
                     "--arch-graph", str(graph), "--work-dir", str(W),
+                    "--repo", R,
                     "--group-manifest", str(gdir / "threat-model-manifest.json"),
                     "--out-findings", str(findings),
                     "--out-manifest", str(tm_manifest),
@@ -1180,7 +1202,8 @@ def compute_action(state: dict) -> dict:
             findings_aggregated_path=qt.get("findings_aggregated_path",
                                             str(anchored if anchored.is_file() else agg)),
             arch_graph_path=qt.get("arch_graph_path", str(graph)),
-            findings_file=out.get("findings_file", str(findings)))
+            findings_file=out.get("findings_file", str(findings)),
+            repo_path=R)
         return _subagent_action(
             state, "threat_qa", "threat-model-qa-subagent", qa_task, prompt,
             [tm_summary, tm_manifest],
@@ -1194,6 +1217,7 @@ def compute_action(state: dict) -> dict:
             ["--findings-aggregated",
              str(anchored if anchored.is_file() else agg),
              "--arch-graph", str(graph), "--work-dir", str(W),
+             "--repo", R,
              "--out-findings", str(findings)],
             required_writes=[findings], on_fail="note")
     if not findings.is_file() and _done(state, "qa_fallback"):
@@ -1515,7 +1539,8 @@ def compute_action(state: dict) -> dict:
 
     # ---- Step 7: cleanup -----------------------------------------------------------
     if not _done(state, "cleanup"):
-        return _run_action(state, "cleanup", "cleanup_review.py", [],
+        return _run_action(state, "cleanup", "cleanup_review.py",
+                        ["--work-dir", str(W)],
                            on_fail="note",
                            progress_after="✓ Cleanup — sentinel removed")
 

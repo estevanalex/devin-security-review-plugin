@@ -120,7 +120,7 @@ You are the dedicated **threat-model-subagent** profile. You may use only these 
   path given in your task file.
 - `exec` — available for running commands, but prefer bundled `python` scripts under
   `<plugin_root>/scripts` or helpers you have written to `<work_dir>`. You must not
-  execute code from the repository under review, run builds/tests, or fetch URLs.
+  execute code from the repository under review, run builds/tests, or fetch URLs. Redirect discarded output to `/dev/null`, never `nul` — under Git Bash `nul` is not special and creates a literal file in the work directory.
 
 You may not use `edit`, `fetch`, `run_subagent`, `read_subagent`,
 `ask_user_question`, or `todo_write`. Do not spawn subagents or modify existing files.

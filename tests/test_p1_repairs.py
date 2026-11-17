@@ -28,11 +28,14 @@ Exit codes
 """
 
 import json
+import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin" / "scripts"))
+SCRIPTS = Path(__file__).resolve().parents[1] / "plugin" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 
 import finalize_report
 import qa_consolidate_findings as qc
@@ -206,6 +209,187 @@ def test_normalise_report_tables():
         assert lines[5] == "| 1 | 2 | 3 &#124; extra &#124; more |", lines
 
 
+def _run_script(script: str, args: list) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS / script), *[str(a) for a in args]],
+        capture_output=True, text=True)
+
+
+def test_verify_manifest_repairs_aliases_and_model():
+    """--repair normalizes legacy alias keys and --model stamps model_used."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        section = tmp / "discovery-summary.md"
+        section.write_text("# Discovery\n", encoding="utf-8")
+        manifest = tmp / "discovery-manifest.json"
+        manifest.write_text(json.dumps({
+            "section_file": str(section),
+            "manifest_file": str(manifest),
+            "model_used": "unknown",
+            "flows": [{"id": "F1", "candidates": ["DC-1", "DC-9"],
+                       "data_classification": "pii"},
+                      {"name": "flow with no id"}],
+            "security_finding_candidates": [
+                {"id": "DC-1", "title": "t", "verification_question": "q?"},
+                {"title": "candidate with no id"}],
+        }), encoding="utf-8")
+        proc = _run_script("verify_manifest.py",
+                           ["--section", section, "--manifest", manifest,
+                            "--repair", "--model", "swe-2-max"])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        assert data["model_used"] == "swe-2-max", data["model_used"]
+        flow = data["flows"][0]
+        assert flow["flow_id"] == "F1"
+        assert flow["candidate_ids"] == ["DC-1", "DC-9"]
+        assert flow["data_class"] == "pii"
+        cand = data["security_finding_candidates"][0]
+        assert cand["candidate_id"] == "DC-1"
+        assert cand["question_to_verify"] == "q?"
+        assert cand["title_hint"] == "t"
+        # deterministic assignment: alias-less candidate/flow get collision-
+        # free IDs; DC-9 is skipped because a flow already references it
+        assert data["security_finding_candidates"][1]["candidate_id"] == "DC-2"
+        assert data["flows"][1]["flow_id"] == "F2"
+
+
+def test_masked_table_problems_flags_broken_row():
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        bad = tmp / "bad.md"
+        bad.write_text(
+            "| A | B |\n|---|---|\n| 1 | 2 | 3 |\n\n"
+            "```\n| not | a | table |\n```\n", encoding="utf-8")
+        problems = finalize_report._masked_table_problems(bad)
+        assert problems and "line 3" in problems[0], problems
+        good = tmp / "good.md"
+        good.write_text("| A | B |\n|---|---|\n| 1 | 2 |\n",
+                        encoding="utf-8")
+        assert finalize_report._masked_table_problems(good) == []
+
+
+def test_stamp_model_used_backfills_from_agent_frontmatter():
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        plugin_root = tmp / "plugin"
+        agents = plugin_root / "agents"
+        agents.mkdir(parents=True)
+        (agents / "discovery-subagent.md").write_text(
+            "---\nname: discovery-subagent\nmodel: test-model-9\n---\n",
+            encoding="utf-8")
+        (agents / "threat-model-subagent.md").write_text(
+            "---\nname: threat-model-subagent\nmodel: tm-model-7\n---\n",
+            encoding="utf-8")
+        (agents / "threat-model-qa-subagent.md").write_text(
+            "---\nname: threat-model-qa-subagent\nmodel: qa-model-5\n---\n",
+            encoding="utf-8")
+        work = tmp / "work"
+        gdir = work / "threat-groups" / "g1"
+        gdir2 = work / "threat-groups" / "g2"
+        gdir.mkdir(parents=True)
+        gdir2.mkdir(parents=True)
+        (work / "discovery-manifest.json").write_text(
+            json.dumps({"model_used": "unknown"}), encoding="utf-8")
+        (work / "threat-model-manifest.json").write_text(
+            json.dumps({"model_used": ""}), encoding="utf-8")
+        (gdir / "threat-model-manifest.json").write_text(
+            json.dumps({"model_used": "unknown"}), encoding="utf-8")
+        (gdir2 / "threat-model-manifest.json").write_text(
+            json.dumps({"model_used": "real-model-3"}), encoding="utf-8")
+        out = tmp / "out"
+        out.mkdir()
+        finalize_report._stamp_model_used(work, out, plugin_root)
+        assert json.loads((work / "discovery-manifest.json").read_text(
+            encoding="utf-8"))["model_used"] == "test-model-9"
+        # work-level consolidated manifest belongs to the QA subagent
+        assert json.loads((work / "threat-model-manifest.json").read_text(
+            encoding="utf-8"))["model_used"] == "qa-model-5"
+        # per-group manifests belong to the threat-model subagent
+        assert json.loads((gdir / "threat-model-manifest.json").read_text(
+            encoding="utf-8"))["model_used"] == "tm-model-7"
+        # a manifest that already names a real model is left alone
+        assert json.loads((gdir2 / "threat-model-manifest.json").read_text(
+            encoding="utf-8"))["model_used"] == "real-model-3"
+
+
+def test_cleanup_review_sweeps_device_name_junk():
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        work = tmp / "work"
+        work.mkdir()
+        if os.name == "nt":
+            # 'nul' cannot be created through normal Win32 APIs — the same
+            # constraint that lets the junk file exist at all.
+            prefix = chr(92) * 2 + "?" + chr(92)
+            with open(prefix + os.path.abspath(str(work)) + os.sep + "nul",
+                      "w", encoding="utf-8") as fh:
+                fh.write("")
+        else:
+            (work / "nul").write_text("", encoding="utf-8")
+        (work / "nul.txt").write_text("x", encoding="utf-8")
+        (work / "console.log").write_text("keep", encoding="utf-8")
+        (work / "keep.txt").write_text("keep", encoding="utf-8")
+        proc = _run_script("cleanup_review.py",
+                           ["--sentinel", tmp / "no-sentinel.json",
+                            "--receipts", tmp / "no-receipts",
+                            "--exec-calls-log", tmp / "no-log",
+                            "--work-dir", work])
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        # 'nul' resolves to the NUL device under Win32 — check the real
+        # directory entries, not the path API.
+        assert "nul" not in os.listdir(work)
+        assert not (work / "nul.txt").exists()
+        assert (work / "console.log").is_file()
+        assert (work / "keep.txt").is_file()
+        out = json.loads(proc.stdout)
+        assert "nul" in out["junk_removed"], out
+
+
+def _qa_fixture(base: Path, evidence_ref: str):
+    base.mkdir(parents=True, exist_ok=True)
+    repo = base / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "src" / "real.py").write_text("x\n" * 10, encoding="utf-8")
+    agg = base / "agg.json"
+    agg.write_text(json.dumps({"findings": [{
+        "id": "SR-PENDING-g1-aaaa", "title": "Citation test",
+        "component": "comp-a", "description": "d.",
+        "evidence": [{"reference": evidence_ref}],
+        "reachable_by": ["anon_internet"],
+        "risk_rating": "High", "likelihood": "High", "impact": "High",
+    }]}), encoding="utf-8")
+    graph = base / "graph.json"
+    graph.write_text(json.dumps({"nodes": [], "edges": [], "assets": []}),
+                     encoding="utf-8")
+    work = base / "work"
+    work.mkdir()
+    out = base / "out.json"
+    return repo, agg, graph, work, out
+
+
+def test_qa_consolidate_repo_citation_gate():
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        # Broken citation -> exit 1, findings still written, errors reported.
+        repo, agg, graph, work, out = _qa_fixture(tmp / "bad", "src/missing.py:5")
+        proc = _run_script("qa_consolidate_findings.py", [
+            "--findings-aggregated", agg, "--arch-graph", graph,
+            "--work-dir", work, "--out-findings", out, "--repo", repo])
+        assert proc.returncode == 1, (proc.returncode, proc.stdout, proc.stderr)
+        summary = json.loads(proc.stdout.strip().splitlines()[-1])
+        assert summary["citation_errors"], summary
+        assert out.is_file() and json.loads(out.read_text())["findings"]
+
+        # Valid citation -> exit 0, no citation_errors key.
+        repo2, agg2, graph2, work2, out2 = _qa_fixture(tmp / "good", "src/real.py:3")
+        proc2 = _run_script("qa_consolidate_findings.py", [
+            "--findings-aggregated", agg2, "--arch-graph", graph2,
+            "--work-dir", work2, "--out-findings", out2, "--repo", repo2])
+        assert proc2.returncode == 0, proc2.stdout + proc2.stderr
+        summary2 = json.loads(proc2.stdout.strip().splitlines()[-1])
+        assert "citation_errors" not in summary2, summary2
+
+
 def main() -> int:
     tests = [
         test_reachable_by_backfilled_from_sidecar,
@@ -214,6 +398,11 @@ def main() -> int:
         test_parse_reference_colon_fragment,
         test_qa_consolidate_drops_dangling_asset_id,
         test_normalise_report_tables,
+        test_verify_manifest_repairs_aliases_and_model,
+        test_masked_table_problems_flags_broken_row,
+        test_stamp_model_used_backfills_from_agent_frontmatter,
+        test_cleanup_review_sweeps_device_name_junk,
+        test_qa_consolidate_repo_citation_gate,
     ]
     failed = 0
     for t in tests:

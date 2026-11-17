@@ -522,6 +522,113 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     return True
 
 
+def _agent_models(plugin_root: Path) -> dict[str, str]:
+    """Map agent profile name -> declared `model:` frontmatter value."""
+    models: dict[str, str] = {}
+    agents_dir = plugin_root / "agents"
+    if not agents_dir.is_dir():
+        return models
+    for agent_md in agents_dir.glob("*.md"):
+        try:
+            head = agent_md.read_text(encoding="utf-8")[:2000]
+        except OSError:
+            continue
+        for line in head.splitlines():
+            if line.startswith("model:"):
+                value = line.split(":", 1)[1].strip().strip('"').strip("'")
+                if value:
+                    models[agent_md.stem] = value
+                break
+    return models
+
+
+def _stamp_model_used(work_dir: Path, out_dir: Path, plugin_root: Path) -> None:
+    """Backfill `model_used` on manifests whose subagent wrote 'unknown'.
+
+    Subagents cannot reliably name their own model; the profile frontmatter
+    declares it, so stamp the declared value where the field is missing or
+    'unknown'. Only files whose contract specifies model_used are touched.
+    """
+    models = _agent_models(plugin_root)
+    if not models:
+        return
+    targets: list[tuple[Path, str]] = [
+        (work_dir / "discovery-manifest.json", "discovery-subagent"),
+        (work_dir / "threat-model-manifest.json", "threat-model-qa-subagent"),
+        (out_dir / "threat-model-manifest.json", "threat-model-qa-subagent"),
+    ]
+    groups_dir = work_dir / "threat-groups"
+    if groups_dir.is_dir():
+        for manifest in sorted(groups_dir.glob("*/threat-model-manifest.json")):
+            targets.append((manifest, "threat-model-subagent"))
+    for path, profile in targets:
+        model = models.get(profile)
+        if not model or not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        current = data.get("model_used")
+        if current in (None, "", "unknown"):
+            data["model_used"] = model
+            try:
+                path.write_text(json.dumps(data, indent=2) + "\n",
+                                encoding="utf-8")
+            except OSError:
+                pass
+
+
+def _count_pipes(line: str) -> int:
+    return len(re.findall(r"(?<!\\)\|", line))
+
+
+def _is_delim_row(line: str) -> bool:
+    s = line.strip()
+    return (s.startswith("|") and s.endswith("|")
+            and set(s) <= set("|-: ") and "-" in s)
+
+
+def _masked_table_problems(report_path: Path) -> list[str]:
+    """Rows whose unescaped pipe count differs from their table's header.
+
+    Such a row renders as literal text, not a table. Runs immediately after
+    mask_text so a masking-induced break fails here with line numbers rather
+    than surfacing as an unexplained QA-gate defect later.
+    """
+    try:
+        lines = report_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    problems: list[str] = []
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            i += 1
+            continue
+        if in_fence or not line.lstrip().startswith("|"):
+            i += 1
+            continue
+        if i + 1 >= len(lines) or not _is_delim_row(lines[i + 1]):
+            i += 1
+            continue
+        expected = _count_pipes(line)
+        j = i + 2
+        while j < len(lines) and lines[j].lstrip().startswith("|"):
+            if _count_pipes(lines[j]) != expected:
+                problems.append(
+                    f"line {j + 1}: pipe count differs from table header "
+                    f"({lines[j].strip()[:80]})")
+            j += 1
+        i = j
+    return problems[:5]
+
+
 def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
     """Copy the final register and related manifests to the output directory.
 
@@ -627,7 +734,8 @@ def main(argv: list[str] | None = None) -> int:
     # assembly time so re-assembly refreshes them.
     _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
 
-    # 5. Copy final artifacts to out_dir.
+    # 5. Stamp model_used on manifests, then copy final artifacts.
+    _stamp_model_used(work_dir, out_dir, plugin_root)
     _copy_artifacts(work_dir, out_dir, findings)
 
     # 6. Build sections.json.
@@ -665,6 +773,31 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         _err(f"could not mask report prose: {exc}")
         return 1
+
+    # 7a3. Post-mask table integrity — fail here with line numbers if
+    # masking broke a table row, before the QA gate runs.
+    table_problems = _masked_table_problems(report_path)
+    if table_problems:
+        _err("mask_text broke Markdown table structure:\n  "
+             + "\n  ".join(table_problems))
+        return 1
+
+    # 7a4. Post-mask citation gate on the shipped findings.json copy —
+    # mask_jsonable can alter evidence strings, so validate the masked
+    # artifact itself, not the work-dir original. qa_consolidate_findings.py
+    # already checked pre-mask; this is the last deterministic checkpoint
+    # before validate_report scores the report.
+    findings_out = out_dir / "findings.json"
+    if findings_out.is_file():
+        cite_cmd = [
+            sys.executable, str(scripts / "validate_citations.py"),
+            "--findings", str(findings_out), "--repo", str(repo),
+        ]
+        cite = subprocess.run(cite_cmd, capture_output=True, text=True)
+        if cite.returncode != 0:
+            _err("citation validation failed on the masked findings.json:\n"
+                 + (cite.stdout or cite.stderr).strip())
+            return 1
 
     # 7b. Normalize manifest count fields so model-emitted floats like 1.0 are
     # stored as integers before the QA gate checks them.

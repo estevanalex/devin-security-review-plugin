@@ -140,10 +140,16 @@ consolidated Threat Model section and findings register.
       --arch-graph "<arch_graph_path>" \
       --work-dir "<work_dir>" \
       --qa-decisions "<qa_decisions_path>" \
-      --out-findings "<output.findings_file>"
+      --out-findings "<output.findings_file>" \
+      --repo "<repo_path>"
     ```
     The script prints a JSON summary to stdout with `findings_total`,
-    `rejected_total`, `correlated_total`, and `attack_paths_total`.
+    `rejected_total`, `correlated_total`, and `attack_paths_total`. With
+    `--repo` it also citation-checks the register it just wrote: an exit of 1
+    plus `citation_errors` means evidence references do not resolve — repair
+    them through `qa-decisions.json` rewrites and re-run, or proceed if a
+    reference genuinely cannot be fixed (the downstream citation gate records
+    what remains).
 12. **Write `threat-model-manifest.json`** with the fields listed in
     `agents/threat-model-qa-subagent.md`, including `attack_paths_candidates`,
     `attack_paths_confirmed`, `controls_observed_count`, and

@@ -13,7 +13,16 @@ Usage
       [--frameworks-not-applicable <json-array>] \
       --out-findings <findings.json> \
       [--out-summary <threat-model-summary.md>] \
-      [--out-manifest <threat-model-manifest.json>]
+      [--out-manifest <threat-model-manifest.json>] \
+      [--repo <repo-path>]
+
+When `--repo` is given, the freshly written findings register is run through
+`validate_citations.py` before this script exits. Citation failures are
+reported in the JSON summary as `citation_errors` and the exit code is 1 —
+the QA subagent should fix the offending references via `qa-decisions.json`
+rewrites and re-run. The findings file itself is still written; downstream
+`repair_citations.py` and the report gate remain the backstop for anything
+the subagent cannot fix.
 
 Why this exists
 ---------------
@@ -81,12 +90,14 @@ Output contracts
 Exit codes
 ----------
 0   success
+1   outputs written, but `--repo` citation validation found broken references
 2   hard failure: missing/unreadable inputs, invalid decisions, or cannot write output
 """
 
 import argparse
 import json
 import re
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -520,6 +531,10 @@ def main(argv: list[str] | None = None) -> int:
                          "candidates_*/flows_used counts are inherited into the "
                          "consolidated manifest (single-group fast path)")
     ap.add_argument("--out-manifest", help="optional handoff manifest file")
+    ap.add_argument("--repo",
+                    help="optional target repo path; when given, the written "
+                         "findings register is citation-validated against it "
+                         "and failures are reported as citation_errors")
     args = ap.parse_args(argv)
 
     work_dir = Path(args.work_dir).expanduser().resolve()
@@ -712,15 +727,47 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         return _die(f"cannot write outputs: {exc}")
 
-    print(json.dumps({
-        "ok": True,
+    # Post-consolidation citation gate. Runs inside the QA subagent's own
+    # step so it can still repair references through qa-decisions rewrites;
+    # the driver's repair_citations/validate_citations steps remain the
+    # backstop for anything left over.
+    citation_errors: list[str] = []
+    if args.repo:
+        validator = Path(__file__).resolve().parent / "validate_citations.py"
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(validator),
+                 "--findings", str(out_findings_path), "--repo", args.repo],
+                capture_output=True, text=True)
+        except OSError as exc:
+            _err(f"could not run validate_citations.py: {exc}")
+        else:
+            if proc.returncode != 0:
+                try:
+                    payload = json.loads(proc.stdout)
+                    errs = payload.get("errors") if isinstance(payload, dict) else None
+                    citation_errors = [str(e) for e in errs] if errs else [
+                        (proc.stdout or proc.stderr).strip()
+                        or "citation validation failed"]
+                except json.JSONDecodeError:
+                    citation_errors = [
+                        (proc.stdout or proc.stderr).strip()
+                        or "citation validation failed"]
+                for e in citation_errors[:20]:
+                    _err(f"citation: {e}")
+
+    summary = {
+        "ok": not citation_errors,
         "findings_total": len(out_findings),
         "rejected_total": len(rejected_records),
         "correlated_total": len(correlated),
         "attack_paths_total": len(attack_paths),
         "exact_duplicates_merged": merged_exact,
-    }))
-    return 0
+    }
+    if citation_errors:
+        summary["citation_errors"] = citation_errors
+    print(json.dumps(summary))
+    return 1 if citation_errors else 0
 
 
 if __name__ == "__main__":
