@@ -9,7 +9,7 @@
 MAESTRO decomposes an agentic system into seven layers, threat-models each layer
 independently, then analyses **cross-layer** threats that emerge from layer
 interactions. Apply to agentic components only, alongside STRIDE, the LLM Top 10,
-and the Agentic Top 10 (OUT-6).
+and the Agentic Top 10.
 
 MAESTRO's value over a flat threat list is that it forces the question *which
 layer owns this risk* — and surfaces chains where a low-severity issue in one
@@ -74,7 +74,7 @@ per-layer list with no cross-layer analysis is an incomplete MAESTRO application
 
 ## Application rules
 
-- Assign every agentic finding a MAESTRO layer (`L1`–`L7`). Findings that span layers are labelled `cross-layer` with the layers named: "cross-layer (L4 → L2 → L1)".
+- Assign every agentic finding a MAESTRO layer (`L1`–`L7`). Findings that span layers are labeled `cross-layer` with the layers named: "cross-layer (L4 → L2 → L1)".
 - Layer assignment must follow evidence. If the repository contains no evaluation or observability tooling, L5 has no findings — and the **absence** of L5 tooling is itself worth reporting, since it removes the detection capability the other layers rely on.
 - L6 findings usually pair with a finding at another layer. State the pairing.
 - Where MAESTRO and the Agentic Top 10 describe the same issue (e.g. agent goal manipulation at L7 and `ASI01`), report the issue once and cite both.

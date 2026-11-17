@@ -12,7 +12,7 @@ asserts:
 3. `--no-max-commits` disables the cap entirely, scanning every reachable
    commit regardless of `--max-commits`.
 4. A repository under the cap is never marked `commits_capped`.
-5. The existing secret-in-history behaviour (a credential added then
+5. The existing secret-in-history behavior (a credential added then
    removed is reported once, `still_in_working_tree: false`) is unaffected
    by the new default cap.
 

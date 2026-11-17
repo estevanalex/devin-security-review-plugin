@@ -24,7 +24,7 @@ makes the register comparable across repositories and across runs.
 | `tenant_user` | `authenticated` | A valid token for their own tenant | Any authenticated route; their own objects |
 | `other_tenant` | `authenticated` | A valid token for a *different* tenant | The cross-tenant question: everything `tenant_user` reaches, minus correct scoping |
 | `low_priv_employee` | `internal` | SSO, no administrative role | Internal tools, admin surfaces missing a role check, internal networks |
-| `ci_principal` | `pipeline` | Deployment credentials, registry write | Build and deploy paths, production secrets a stage can read, artefact publication |
+| `ci_principal` | `pipeline` | Deployment credentials, registry write | Build and deploy paths, production secrets a stage can read, artifact publication |
 | `compromised_dependency` | `build` | Package publish rights, install-time execution | Anything the build runs; anything a shipped package can reach at runtime |
 | `compromised_model` | `agent_runtime` | Tool-invocation rights held by an agent | Every tool in the registry, agent memory, downstream systems the tools reach |
 | `network_adjacent` | `internal_network` | Nothing, but sits inside the perimeter | Services with no authentication because "the network protects them" |

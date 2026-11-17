@@ -110,7 +110,7 @@ def test_rename_and_include_all() -> None:
         assert (dest / "AGENTS.md").is_file(), "rename did not produce AGENTS.md"
         assert not (dest / "AGENTS.md.corpus").exists(), "rename left the .corpus file behind"
         assert (dest / "app.py").is_file()
-        assert (dest / ".git").is_dir(), "git was not initialised"
+        assert (dest / ".git").is_dir(), "git was not initialized"
 
         log = git(["log", "--oneline"], dest)
         assert len(log.strip().splitlines()) == 1, f"expected exactly one commit, got: {log!r}"

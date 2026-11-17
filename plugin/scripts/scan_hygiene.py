@@ -214,7 +214,7 @@ _DOTENV_LINE_RE = re.compile(
     r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 
 # TLS-verification-disabled literals. Each is a mechanically verifiable
-# "verification switched off" signal; context judgement stays with the
+# "verification switched off" signal; context judgment stays with the
 # threat-model step.
 _TLS_DISABLE_RES = (
     re.compile(r"rejectUnauthorized\s*[:=]\s*false\b"),
@@ -591,7 +591,7 @@ def _det_package_manager(repo: Path, rel: str, text: str,
     det = "package_manager"
     facts.note_file(det)
 
-    # Lockfile presence for every recognised manifest.
+    # Lockfile presence for every recognized manifest.
     manifests = [p for p in _MANIFEST_LOCKFILES if (repo / p).is_file()]
     # Only count manifests at repo root or one level deep (workspace
     # member manifests are covered by their own lockfile anyway).

@@ -5,7 +5,7 @@ by the platform**: deploy scripts, pipeline resource commands, IaC, application
 configuration, and operational runbooks.
 
 This is static analysis. No SAST, no SCA, no DAST, no live environment access — only
-reading declarative artefacts that are already in the repository.
+reading declarative artifacts that are already in the repository.
 
 ## Why this exists
 
@@ -158,7 +158,7 @@ For every secret-shaped key, record how the value arrives:
 
 Then apply the three structural checks:
 
-1. **Sibling inconsistency.** Some keys in a file use an indirection and others do not. The mechanism exists and was not used, which raises severity and removes the "no better option" defence. Name a sibling that does it correctly — that is also the mitigation, per OUT-8.
+1. **Sibling inconsistency.** Some keys in a file use an indirection and others do not. The mechanism exists and was not used, which raises severity and removes the "no better option" defense. Name a sibling that does it correctly — that is also the mitigation.
 2. **Override collisions.** The same logical setting assigned in more than one layer. Report the effective value and the line that wins. This is how a vault-sourced secret quietly becomes empty.
 3. **Substitution coverage.** Where a tool substitutes placeholders at start-up, only keys it knows about are replaced. A key consumed by the application but absent from the substitution source ships with its committed value. Check the substitution manifest against the keys the code reads.
 
@@ -166,7 +166,7 @@ Then apply the three structural checks:
 
 Look in all of these; a repository with no IaC still usually has several.
 
-| Artefact | Typical globs | Carries |
+| Artifact | Typical globs | Carries |
 |---|---|---|
 | Deploy scripts | `deploy/**`, `scripts/**`, `**/*.sh`, `**/*.ps1` | Imperative resource configuration, ingress, identity |
 | Pipeline resource steps | `.github/workflows/**`, `**/azure-pipelines*.y*ml`, `**/.gitlab-ci.yml`, `**/Jenkinsfile` | Env assignment, secret wiring, environments, approvals |

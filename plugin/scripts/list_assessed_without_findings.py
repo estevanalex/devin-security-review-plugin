@@ -11,11 +11,11 @@ Usage
 
 Why this exists
 ----------------
-A component that was modelled and found clean is a legitimate, valuable
+A component that was modeled and found clean is a legitimate, valuable
 outcome, distinct from a component that was never looked at -- but stating it
 used to mean a subagent writing a `#### <Component name>` heading and a
 boilerplate sentence for every clean component in a `### Threat Narrative by
-Component` section. On a repository with many modelled components that
+Component` section. On a repository with many modeled components that
 section degenerated into a wall of "the component was considered, no finding
 retained" paragraphs that carried no information a reader could act on -- and
 on a real, large repository it collapsed further, during consolidation, into
@@ -125,13 +125,13 @@ def render_markdown(result: dict, title: str) -> str:
     else:
         lines.append(
             f"{result['without_findings_total']} of {result['assessed_total']} assessed component(s) "
-            "carry no surviving finding. Each was walked against the subject-family checklist using "
+            "carry no surviving finding. Each was walked against the control-family checklist using "
             "its group's static-analysis evidence; the absence of a row above means no finding met "
             "the actor/scoring bar, not that the component was skipped."
         )
         lines.append("")
         # No "Coverage basis" column: an earlier version rendered a third
-        # column repeating "Subject-family checklist walked against grouped
+        # column repeating "Control-family checklist walked against grouped
         # static-analysis evidence (<type>); no finding met the actor/scoring
         # bar" on every row -- identical prose for all of them except the
         # <type> word, which the Group column's own `<slug>__<type>` suffix
@@ -147,7 +147,7 @@ def render_markdown(result: dict, title: str) -> str:
         lines.append("")
         lines.append(
             f"{result['fallback_findings_count']} finding(s) had no `components[]` array and were "
-            "matched by their `component` field's exact value only (never a composite/summarised "
+            "matched by their `component` field's exact value only (never a composite/summarized "
             "string) -- this run predates or omitted that field on those findings. The list above "
             "may therefore be a conservative upper bound for those findings' components: a genuinely "
             "covered component could appear here if `components[]` was not populated for it, but a "

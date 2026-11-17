@@ -21,7 +21,7 @@ The register table cell keeps two or three citations plus "and N further, listed
 
 ### Detection guidance
 
-Every finding's mitigation prose carries a **detection clause** — the signal that would evidence exploitation or its recurrence. The clause lives inside `mitigation.recommendation`, renders as the register's `Mitigation` cell, and flows unchanged into `findings.json` and the SARIF/work-item exports; it is prose only, with no schema field.
+Every finding's mitigation prose carries a **detection clause** — the signal that would evidence exploitation or its recurrence. The clause lives inside `mitigation.recommendation`, renders as the register's `Mitigation` cell, and flows unchanged into `findings.json` and the SARIF/work-item exports. Its structured twin is the optional `detection` object in `findings-schema.json` (`status: names-signal` + `signal`, or `status: declares-none-applicable` + `justification`); `finalize_report.py`'s coverage roll-up counts field-declared findings as verified and falls back to classifying the prose only for findings that lack it.
 
 Two acceptable forms (`references/evidence-rules.md`, "Detection guidance"):
 
@@ -74,11 +74,11 @@ Accepted findings still appear in the report, in a dedicated subsection. The tri
 
 ## Quality gate
 
-Every report passes these checks before it is presented (OUT-17):
+Every report passes these checks before it is presented:
 
 1. **`scripts/validate_report.py`** — deterministic structural checks: section order, Mermaid fence and `subgraph` balance, register column shape, unique IDs, every finding scored, likelihood × impact consistency with the matrix, register/JSON agreement, citation density, scope completeness, the mandatory dependency-vulnerability and exec-call telemetry disclosures in Coverage and Limitations, banned phrasing, the retired `### Threat Narrative by Component` heading (its reappearance fails the check), and — when `--repo-facts` is supplied — whether high-confidence `repo-facts.json` signals appear in the report or findings.
 2. **`scripts/verify_threat_groups.py`** — after all per-group threat-model outputs are produced, this script checks that every group produced the required section, manifest, and `findings.json`, reconciling manifest counts against findings, and — with `--merged-section` — flags any finding whose `components[]` names a component absent from `component-groups.json`. Missing coverage stops the pipeline before aggregation and QA consolidation.
-3. **`report-qa-subagent`** — a read-only audit that opens the cited location for every Critical and High finding and confirms the code supports the claim. It now also reconciles `repo-facts.json` with the report, checks that `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are documented or explicitly absent, samples detection guidance for presence and quality, and confirms the Threat Model section structure. It has no `write`: an auditor able to quietly fix what it audits would destroy the record of what was wrong.
+3. **`report-qa-subagent`** — a read-only audit that opens the cited location for every Critical and High finding and confirms the code supports the claim. It now also reconciles `repo-facts.json` with the report, checks that `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` are documented or explicitly absent, samples detection guidance for presence and quality, and confirms the Threat Model section structure. It has no `write`: an auditor able to quietly fix what it audits would destroy the record of what was wrong.
 
 The orchestrator performs **one** remediation round, then records any residual defects verbatim in the Appendix under "Outstanding QA Defects". A report that failed its own quality gate says so.
 

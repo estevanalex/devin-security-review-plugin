@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     # rather than living in a second file. Fold it into the same
     # flat lookup as the finding-ID map, which is not itself a plain
     # string-to-string entry so it must be pulled out before the blanket
-    # str(k)/str(v) normalisation below.
+    # str(k)/str(v) normalization below.
     attack_path_map = mapping.pop('attack_path_id_map', None)
     if isinstance(attack_path_map, dict):
         mapping.update(attack_path_map)
@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
 
-    # Normalise keys to upper case for case-insensitive matching, but keep value case.
+    # Normalize keys to upper case for case-insensitive matching, but keep value case.
     mapping = {str(k).upper(): str(v) for k, v in mapping.items()}
 
     for fpath in args.files:

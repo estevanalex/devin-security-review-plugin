@@ -16,7 +16,7 @@
     },
     "file_count": {
       "type": "integer",
-      "description": "Total number of git-tracked files ('git ls-files' output), i.e. len(files). Always the full count regardless of --mode -- categorisation is never bounded by --mode, only the two expensive content scans (secret_candidates, high_risk_code_patterns) are, and only in repo-facts.json."
+      "description": "Total number of git-tracked files ('git ls-files' output), i.e. len(files). Always the full count regardless of --mode -- categorization is never bounded by --mode, only the two expensive content scans (secret_candidates, high_risk_code_patterns) are, and only in repo-facts.json."
     },
     "changed_files": {
       "type": "array",

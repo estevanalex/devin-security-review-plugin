@@ -15,7 +15,7 @@ Fail-closed contract
 --------------------
 Every write-check failure path exits 2: unparseable stdin, missing fields, unexpected
 exceptions, or a write outside the allowed roots. A guardrail that permits an
-action it could not evaluate is a defect, not a degradation (OUT-11).
+action it could not evaluate is a defect, not a degradation.
 
 Non-write tool names are allowed: this guard enforces only the write containment
 rule; it no longer restricts `exec` or `webfetch`.
@@ -37,7 +37,7 @@ enforced tool call whose payload carries a platform ``session_id``, and the
 driver aborts the run when no receipt appears after a guaranteed write — a
 surface that never dispatches this hook (unsupported platform, Restricted
 Mode, a matcher that misses the session's write tools) fails loudly instead
-of running unguarded (OUT-11/OUT-21). Receipts are best-effort telemetry:
+of running unguarded. Receipts are best-effort telemetry:
 they never change an allow/block decision.
 
 Session scoping
@@ -243,7 +243,7 @@ def _record_receipt(sentinel: dict, payload: dict, tool_name: str,
     """Append one JSONL receipt for an *enforced* tool call.
 
     Receipts are the probe evidence the review driver checks to prove the
-    platform actually dispatched this hook during the session (OUT-11/OUT-21).
+    platform actually dispatched this hook during the session.
     They are written only when the guard is enforcing — i.e. a sentinel was
     present and fresh — and only when the payload carries a ``session_id``.
     That second gate is deliberate: preflight's own hook-test probes omit

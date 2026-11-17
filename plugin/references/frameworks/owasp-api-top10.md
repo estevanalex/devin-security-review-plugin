@@ -34,7 +34,7 @@ reachable by an external producer, and internal APIs that cross a trust boundary
 
 **API5:2023 Broken Function Level Authorization** — Administrative or privileged operations distinguished only by route naming or client-side UI hiding. Role checks missing on a subset of handlers. HTTP verb reachable that the design did not intend (DELETE on a read-only resource). Check the full route table, not just the documented endpoints.
 
-**API6:2023 Unrestricted Access to Sensitive Business Flows** — Business flows that are individually authorised but abusable at volume: bulk export, invitation/enumeration endpoints, payment or refund initiation, credit application, discount redemption. Ask what an authenticated but malicious tenant could automate.
+**API6:2023 Unrestricted Access to Sensitive Business Flows** — Business flows that are individually authorized but abusable at volume: bulk export, invitation/enumeration endpoints, payment or refund initiation, credit application, discount redemption. Ask what an authenticated but malicious tenant could automate.
 
 **API7:2023 Server Side Request Forgery** — Any outbound HTTP where the URL, host, or path derives from caller input: webhook registration, avatar-by-URL, document fetch, callback URLs, integration configuration. Check for allowlisting, DNS-rebinding protection, redirect following, and cloud metadata endpoint reachability. Note that the 2025 Web Top 10 folded SSRF into A01:2025; report once, cite both.
 
@@ -48,5 +48,5 @@ reachable by an external producer, and internal APIs that cross a trust boundary
 
 - Cite with the year (`API1:2023`).
 - Where an API finding also maps to the Web Top 10, report the issue once and cite both IDs (e.g. BOLA → `API1:2023` + `A01:2025`).
-- BOLA, BFLA, and BOPLA findings must each cite the specific handler and the specific data-access line. "Authorisation may be insufficient" without a `path:line` is not a usable finding.
+- BOLA, BFLA, and BOPLA findings must each cite the specific handler and the specific data-access line. "Authorization may be insufficient" without a `path:line` is not a usable finding.
 - Cross-reference the Discovery tenancy negative test: an unscoped data access path is simultaneously a tenancy isolation finding and an `API1:2023` finding.

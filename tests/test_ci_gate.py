@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression test for ci_gate.py.
 
-Builds synthetic `findings.json` documents and report-QA artefacts, then
+Builds synthetic `findings.json` documents and report-QA artifacts, then
 asserts the gate's exit-code contract:
 
 1. A `New` finding rated Critical or High fails the gate (exit 1) and the

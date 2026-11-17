@@ -6,7 +6,7 @@ repo-facts.json trio and asserts:
 
 1. A candidate under a group's own component root_path is scoped to that
    group only.
-2. A candidate under no modelled component's root_path (an orphan) is
+2. A candidate under no modeled component's root_path (an orphan) is
    duplicated into every group's "unassigned" bucket, never dropped.
 3. A candidate whose owning component is not a member of any group (e.g.
    excluded as test-only by group_components.py) is treated the same way
@@ -65,9 +65,11 @@ def build_fixture(tmp: Path) -> tuple[Path, Path, Path]:
         },
         "secret_candidates": [
             {"file": "src/api/config.ts", "line": 1, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "a"},
+            {"file": "src/api/__tests__/creds.test.ts", "line": 9, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "t1"},
             {"file": "src/worker/job.ts", "line": 2, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "b"},
             {"file": "scripts/deploy.sh", "line": 3, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "c"},
             {"file": "src/shared/util.ts", "line": 4, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "d"},
+            {"file": "tests/fixtures/api-keys.json", "line": 1, "type": "generic_secret_assignment", "confidence": "medium", "likely_reference": False, "snippet": "t2"},
         ],
         "high_risk_code_patterns": [],
         "package_source_credentials": [
@@ -148,9 +150,40 @@ def test_no_loss_reconciliation_accounts_for_every_candidate() -> None:
 
         recon = summary["reconciliation"]["secret_candidates"]
         assert recon["ok"] is True, recon
-        assert recon["original_total"] == 4, recon
-        assert recon["assigned_total"] == 2, recon  # api + worker, one each
-        assert recon["unassigned_total"] == 2, recon  # orphan + ungrouped component
+        assert recon["original_total"] == 6, recon
+        assert recon["assigned_total"] == 3, recon  # api x2 + worker x1
+        assert recon["unassigned_total"] == 3, recon  # orphan + ungrouped + tests/ orphan
+
+
+def test_test_scoped_candidates_are_flagged_and_counted() -> None:
+    """Candidates under test-marker paths keep their place in the list (no
+    loss) but are flagged test_scoped and counted in scoping_coverage so the
+    threat-model subagent can bulk-reject the class."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        discovery_path, groups_path, facts_path = build_fixture(tmp_path)
+        run_scope_group_facts(discovery_path, groups_path, facts_path, tmp_path)
+
+        api_scoped = json.loads((tmp_path / "threat-groups" / "orders__web-api" / "repo-facts-scoped.json").read_text())
+        worker_scoped = json.loads((tmp_path / "threat-groups" / "orders__worker" / "repo-facts-scoped.json").read_text())
+
+        api_by_file = {c["file"]: c for c in api_scoped["secret_candidates"]}
+        worker_by_file = {c["file"]: c for c in worker_scoped["secret_candidates"]}
+
+        # In-scope test path flagged; unassigned test orphan flagged in both.
+        assert api_by_file["src/api/__tests__/creds.test.ts"].get("test_scoped") is True
+        assert api_by_file["tests/fixtures/api-keys.json"].get("test_scoped") is True
+        assert api_by_file["src/api/config.ts"].get("test_scoped") is None
+        assert worker_by_file["tests/fixtures/api-keys.json"].get("test_scoped") is True
+        assert worker_by_file["src/worker/job.ts"].get("test_scoped") is None
+        # The __tests__ candidate is in-scope for web-api only, not worker.
+        assert "src/api/__tests__/creds.test.ts" not in worker_by_file
+
+        assert api_scoped["scoping_coverage"]["secret_candidates"]["test_scoped"] == 2
+        assert worker_scoped["scoping_coverage"]["secret_candidates"]["test_scoped"] == 1
+        # Counts still reconcile: nothing was filtered out.
+        assert len(api_scoped["secret_candidates"]) == 5
+        assert len(worker_scoped["secret_candidates"]) == 4
 
 
 def test_unpartitioned_categories_pass_through_unchanged() -> None:
@@ -179,7 +212,7 @@ def test_string_shaped_category_partitions_correctly() -> None:
         worker_scoped = json.loads((tmp_path / "threat-groups" / "orders__worker" / "repo-facts-scoped.json").read_text())
 
         # Each group gets its own file plus the orphan (config/.htpasswd matches
-        # no modelled component's root_path -- see the dedicated orphan test below).
+        # no modeled component's root_path -- see the dedicated orphan test below).
         assert "src/api/.env" in api_scoped["sensitive_material_files"], api_scoped["sensitive_material_files"]
         assert "src/worker/.env" not in api_scoped["sensitive_material_files"], api_scoped["sensitive_material_files"]
         assert "src/worker/.env" in worker_scoped["sensitive_material_files"], worker_scoped["sensitive_material_files"]
@@ -224,6 +257,7 @@ def main() -> int:
         test_component_scoped_candidate_goes_to_its_own_group_only,
         test_orphan_and_ungrouped_component_candidates_go_to_every_group,
         test_no_loss_reconciliation_accounts_for_every_candidate,
+        test_test_scoped_candidates_are_flagged_and_counted,
         test_unpartitioned_categories_pass_through_unchanged,
         test_string_shaped_category_partitions_correctly,
         test_string_shaped_category_orphan_goes_to_every_group,

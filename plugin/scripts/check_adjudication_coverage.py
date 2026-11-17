@@ -28,17 +28,17 @@ against the real candidate count sitting in that group's own
 -- the two categories `scope_group_facts.py` actually partitions per group;
 every other category passes through to every group unscoped and is not a
 reliable per-group signal). A group with a nonzero scoped candidate count and
-zero `candidates_processed` is "starved" -- exit code 1, one entry per starved
+zero `candidates_processed` means the group did no work -- exit code 1, one entry per such group
 group with everything needed to re-invoke it.
 
-This is a floor, not a judgement call: it cannot tell you a group's analysis
+This is a floor, not a judgment call: it cannot tell you a group's analysis
 was thorough, only that a group which had candidates did not ignore all of
 them. Both are useful; only the second is mechanically checkable today.
 
 Exit codes
 ----------
 0   every group with scoped candidates processed at least one
-1   one or more groups are starved, or component-groups.json is unreadable
+1   one or more groups processed zero candidates, or component-groups.json is unreadable
 """
 
 import argparse

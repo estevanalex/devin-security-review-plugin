@@ -1,6 +1,6 @@
 # Technology Fingerprints
 
-Detection patterns for the component and technology inventory (OUT-10). Work
+Detection patterns for the component and technology inventory. Work
 manifest-first: manifests and IaC give you the stack cheaply and reliably, before
 any source traversal.
 
@@ -10,7 +10,7 @@ drift as a finding (see `references/evidence-rules.md`).
 ## Stage 1 — manifests and lockfiles
 
 Glob these first. Each hit is a service or module boundary; group by parent
-directory to count distinct services for the OUT-16 triage.
+directory to count distinct services for the triage.
 
 | Ecosystem | Manifest globs | Lockfile |
 |---|---|---|
@@ -82,12 +82,12 @@ verifying rather than assuming.
      table is that one file (or the files it imports), and it is the easiest
      of the three to enumerate exhaustively.
 
-   If the framework is not one already recognised from Stage 1, say which of
+   If the framework is not one already recognized from Stage 1, say which of
    the three conventions its documentation or manifest indicates before
    attempting to enumerate routes, and cite that evidence (a routing library
    dependency, a documented convention, a scaffold-generated file layout).
 
-3. **Locate authentication/authorisation enforcement points.** A library import
+3. **Locate authentication/authorization enforcement points.** A library import
    is necessary but not sufficient evidence — it shows the capability exists,
    not that it is wired in. The evidence needed is an enforcement point sitting
    between the route definition and the handler body: a middleware chain
@@ -185,7 +185,7 @@ than ORMs with global filters — see `tenancy-isolation-patterns.md`.
 | `SignalR\|HubConnection\|socket\.io\|WebSocket` | Realtime push |
 | `EventGrid\|EventHub\|SNS\|PubSub` | Event bus |
 
-#### Authentication and authorisation
+#### Authentication and authorization
 
 | Grep pattern | Indicates |
 |---|---|
@@ -194,7 +194,7 @@ than ORMs with global filters — see `tenancy-isolation-patterns.md`.
 | `MSAL\|AzureAD\|EntraID\|@azure/msal` | Microsoft Entra ID |
 | `Auth0\|okta\|Cognito\|Keycloak` | External IdP |
 | `openid\|oauth2\|oidc` | OIDC/OAuth2 |
-| `\[Authorize\]\|@PreAuthorize\|requireAuth\|ensureAuthenticated` | Authorisation attributes |
+| `\[Authorize\]\|@PreAuthorize\|requireAuth\|ensureAuthenticated` | Authorization attributes |
 | `\[AllowAnonymous\]\|permitAll\|@PublicRoute` | **Anonymous access — question every instance** |
 | `SAML\|WS-Federation` | Federation |
 
@@ -231,11 +231,11 @@ Agentic Top 10 and MAESTRO.
 Absent logging on security-relevant paths is `A09:2025`. Cross-reference whether
 logs capture a principal and correlation ID.
 
-## Stage 2a — root build, package-source, and declared-exposure artefacts
+## Stage 2a — root build, package-source, and declared-exposure artifacts
 
-These artefacts are easy to miss but frequently carry security intent:
+These artifacts are easy to miss but frequently carry security intent:
 
-| Artefact | Globs / signals | Why it matters |
+| Artifact | Globs / signals | Why it matters |
 |---|---|---|
 | Root build property files | `*.Build.props`, `Directory.Packages.props`, `*.sln`, `*.targets` | Central version policy, warning-as-error posture, package source mapping |
 | Package-source credential files | `NuGet.config`, `.npmrc`, `pip.conf`, `settings.xml`, `.pypirc` | Where packages are restored from and with what credentials |
@@ -244,7 +244,7 @@ These artefacts are easy to miss but frequently carry security intent:
 | Root scripts | root `*.sh`, `*.ps1`, `*.bat`, `scripts/**`, `deploy/**` | Imperative deployment and build-time security decisions |
 | Declared-exposure docs | `README*.md`, `docs/**/*.md`, `AGENTS*.md`, `SECURITY*.md`, `runbook*`, `adr/**/*.md` | Repository evidence of intended exposure; contradicting code is a drift finding |
 
-Check every one. A repository containing these artefacts but omitting them from the
+Check every one. A repository containing these artifacts but omitting them from the
 inventory is a coverage failure.
 
 ## Stage 4 — API surface enumeration
@@ -261,7 +261,7 @@ Enumerate the actual route table; do not rely on documentation.
 | CQRS message-based | `IConsumer<`, `IRequestHandler<`, `ICommand`, `IQuery` — the *message contract* is the API surface, not an HTTP route |
 
 For each endpoint record: path/message, method, authentication requirement,
-authorisation check, and whether an object ID comes from the caller. That table
+authorization check, and whether an object ID comes from the caller. That table
 feeds `API1:2023` and `API5:2023` directly.
 
 **Compose routes before you match on them.** Most frameworks split a path across a
@@ -290,7 +290,7 @@ Inventory entries must each cite evidence. Group as:
 
 1. **Applications and services** — name, type, language/runtime, entry point citation
 2. **Data stores** — engine, purpose, schema location
-3. **External dependencies** — technology dependencies, not packages: what each layer relies on and what it delivers (OUT-10)
+3. **External dependencies** — technology dependencies, not packages: what each layer relies on and what it delivers
 4. **Infrastructure** — hosting, orchestration, networking from IaC
 5. **CI/CD** — pipelines, triggers, deployment targets
 6. **AI/ML and agentic components** — models, prompts, tools, memory, vector stores

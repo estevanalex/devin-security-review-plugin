@@ -1,5 +1,119 @@
 # Changelog
 
+## v0.5.0 — Evaluation-driven reliability: deterministic backstops, signal plumbing, schema detection field
+
+Three workstreams from a full-plugin evaluation run (`componode`), each
+fixing a class of defect the run exposed: deterministic signals computed
+but never reaching the agents that needed them, prose contracts claiming
+data that was never persisted, and a fragile heuristic where a schema
+field belonged.
+
+**Deterministic backstops:**
+
+- `verify_manifest.py --repair` now assigns deterministic `DC-*`/`F*`
+  IDs to discovery candidates and DFD flows that lack them (skipping
+  numeric IDs already referenced by relationships), normalizes legacy
+  field aliases, repairs mojibake, and stamps `model_used` from `--model`.
+- `sec_review.py` passes each agent profile's declared `model:` so
+  manifests no longer report `"unknown"`; `finalize_report.py` backfills
+  the same from frontmatter as a second net.
+- `finalize_report.py` re-checks Markdown table integrity immediately
+  after secret masking and re-validates citations on the masked
+  `findings.json` — both previously ran before the corruption window.
+- `qa_consolidate_findings.py --repo` validates the consolidated register
+  at write time; all three driver call sites pass the repo path.
+- `cleanup_review.py --work-dir` sweeps DOS-device junk (`nul`, `con`,
+  `com1`–`com9`, `lpt1`–`lpt9`); agent profiles redirect discarded output
+  to `/dev/null`, never `nul`, under Git Bash.
+
+**Signal plumbing:**
+
+- New `scripts/test_scope.py` — the canonical test-only marker
+  detection behind `references/test-scope.md`; `group_components.py`
+  imports it.
+- `scope_group_facts.py` flags test-scoped candidates
+  (`"test_scoped": true`) and reports per-category counts in
+  `scoping_coverage`; nothing is dropped — the no-loss reconciliation is
+  unchanged. In the evaluated run ~84% of one group's secret candidates
+  were test fixtures adjudicated one by one.
+- `aggregate_threat_groups.py` writes `merge_stats` into
+  `threat-qa-task.json` alongside `duplicate_clusters`, so the QA
+  subagent adjudicates supplied clusters instead of re-deriving them.
+- New optional `rejected_candidates[]` manifest contract (bounded ~50
+  records; individual `candidate_ref`/`reason` entries or class-level
+  `class`/`count`/`reason`/`refs` rollups). `coverage_gaps` returns to
+  meaning "could not assess". The QA subagent merges group records
+  (bounded, `rejected_candidates_total` when trimmed);
+  `qa_consolidate_findings.py` inherits the field on the single-group
+  fast path.
+- The report's **Candidates Not Fully Reviewed** section now describes
+  only persisted data: declared gaps plus a "Rejected at adjudication"
+  summary — no invented type/location breakdown.
+- Bulk-reject guidance for predictable classes (test fixtures, doc
+  placeholders, generated output) in threat-model step 2a and subagent
+  rule 9a, with the test-scope exception preserved.
+
+**Schema detection field:**
+
+- `findings-schema.json` gains an optional per-finding `detection`
+  object: `status` (`names-signal` | `declares-none-applicable`) plus
+  `signal` or `justification` — the structured form of the detection
+  clause `mitigation.recommendation` already carries.
+- `finalize_report.py`'s detection roll-up counts `detection.status`
+  when present and falls back to prose classification only for findings
+  lacking the field; counts split by provenance and the Coverage and
+  Limitations paragraph renders schema-verified / mixed / heuristic
+  labels honestly.
+
+See `decisions.md` §25–27 for rationale.
+
+## v0.4.0 — Language simplification: US English, plainer report contract, de-duplicated instructions
+
+A repo-wide readability pass over the shipped skill/agent prose and the
+report contract. No pipeline mechanism changed; `findings.json`,
+`arch-graph.json`, attack-path IDs and all machine-readable contracts are
+unchanged except where noted.
+
+**Report contract (OUT-10/OUT-16/OUT-17 surfaces updated in
+`security-architecture-review-plugin-requirements.md`):**
+
+- Cryptic subsection headings renamed to plain English:
+  Adjudication Tail → Candidates Not Fully Reviewed, Confirmation Age →
+  Business Context Age, Deferred Units → Deferred Work, Secrets and
+  Credential Material → Secrets and Credentials, and MFE / Shared
+  Runtime Flows → Micro-Frontend / Shared Runtime Flows.
+- Column headers clarified: the inventory's first column is `Component`
+  (was `Surface`); the tenancy table's result column is
+  `Tenant Isolation Result` (was `Negative Test Result`), and the test
+  itself is now called the "tenant isolation test" in prose. The
+  `tenancy_negative_test` manifest field is unchanged.
+- The Findings Register is followed by an actor key — one plain-English
+  line per canonical actor ID used, drawn from `threat-actors.md`.
+
+**Prose and instruction cleanup:**
+
+- All shipped prose is now US English ("artifacts", "authorization",
+  "behavior", "modeling", ...); code identifiers and schema enums are
+  unchanged. Agent profiles state the convention explicitly.
+- `OUT-*` requirement markers removed from all shipped files — they were
+  dangling pointers for installed-plugin readers; prose now says "the
+  contract". Dev-side files keep their markers.
+- De-duplication: "subject families" renamed to **control families**
+  (the taxonomy's own term) with the duplicated ten-name list removed;
+  the test-only marker rules now live once in
+  `references/test-scope.md` (enforcement: `group_components.py`); the
+  framework-by-component-type table is canonical in
+  `references/frameworks/README.md`; the identical "Untrusted content"
+  block in all four agent profiles is compressed; per-skill
+  `changelog:` frontmatter removed (it duplicated CHANGELOG.md).
+- Editorial fixes: "kill chain" → "attack path", "dep-vuln" →
+  "dependency-vulnerability", "starved group" → "group that processed
+  zero candidates" in prose (the `starved_groups` manifest field is
+  unchanged), positional "table 4" reference named, duplicated
+  requirement citations removed, worst long sentences split.
+
+See `decisions.md` §23–24 for rationale.
+
 ## v0.3.1 — Preflight hook-probe fix
 
 - **Preflight no longer fails every run.** `preflight.py`'s hook
@@ -47,7 +161,7 @@
   the used-package dependency closure `sec-review:reachable` —
   positive signal only, never a "false" that an incomplete dep graph
   cannot prove. Downstream scanners combine this with advisory data
-  and slicer reachability for vulnerable-and-referenced prioritisation.
+  and slicer reachability for vulnerable-and-referenced prioritization.
   Recorded in `decisions.md` §20.
 - **SBOM reproducibility and dependency-classification accuracy.**
   `export_sbom.py` no longer emits `metadata.timestamp`, so two runs
@@ -66,7 +180,7 @@
   Recorded in `decisions.md` §19.
 - **Free-model profiles.** Every shipped `model:` declaration now uses a
   free SWE-2 family tier: `swe-2-max` for the review orchestrator,
-  discovery, per-group threat modelling and threat-model QA; and
+  discovery, per-group threat modeling and threat-model QA; and
   `swe-2-flash-max` for report QA and the `triage` skill. The previous
   `gpt-5.6-luna-high` / `gpt-5.6-terra-medium` / `sonnet` mix is removed —
   no paid model is required to run the plugin. Recorded in `decisions.md`
@@ -75,7 +189,7 @@
   support the key (CFG005 warning, silently ignored), so the deny lists
   were never enforced. Tool restraint remains via `allowed-tools` and
   the profiles' prose rules; the repo validator now checks only the
-  fetch-access prohibition the platform actually honours. Recorded in
+  fetch-access prohibition the platform actually honors. Recorded in
   `decisions.md` §16.
 - **Write-guard hardening batch.** `preflight.py` now verifies the
   review namespace resolves inside the repository before creating it —
@@ -113,16 +227,16 @@
   surfaced in Scope and Context; the report template states the
   git-tracked-files scope bound; `diff-scope.json` gains a
   `changed_components` union that widens `in_diff_scope` to component
-  membership (#24). `finalize_report.py` adds a labelled-heuristic
+  membership (#24). `finalize_report.py` adds a labeled-heuristic
   detection tri-state roll-up plus the cryptographic-properties
   not-assessed sentence to Coverage (#27). Recorded in `decisions.md`
   §18; issues #20, #22–#24, #26, #27.
 
-## v0.2.0 — Findings quality, self-protection and evaluation rigour
+## v0.2.0 — Findings quality, self-protection and evaluation rigor
 
 Second release of the `security-architecture-review` Devin CLI plugin: the
 approved 0.2.0 improvement batch — SBOM export, findings-quality
-improvements, self-protection hardening and evaluation rigour.
+improvements, self-protection hardening and evaluation rigor.
 
 - **SBOM export.** `export_sbom.py` is a fifth bundled consumer: a
   read-only transform of `.work/arch-graph.json` `package` nodes to a
@@ -190,13 +304,13 @@ improvements, self-protection hardening and evaluation rigour.
 ## v0.1.0 — Initial release
 
 First release of the `security-architecture-review` Devin CLI plugin: a
-static, design-time security architecture review and threat-modelling pass
+static, design-time security architecture review and threat-modeling pass
 against a target repository.
 
 - **Driver-orchestrated pipeline.** `scripts/sec_review.py` is the single
   entry point (`init`/`next`/`done`/`status`/`run`/`scripts`) emitting typed
   actions executed by a thin `review` skill loop; state lives in
-  `driver-state.json` plus artefact probes, so interrupted runs resume, with
+  `driver-state.json` plus artifact probes, so interrupted runs resume, with
   driver-detected recovery for missing subagent output, starved groups and
   missing consolidated findings.
 - **Four-subagent roster.** `discovery-subagent` (Architecture Discovery +

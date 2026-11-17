@@ -14,7 +14,7 @@ the new parent `T1685` (Disable or Modify Tools), under Defense Impairment.
 `T1070` (Indicator Removal) and `T1027` (Obfuscated Files or Information) keep
 their IDs unchanged, now under the Stealth tactic name. See below.
 
-ATT&CK is designed for observed adversary behaviour, not source code review. Most
+ATT&CK is designed for observed adversary behavior, not source code review. Most
 of the matrix cannot be evidenced from a repository — you cannot see command-line
 activity or lateral movement in a git checkout. Only the techniques below are
 reliably groundable in code, configuration, and IaC.
@@ -59,7 +59,7 @@ credentials, CI/CD, or deployment.
 | T1195 | Supply Chain Compromise | Unpinned dependencies, untrusted registries, mutable image tags |
 | T1195.001 | Compromise Software Dependencies and Development Tools | Dependency and toolchain sourcing |
 | T1195.002 | Compromise Software Supply Chain | Build and distribution integrity |
-| T1554 | Compromise Host Software Binary | Unsigned artefacts, no integrity verification |
+| T1554 | Compromise Host Software Binary | Unsigned artifacts, no integrity verification |
 | T1546 | Event Triggered Execution | CI triggers reachable by untrusted actors (fork PR with secret access) |
 
 ### Execution (TA0002)
@@ -75,7 +75,7 @@ credentials, CI/CD, or deployment.
 
 | ID | Technique | Repository evidence |
 |---|---|---|
-| T1098 | Account Manipulation | Code paths that grant roles or entitlements without authorisation checks |
+| T1098 | Account Manipulation | Code paths that grant roles or entitlements without authorization checks |
 | T1548 | Abuse Elevation Control Mechanism | A lower-privileged principal reaching an administrative function; over-privileged service accounts and superuser connections |
 | T1098.001 | Additional Cloud Credentials | IaC creating long-lived access keys |
 | T1136 | Create Account | Self-service account creation without approval gating |
@@ -114,13 +114,13 @@ repository evidence changed.
 | T1485 | Data Destruction | Destructive operations without confirmation, soft-delete, or backup |
 | T1486 | Data Encrypted for Impact | Backup and recovery gaps that would amplify ransomware |
 | T1499 | Endpoint Denial of Service | Missing rate limits, unbounded resource consumption |
-| T1496 | Resource Hijacking | Compute reachable without authorisation |
+| T1496 | Resource Hijacking | Compute reachable without authorization |
 
 ## Usage rules
 
 - Cite as `T1552.001` with the technique name on first use.
 - Do not use ATT&CK where an OWASP category is more precise. A BOLA defect is `API1:2023`, not `T1078`.
-- Do not cite a technique you cannot evidence from the repository. ATT&CK describes adversary behaviour; a static review evidences the *condition that would permit* it. Word findings accordingly: "IaC grants a role permitting `T1530` Data from Cloud Storage" is defensible; "adversary exfiltrated data" is not.
+- Do not cite a technique you cannot evidence from the repository. ATT&CK describes adversary behavior; a static review evidences the *condition that would permit* it. Word findings accordingly: "IaC grants a role permitting `T1530` Data from Cloud Storage" is defensible; "adversary exfiltrated data" is not.
 - Do not cite `T1562` (Impair Defenses) or `T1562.008` — both are revoked as of ATT&CK v19. Use `T1685` (Disable or Modify Tools) and `T1685.002` instead.
 - Name the tactic as **Stealth** or **Defense Impairment**, never "Defense Evasion" — that tactic no longer exists in v19. A finding citing the old name without qualification would misdescribe which of the two current tactics applies.
 - For AI/ML components use ATLAS, not ATT&CK. ATLAS is the AI-specific counterpart and its IDs are more informative for those findings.

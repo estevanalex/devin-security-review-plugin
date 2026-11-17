@@ -15,14 +15,14 @@ Security categories are the visible examples).
 **Retrieved:** 2026-11-07
 **Review by:** 2027-05-07
 
-This file is the governance crosswalk, not a threat-modelling lens: it maps
+This file is the governance crosswalk, not a threat-modeling lens: it maps
 each `defect_class` from `references/defect-classes.md` to the CSF 2.0
 subcategory outcome the defect defeats, so reports can speak to compliance
 and audit consumers without re-deriving a mapping per finding.
 
 CSF 2.0 subcategories are *outcomes*, not controls — NIST states the Core is
 "not a checklist of actions to perform". The mapping therefore names the
-outcome a finding's defect undermines; how the organisation achieves it is out
+outcome a finding's defect undermines; how the organization achieves it is out
 of scope for this file.
 
 ## Usage rules
@@ -70,7 +70,7 @@ of scope for this file.
 | `disabled-by-config-control` | PR.PS-01 | Configuration management practices are established and applied |
 | `boundary-other` | PR.AA-05 | Access permissions, entitlements, and authorizations are defined in a policy, managed, enforced, and reviewed, and incorporate the principles of least privilege and separation of duties |
 
-## Family 3 — Authorisation Decision
+## Family 3 — Authorization Decision
 
 | Defect class | Subcategory | Outcome |
 |---|---|---|
@@ -161,7 +161,7 @@ of scope for this file.
 | `typosquat-adjacent-dependency` | GV.SC-07 | The risks posed by a supplier, their products and services, and other third parties are understood, recorded, prioritized, assessed, responded to, and monitored over the course of the relationship |
 | `supply-chain-other` | GV.SC-07 | The risks posed by a supplier, their products and services, and other third parties are understood, recorded, prioritized, assessed, responded to, and monitored over the course of the relationship |
 
-## Family 11 — AI/Agentic Behaviour
+## Family 11 — AI/Agentic Behavior
 
 | Defect class | Subcategory | Outcome |
 |---|---|---|

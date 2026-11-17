@@ -38,7 +38,7 @@ from pathlib import Path
 # C0 control characters corrupt path tokens; strip them before any matching.
 _C0_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
-# Generated/plugin artefacts that should never be cited as repository evidence.
+# Generated/plugin artifacts that should never be cited as repository evidence.
 _INVALID_EVIDENCE_FILES = {
     "repo-index.json",
     "discovery-manifest.json",
@@ -161,7 +161,7 @@ def _shared_dir_depth(a: str, b: str) -> int:
 def _repair_path(path: str, component: str, basename_index: dict, repo: Path,
                  context_paths: list[str] | None = None) -> tuple[str | None, str | None]:
     """Try to repair a single path. Returns (new_path_or_note, qa_note)."""
-    path = path.replace("\\", "/").strip("`'*")  # normalise slashes, stray quotes/emphasis
+    path = path.replace("\\", "/").strip("`'*")  # normalize slashes, stray quotes/emphasis
 
     # Doubled prefix: collapse A/B/A/B/file -> A/B/file.
     parts = path.split("/")
@@ -174,7 +174,7 @@ def _repair_path(path: str, component: str, basename_index: dict, repo: Path,
                 path = "/".join(prefix + rest[i:])
                 break
 
-    # If the path already exists, accept it (after normalisation).
+    # If the path already exists, accept it (after normalization).
     if "/" in path and _repo_file_exists(repo, path):
         return path, None
 

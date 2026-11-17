@@ -5,7 +5,7 @@ Asserts:
 
 1. scope_graph.py seeds groups whose component names don't path-match graph
    nodes when the discovery manifest supplies `root_path`/`entry_point`
-   hints, and falls back to normalised token overlap — every group must
+   hints, and falls back to normalized token overlap — every group must
    produce a non-empty scoped graph (previously 3/4 groups silently fell
    back to the full graph).
 2. repair_citations.py: the extensionless fallback must not match inside a

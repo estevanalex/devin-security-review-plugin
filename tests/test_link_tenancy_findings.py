@@ -44,7 +44,7 @@ TABLE_TEMPLATE = """## Architecture Discovery
 
 Some prose about the model.
 
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 |---|---|---|---|
 {rows}
 

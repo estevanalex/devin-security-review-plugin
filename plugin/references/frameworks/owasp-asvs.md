@@ -15,7 +15,7 @@ the identifier is the stable citable key.
 **Retrieved:** 2026-11-07
 **Review by:** 2027-05-07
 
-This file is the verification reference, not a threat-modelling lens and not
+This file is the verification reference, not a threat-modeling lens and not
 a governance crosswalk: it maps each `defect_class` from
 `references/defect-classes.md` to the ASVS 5.0.0 requirement whose satisfaction
 verifies the remediation, so a finding's `verification` field can cite a
@@ -80,7 +80,7 @@ prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
 | `disabled-by-config-control` | 8.3.1 | Access is restricted to consumers with explicit permissions and enforced at a trusted service layer — a control that resolves off is not enforced |
 | `boundary-other` | 8.2.1 | Function-level access is restricted to consumers with explicit permissions |
 
-## Family 3 — Authorisation Decision
+## Family 3 — Authorization Decision
 
 | Defect class | Requirement | Requirement summary |
 |---|---|---|
@@ -135,11 +135,11 @@ prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
 | Defect class | Requirement | Requirement summary |
 |---|---|---|
 | `missing-rate-limit` | 2.4.1 | Anti-automation controls protect against excessive calls that could lead to data exfiltration, quota exhaustion, rate-limit breaches, denial of service, or overuse of costly resources |
-| `unbounded-pagination` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded result sets are resource-demanding |
+| `unbounded-pagination` | 15.2.2 | Defenses exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded result sets are resource-demanding |
 | `missing-timeout` | 13.1.3 | Resource-management strategies are defined for every external system — timeout settings, failure handling, and bounded retry logic |
-| `unbounded-recursion-or-fanout` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — uncapped recursion and fan-out are resource-demanding |
-| `unbounded-state-growth` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded in-memory state accumulation is resource-demanding |
-| `unbounded-payload-size` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded message/request sizes are resource-demanding |
+| `unbounded-recursion-or-fanout` | 15.2.2 | Defenses exist against loss of availability from functionality that is time-consuming or resource-demanding — uncapped recursion and fan-out are resource-demanding |
+| `unbounded-state-growth` | 15.2.2 | Defenses exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded in-memory state accumulation is resource-demanding |
+| `unbounded-payload-size` | 15.2.2 | Defenses exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded message/request sizes are resource-demanding |
 | `availability-other` | 2.4.1 | Anti-automation controls protect application functions against excessive calls that could lead to denial of service |
 
 ## Family 8 — Audit & Non-Repudiation
@@ -171,7 +171,7 @@ prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
 | `typosquat-adjacent-dependency` | 15.1.2 | Third-party components come from pre-defined, trusted, and continually maintained repositories — a name-adjacent package is not a trusted repository member |
 | `supply-chain-other` | 15.1.2 | An inventory of all third-party libraries in use is maintained, with components from pre-defined trusted and maintained repositories |
 
-## Family 11 — AI/Agentic Behaviour
+## Family 11 — AI/Agentic Behavior
 
 | Defect class | Requirement | Requirement summary |
 |---|---|---|

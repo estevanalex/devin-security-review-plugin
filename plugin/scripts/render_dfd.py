@@ -18,13 +18,12 @@ Node and edge order in the rendered diagram is deterministic (sorted by
 `(trust_zone, id)` for nodes and `(from, to, kind)` for edges) so repeated
 runs against an unchanged graph produce byte-identical output.
 
-Default node filtering (OUT-10 / OUT-10)
+Default node filtering
 -------------------------------------------
 `kind: "package"` nodes -- every direct and transitive dependency
 `scout_repo.py` parsed out of a lockfile -- are excluded from the rendered
-diagram **by default**. OUT-10 scopes this diagram to "entry points, exit
-points, and runtime infrastructure components" and trust boundaries; OUT-10
-is explicit that the layered technology/dependency view means "technology
+diagram **by default**. The contract scopes this diagram to "entry points, exit
+points, and runtime infrastructure components" and trust boundaries; the contract is explicit that the layered technology/dependency view means "technology
 dependencies (not software/package dependencies)". A lockfile can carry
 hundreds or thousands of transitive `package` nodes on an ordinary
 repository, which were never in scope for this diagram and drown the
@@ -62,7 +61,7 @@ Every node scout_repo.py's workspace/solution detectors produce for an
 individual project/package carries `deployable_unit`, the id of its
 workspace root (a `.sln`, a workspace-root `package.json`, `go.work`, etc.).
 By default this renderer collapses each such member node into its
-`deployable_unit` root -- OUT-10 asks for "entry points, exit points, and
+`deployable_unit` root -- the contract asks for "entry points, exit points, and
 runtime infrastructure components," not one box per `.csproj`, and
 `mermaid-conventions.md` caps a readable diagram at ~15 nodes, which a
 192-project solution blows past by an order of magnitude before a single
@@ -136,7 +135,7 @@ _TEST_MARKERS = (
 # ("HTTPTestClient" -> "HTTP Test Client"). Without this, a name like
 # `TestBankManager` -- one unbroken token with no `-`/`_`/`.` separator --
 # never exposes "Test" as a `\b`-bounded word, so the hyphen/underscore/dot
-# normalisation below has nothing to split on and the node is missed.
+# normalization below has nothing to split on and the node is missed.
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
@@ -409,7 +408,7 @@ def render_mermaid(
         )
         caption += (
             f" {excluded_total} node(s) omitted from this diagram by kind ({excluded_parts}) "
-            "per OUT-10/OUT-10 -- out of scope for the trust-boundary/component view; "
+            "per the contract -- out of scope for the trust-boundary/component view; "
             "the full dependency graph is unchanged in arch-graph.json for reachability "
             "and blast-radius analysis. Pass --include-all to render them."
         )
@@ -436,7 +435,7 @@ def main(argv: list[str]) -> int:
         default=",".join(sorted(DEFAULT_EXCLUDED_KINDS)),
         help=(
             "comma-separated list of node 'kind' values to omit from the rendered "
-            f"diagram (default: {','.join(sorted(DEFAULT_EXCLUDED_KINDS))!r}, per OUT-10/OUT-10). "
+            f"diagram (default: {','.join(sorted(DEFAULT_EXCLUDED_KINDS))!r}). "
             "arch-graph.json itself is never modified -- only the rendered diagram is scoped."
         ),
     )

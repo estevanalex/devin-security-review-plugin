@@ -22,18 +22,18 @@ Exit codes
 `--mode` (default `full`) controls ONLY the two expensive all-file content
 scans (secret candidates, high-risk code patterns) -- see `build_index()`'s
 docstring for the full rationale. `full` never narrows anything, matching
-this script's behaviour before `--mode` existed. `sampled` bounds those two
+this script's behavior before `--mode` existed. `sampled` bounds those two
 scans to `--max-content-scan-files` (default 20000) tracked files, selected
 deterministically (changed files, then security-relevant categories, then
 alphabetical) when the repository exceeds that count; `repo-facts.json`
 records the bound applied and its selection basis in `content_scan_coverage`
 so a reader can see exactly what was and was not scanned, never silently.
-Categorisation (`counts`, `categories`) and architecture-graph seeding are
+Categorization (`counts`, `categories`) and architecture-graph seeding are
 never bounded by `--mode` -- only content-scanning is.
 
 Runs `git ls-files` against the repository and:
 
-1. Categorises every tracked path into stack-agnostic buckets. The resulting
+1. Categorizes every tracked path into stack-agnostic buckets. The resulting
    `<work_dir>/repo-index.json` is the single source of truth for the discovery,
    DFD and threat-model subagents, so they do not have to discover the repository
    layout through ad-hoc glob/grep passes.
@@ -74,7 +74,7 @@ from pathlib import Path
 
 # Categories are ordered so a more specific pattern wins over a generic one.
 CATEGORY_PATTERNS: dict[str, list[str]] = {
-    # Container and deployment artefacts
+    # Container and deployment artifacts
     "container_files": [
         r"(^|/)Dockerfile[^/]*$",
         r"(^|/)Containerfile[^/]*$",
@@ -392,7 +392,7 @@ UNPINNED_LOCKFILE_MAP: dict[str, list[str]] = {
 # to the "AI/ML and agentic" fingerprint table in
 # references/discovery/technology-fingerprints.md: Discovery already knows
 # this vocabulary in prose, this makes scout_repo.py detect the same signals
-# without depending on a model noticing them. Package names are normalised
+# without depending on a model noticing them. Package names are normalized
 # (lower-cased, `_` -> `-`) before comparison so `llama_index`/`llama-index`
 # and similar spelling variants match a single set entry.
 AI_AGENTIC_PY_PACKAGES: set[str] = {
@@ -612,7 +612,7 @@ def should_skip_content_scan(path: str, category: str | None) -> bool:
 
 
 def _normalize_pkg_name(name: str) -> str:
-    """Normalise a Python package name for AI/agentic dependency matching."""
+    """Normalize a Python package name for AI/agentic dependency matching."""
     return name.strip().lower().replace("_", "-")
 
 
@@ -1707,7 +1707,7 @@ def _split_node_modules_key(key: str) -> tuple[str, str, list[str]] | None:
 def _npm_resolved_via(owner: str, ancestors: list[str],
                       packages: dict) -> list[str]:
     """Reconstruct the ``name@version`` ancestor chain for a nested
-    package-lock key, generalising the original top-level-only logic to
+    package-lock key, generalizing the original top-level-only logic to
     workspace-prefixed keys."""
     resolved_via: list[str] = []
     prefix = f"{owner}/" if owner else ""
@@ -1971,7 +1971,7 @@ def _pnpm_resolved_packages(text: str) -> dict[str, dict]:
 
 
 def _pnpm_pkg_id(name: str, version: str) -> str | None:
-    """Normalise a pnpm dep name+version into a package node id, or None for
+    """Normalize a pnpm dep name+version into a package node id, or None for
     non-registry specs (workspace `link:`/`file:`/`workspace:` entries are
     sibling manifests, not packages)."""
     if not name or not version:
@@ -2201,7 +2201,7 @@ def _detect_cargo_lockfile_deps(repo: Path, categories: dict[str, list[str]], ad
 
         # dep_kind is resolved repo-wide across every Cargo.toml: prod/dev/
         # build declarations, workspace.dependencies, target-specific tables,
-        # optional = true and `package = "real"` renames are all honoured.
+        # optional = true and `package = "real"` renames are all honored.
         dep_kinds = _cargo_manifest_dep_kinds(
             repo, categories.get("rust_cargo", []))
 
@@ -2390,7 +2390,7 @@ def _annotate_package_usage(repo: Path, files: list[str],
 
     Each bucket carries bounded sorted ``path:line`` ``sites`` plus a
     ``total`` count. This is *observed* usage evidence for downstream
-    SBOM prioritisation: it credits every installed version of an
+    SBOM prioritization: it credits every installed version of an
     imported name, is blind to dynamic/string-based loading, misses
     Rust trait-method calls (``x.serialize()`` carries no crate marker)
     and JS bare-value passing, and is absent entirely for ecosystems
@@ -2650,7 +2650,7 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
     (from a more specific detector) defaults to `"application"`. This is a
     coarse, evidence-conservative split -- it does not attempt to
     distinguish public-internet-facing components from internal ones, which
-    requires the semantic judgement Discovery/DFD apply, not a mechanical
+    requires the semantic judgment Discovery/DFD apply, not a mechanical
     pass -- but it replaces the single undifferentiated "Ungrouped" zone
     every node previously fell into when `render_dfd.py` grouped by
     `trust_zone`. Discovery and DFD may still refine or override any zone
@@ -2779,7 +2779,7 @@ def _shannon_entropy(text: str) -> float:
 
 
 def _norm_root_prefix(value: str) -> str:
-    """Normalise a source-root/evidence path fragment for prefix comparison."""
+    """Normalize a source-root/evidence path fragment for prefix comparison."""
     norm = str(value).replace("\\", "/").strip()
     if norm in ("", "."):
         return ""
@@ -2955,7 +2955,7 @@ def rank_candidates(repo: Path, facts: dict, arch_graph: dict | None, deployable
 # Main index builder
 # ---------------------------------------------------------------------------
 
-# Categories treated as security-relevant enough to prioritise for content
+# Categories treated as security-relevant enough to prioritize for content
 # scanning when a scan bound is in effect (sampled mode). Anything already
 # classified into one of these buckets is more likely to contain a secret,
 # credential, or high-risk pattern than an arbitrary source file, so it is
@@ -3027,7 +3027,7 @@ def build_index(
 
     `mode` and `max_content_scan_files` bound ONLY the two expensive all-file
     content scans (secret candidates, high-risk code patterns) and ONLY when
-    `mode == "sampled"`. The filename-only categorisation pass that produces
+    `mode == "sampled"`. The filename-only categorization pass that produces
     `counts`/`categories` and seeds `arch-graph.json` always runs on every
     tracked file regardless of mode -- narrowing that would silently distort
     the structural facts every downstream step relies on, which is a
@@ -3035,14 +3035,14 @@ def build_index(
     files get opened and regex-scanned for secrets.
 
     `mode="full"` (the default) never narrows anything on its own -- this
-    function's `mode`-driven behaviour is unchanged from before `mode`
+    function's `mode`-driven behavior is unchanged from before `mode`
     existed. Only a caller that explicitly passes `mode="sampled"` (expected
     to be preflight's own scale triage decision, propagated by the
     orchestrator) can trigger bounding via `mode`, and even then only when
     the repository actually exceeds `max_content_scan_files` tracked files.
     `mode` also changes how Discovery/DFD/Threat Model themselves read the
     repository (sampled mode tells subagents to sample source by directory
-    rather than exhaustively grepping) -- a much broader behaviour change
+    rather than exhaustively grepping) -- a much broader behavior change
     than just this script's content scan.
     """
     compiled = compile_patterns()
@@ -3105,7 +3105,7 @@ def build_index(
     # high-risk code patterns) when `mode == "sampled"`. Every other
     # extract_* function below is already bounded to a specific, much smaller
     # category (IaC files, manifests, etc.), so bounding them further is
-    # unnecessary. The categorisation pass above always ran on every file
+    # unnecessary. The categorization pass above always ran on every file
     # regardless of mode -- only content-scanning is narrowed here, and only
     # when needed.
     if mode == "sampled":
@@ -3162,7 +3162,7 @@ def build_index(
     # `ai_agentic_detected` is intended to be read by a later orchestrator
     # step (not implemented here) that forces those framework families into
     # `applicable_frameworks` rather than relying solely on Discovery's own
-    # judgement, so a missed LangChain/LangGraph/MCP dependency during
+    # judgment, so a missed LangChain/LangGraph/MCP dependency during
     # Discovery's sweep does not silently skip the whole framework family.
     facts["ai_agentic_signals"] = extract_ai_agentic_signals(repo, files, categories)
     facts["ai_agentic_detected"] = bool(facts["ai_agentic_signals"])
@@ -3211,7 +3211,7 @@ def main(argv: list[str]) -> int:
         help="'full' (default) never narrows content-scanning. 'sampled' bounds the two "
              "expensive all-file content scans (secret candidates, high-risk code "
              "patterns) to --max-content-scan-files when the repository exceeds it; "
-             "categorisation and arch-graph seeding are unaffected by mode. Callers "
+             "categorization and arch-graph seeding are unaffected by mode. Callers "
              "should pass preflight's own full/sampled scale-triage decision here, "
              "never decide narrowing independently.",
     )

@@ -4,14 +4,14 @@
 Asserts:
 
 1. verify_threat_groups.py merged mode (--merged-section) field-checks the
-   consolidated findings.json and does NOT re-litigate raw group artefacts
+   consolidated findings.json and does NOT re-litigate raw group artifacts
    -- a defect a QA pass repaired in the consolidated copy no longer keeps
    the checkpoint red.
 2. The same merged mode still fails on a defect in the consolidated file
    itself (it validates what ships, not just existence).
 3. group_components.py disambiguates generic type keys ("component",
    "other") with the first member's slug instead of a bare number.
-4. qa_consolidate_findings.py fuses exact duplicates (same normalised
+4. qa_consolidate_findings.py fuses exact duplicates (same normalized
    title, defect_class, evidence path set) and unions components[].
 5. Near-dups that differ in defect_class are NOT fused (they are
    adjudication candidates, not mechanical merges).
@@ -220,7 +220,7 @@ snapshots:
 
 def test_duplicate_clusters_on_aggregated():
     findings = [
-        _finding(id="F1", title="Pin MFE origin and artefact integrity",
+        _finding(id="F1", title="Pin MFE origin and artifact integrity",
                  evidence=[{"reference": "lib/mfe.ts:10"}]),
         _finding(id="F2", title="Pin MFE origin integrity",
                  evidence=[{"reference": "lib/mfe.ts:20"}]),

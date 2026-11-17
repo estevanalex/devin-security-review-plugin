@@ -22,7 +22,7 @@ basename) and `review.session_id` already present in each findings.json.
 Output is sorted for stable diffs: repos by (repo_name, session), IDs and
 count keys ordered canonically. `generated_at` is the only volatile field.
 
-This script performs no network access (OUT-14) — it writes the roll-up
+This script performs no network access — it writes the roll-up
 file; publishing it is the consumer pipeline's concern.
 
 Exit 0 on success, 2 on unreadable input. Standard library only.

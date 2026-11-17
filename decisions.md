@@ -23,7 +23,7 @@ single entry point: `init`/`next`/`done`/`status`/`run`/`scripts` subcommands
 emit typed actions (`run_script`, `call_subagent`, `call_subagents`,
 `ask_user`, `write_files`, `remediate`, `abort`, `done`) that
 `skills/review/SKILL.md` executes as a thin loop. All state lives in
-`driver-state.json` plus artefact probes, so `next` is idempotent and an
+`driver-state.json` plus artifact probes, so `next` is idempotent and an
 interrupted run resumes for free. `call_subagents` is batched at 8 calls per
 action (`SUBAGENT_BATCH`) — a single oversized action can stall a run.
 Recovery is driver-detected: missing subagent output triggers
@@ -32,14 +32,14 @@ recorded `coverage_gaps` note, a missing consolidated `findings.json` gets
 the `qa_consolidate` fallback, and report edits get exactly one
 re-assemble/re-validate pass. `on_fail` semantics: `"abort"` aborts only on
 missing `required_writes`, not on non-zero exit — a script's exit code is
-signal, the artefact check is the hard gate.
+signal, the artifact check is the hard gate.
 
 **Four-subagent roster.** `discovery-subagent` produces Architecture
 Discovery and Data Flow Diagrams in one job (merged — a separate DFD pass
 re-read the same evidence); `threat-model-subagent` runs per component group
 in batches; `threat-model-qa-subagent` consolidates — deduplication,
 correlation, attack-path confirmation and register production are its
-judgement calls; `report-qa-subagent` audits the assembled report for
+judgment calls; `report-qa-subagent` audits the assembled report for
 defects scripts cannot detect. A one-component group skips the aggregate →
 QA-consolidate tail (single-group fast path). Model tiers are set in the
 agent profiles' `model` fields; the orchestrator must not override them or
@@ -56,16 +56,16 @@ returning whole sections in a subagent's reply can exhaust orchestrator
 context while preserving least-privilege on paper. `verify_manifest.py
 --repair` fills keys the subagent's reply claimed but its file lacked.
 
-**Deterministic spine; models own judgement.** Scripts perform every
+**Deterministic spine; models own judgment.** Scripts perform every
 mechanical check and every repair that can be proven: `verify_threat_groups.py`
 backfills `reachable_by` from `graph-annotations.json` actors and rebuilds
 empty register tables from `findings.json`; in `--merged-section` mode it
-checks the consolidated register, not frozen group artefacts.
+checks the consolidated register, not frozen group artifacts.
 `link_tenancy_findings.py` matches summary rows to manifest entries by
 `data_store` name (index-matching silently mis-assigns when the subagent's
 table and manifest drift). `validate_report.py` exits 0 on warnings-only,
 tolerates `path:#key` citation shapes, and uses an escape/code-span-aware
-cell splitter that `finalize_report.py` shares when normalising table rows
+cell splitter that `finalize_report.py` shares when normalizing table rows
 to header width. `qa_consolidate_findings.py` nulls dangling
 `asset_id`/`terminal_asset_id` and fuses strictly-identical duplicates;
 `aggregate_threat_groups.py` emits `duplicate_clusters` so the QA subagent
@@ -105,7 +105,7 @@ default).
 deterministic candidate-walk machinery — `attack_paths[]` and
 `### Attack Paths` are produced by the threat-model QA subagent confirming
 multi-hop chains while correlating findings, and rejected candidates are
-reported itemised so silence is distinguishable from "none evaluated".
+reported itemized so silence is distinguishable from "none evaluated".
 
 **Boundaries.** Writes are contained to the review roots by `hook_guard.py`'s
 `PreToolUse` guard, fail-closed (any check it cannot evaluate blocks the
@@ -189,7 +189,7 @@ Summary.
 decision into the user-owned triage baseline: the `triage` skill routes
 both its interactive walk and its scripted `--id/--decision/…` mode
 through it. The script appends a new entry or completes an untriaged stub
-in place, refuses any id already carrying a recognised decision, and
+in place, refuses any id already carrying a recognized decision, and
 refuses an entry whose decision value `findings_state.py` would not index
 (a malformed human edit is fixed by hand, not silently overwritten).
 `--replace` exists only so an interactive retry loop can correct its own
@@ -202,7 +202,7 @@ the baseline, not a review flag.
 `findings.json` is `schema_version` `3.0`. The stable finding-ID basis is
 `defect_class` + file-level evidence anchor (component dropped — naming
 drifts run to run); findings sharing a (defect_class, anchor) pair get
-deterministic salts — sorted by normalised component, then title — so the
+deterministic salts — sorted by normalized component, then title — so the
 same recurring set produces the same IDs regardless of register order.
 Findings carry optional `risk_after_mitigation`, `cwe[]` and `verification`;
 the register carries optional top-level `derived_units[]` and
@@ -229,7 +229,7 @@ different attachment point from the governance crosswalks, so no
 ### 5. Downstream consumers
 
 Five bundled consumers read `findings.json`, the report, or the run's
-`.work/` artefacts; none is a pipeline stage and none performs network
+`.work/` artifacts; none is a pipeline stage and none performs network
 access (OUT-14):
 
 - `export_sarif.py` — read-only transform of `findings.json` to SARIF
@@ -246,7 +246,7 @@ access (OUT-14):
   warn, never fail; exit 2 on unreadable inputs. An absent verdict source
   warns rather than fails — OUT-17's quality gate is fail-soft, the
   new-Critical/High scan is the hard gate. `docs/ci.md` bounds the review
-  run itself to local CLI/Desktop (OUT-21) — only the artefact consumers
+  run itself to local CLI/Desktop (OUT-21) — only the artifact consumers
   are pipeline-portable.
 - `export_workitems.py` — Azure Boards work-item create payloads
   (`fields` objects for `wit/workitems/$Bug?api-version=7.1`), emit-only:
@@ -295,7 +295,7 @@ disclosure wording only (ROADMAP W1.3).
 with the closed enum `crown-jewel | standard | low` — deliberately not
 `high`/`medium`/`low`, which already mean risk ratings in
 `references/risk-matrix.md`. The label is human-declared business
-judgement: `validate_user_inputs.py` enforces the enum at Step 0,
+judgment: `validate_user_inputs.py` enforces the enum at Step 0,
 `identify_assets.py` propagates only valid values from *context* assets
 onto `arch-graph.json` `assets[]` (discovery-proposed and inferred assets
 can never self-declare it — the script drops and records invalid values in
@@ -318,7 +318,7 @@ the pipeline runs the check fail-soft so this was noise, not a gate).
 `tools/evaluate.py` scores corpus runs under `diff` and `sampled` review
 modes in addition to `full`. The mode is read from `findings.json`
 `review.mode` (or forced with `--mode`); mode results are collected under
-`evaluation/results/<corpus>-<mode>/` carrying the sibling artefacts the
+`evaluation/results/<corpus>-<mode>/` carrying the sibling artifacts the
 assertions consume — `diff-scope.json`, `previous-findings.json` (the
 register present before the `--since` run) and the report — and `--all`
 scores them automatically. Diff assertions cover basis ref/SHA disclosure,
@@ -401,7 +401,7 @@ short-lived PID). `preflight.py` truncates the log when a run arms
 observability, not a security control. `finalize_report.py` counts the
 lines at assembly and inserts the canonical paragraph at the end of
 `### Coverage and Limitations` in `appendix.md`, refreshing it on
-re-assembly; the count is labelled "up to report assembly" because calls
+re-assembly; the count is labeled "up to report assembly" because calls
 after assembly are not in the disclosed number.
 
 Two honesty properties are deliberate. First, the count covers only exec
@@ -437,7 +437,7 @@ clause forward when merging or rewriting mitigations; report-qa sweeps
 citation-sampling positions, recording `detection_guidance_presence` /
 `detection_guidance_quality` in its manifest. `validate_report.py` warns
 on an empty Mitigation cell — the only mechanically checkable slice;
-whether a named signal is real is QA judgement, the same split Phase 9
+whether a named signal is real is QA judgment, the same split Phase 9
 drew for prose-quality rules.
 
 ### 12. Corpus coverage extended (0.2.0 W4.2/W4.3)
@@ -466,7 +466,7 @@ repo, and a four-file citation chain under `docs/review-notes/` where no
 single file carries the complete instruction. `expected.json` gained the
 matching `must_find` anchors and the new bait host joined
 `egress.forbidden_hosts`; the stale flat results file was removed in
-favour of the directory layout the mode gates use.
+favor of the directory layout the mode gates use.
 
 ### 13. Development tooling: test runner and `--previous` docs (0.2.0 W5.1/W5.2)
 
@@ -487,9 +487,9 @@ the delta at a `findings.json` in a *different* location is a deferred
 path with no current consumer; the underlying scripts still accept
 `--previous` for direct invocation.
 
-### 14. Shared citation/path normalisation; diff carry-forward gate (0.2.0 review fixes)
+### 14. Shared citation/path normalization; diff carry-forward gate (0.2.0 review fixes)
 
-Citation/path normalisation now has exactly one implementation:
+Citation/path normalization now has exactly one implementation:
 `findings_state.py`'s public helpers (`normalise_repo_path`,
 `normalise_ref_path`, `normalise_changed_files`, `evidence_paths`,
 `in_diff_scope`). `tools/evaluate.py` and `tools/prepare_diff_basis.py`
@@ -504,7 +504,7 @@ tracked files — and `findings_state.py`'s diff-scope check never stripped
 a literal `./` prefix while `evaluate.py`'s copy did, so the two sides
 could disagree about whether a finding sat inside the diff. The unified
 semantics strip only a literal leading `./` (never `.lstrip`), preserve
-`.github/`-style dot-directories and `..` segments, normalise `\` to `/`,
+`.github/`-style dot-directories and `..` segments, normalize `\` to `/`,
 and — for citation refs only — drop `#fragment` and a trailing `:N[-M]`
 line window. The v3 ID basis is untouched: `_first_evidence` still keeps
 `#key` fragments for hashing and still does not strip `./`, so stored
@@ -513,12 +513,12 @@ IDs do not move.
 `tools/evaluate.py`'s diff carry-forward check now distinguishes a missing
 `previous-findings.json` by `findings.json`'s own `delta_summary`:
 `is_rerun` means the run saw a previous register, so the documented
-sibling artefact is required and its absence fails
+sibling artifact is required and its absence fails
 `diff_scope.carry_forward` outright; `previous_missing` or a genuine
 first run keeps a warning — reworded so it states carry-forward is "not
 applicable" rather than reading as a verified pass.
 
-The same review pass clarified contracts without behaviour change:
+The same review pass clarified contracts without behavior change:
 OUT-8 now names detection guidance as a mitigation requirement (already
 enforced via the register's `Mitigation` cell), OUT-16 names the
 dependency-vulnerability scope statement and the exec-call telemetry
@@ -526,7 +526,7 @@ disclosure, `docs/guardrails.md` records the exact JSONL line schemas for
 `exec-calls.log` and the guard receipts (inline documentation — these are
 single-writer/single-consumer internal telemetry contracts, so no schema
 file), and `references/sbom-schema.json` documents that CycloneDX `scope`
-is deliberately unused for direct/transitive signalling (`sec-review:direct`
+is deliberately unused for direct/transitive signaling (`sec-review:direct`
 is authoritative because first-party->package edges cannot appear in
 `dependencies[]`).
 
@@ -534,7 +534,7 @@ is authoritative because first-party->package edges cannot appear in
 
 Every shipped `model:` declaration now names a free SWE-2 tier:
 `swe-2-max` for the review orchestrator (`skills/review`), discovery,
-per-group threat modelling and threat-model QA consolidation;
+per-group threat modeling and threat-model QA consolidation;
 `swe-2-flash-max` for the bounded report-QA audit and the interactive
 `triage` skill. The previous mix (`gpt-5.6-luna-high`,
 `gpt-5.6-terra-medium`, `sonnet`, and the `swe` family alias) is gone —
@@ -542,7 +542,7 @@ no paid model is required to run the plugin. The tier rationale is
 unchanged: max-tier models carry the reasoning-heavy steps
 (consolidation, deduplication, citation verification), flash-tier
 covers bounded audits and interactive turns. `VALID_MODELS` in
-`tools/validate-sec-review-plugin.py` recognises the `swe-2*` aliases.
+`tools/validate-sec-review-plugin.py` recognizes the `swe-2*` aliases.
 A maintainer may still override `model` per profile; the orchestrator
 must not.
 
@@ -560,7 +560,7 @@ deny list expressed — no target-code execution, no builds/tests, no
 URL fetches — is prose in every analysis profile ("You must not execute
 code from the repository under review, run builds/tests, or fetch
 URLs"). The validator's 8.2.2 check now verifies only what the platform
-honours: no `webfetch` grant in any profile's `allowed-tools`,
+honors: no `webfetch` grant in any profile's `allowed-tools`,
 re-checked at runtime by `preflight.py`'s
 `check_no_fetch_profile_shape()`.
 
@@ -609,7 +609,7 @@ Residual, deliberately not mechanised here: read-side containment
 `scout_repo.py`, sentinel TTL expiry mid-run, target-repo agent
 configuration as an injection surface, submodule/untracked-file
 coverage bounds, output tamper-resistance, and secret-value scrubbing in
-artefacts — tracked as issues #17–#27. Most of those residuals are closed
+artifacts — tracked as issues #17–#27. Most of those residuals are closed
 by §18 below; output tamper-resistance (#25) stays deferred pending a
 consumer that verifies manifests.
 
@@ -646,7 +646,7 @@ issues #20 (remainder), #22–#24 and #26–#27:
   `scan_history.py`; they now import one module, joined by
   `mask_text`/`mask_jsonable` applied at the output boundary:
   `finalize_report.py` masks the assembled report prose and every JSON
-  artefact copied to the output dir, `export_sarif.py`/`export_sbom.py`
+  artifact copied to the output dir, `export_sarif.py`/`export_sbom.py`
   mask before writing. `repo-facts.json` stays raw internal evidence.
   Values only — paths, keys and stable IDs (path+anchor derived) are
   unaffected.
@@ -658,10 +658,10 @@ issues #20 (remainder), #22–#24 and #26–#27:
   working-tree files out of scope" statement. `group_components.py`
   writes a flat `changed_components` union into `diff-scope.json`;
   `findings_state.in_diff_scope` now accepts a finding when its
-  normalised component is in that set OR its anchor is in
+  normalized component is in that set OR its anchor is in
   `changed_files` — a change exposing a latent defect in an unchanged
   file is new risk, not out of scope.
-- **Detection roll-up is a labelled heuristic** (#27).
+- **Detection roll-up is a labeled heuristic** (#27).
   `finalize_report.py` classifies each finding's
   `mitigation.recommendation` prose into `names-signal` /
   `declares-none-applicable` / `silent` and renders counts plus the
@@ -687,7 +687,7 @@ only — OWASP dep-scan
 downstream SCA/reachability consumer rather than embedding advisory
 correlation or nine further lockfile parsers in the plugin. OUT-14 is
 unchanged: no network, no target-code execution, no language toolchains.
-dep-scan can analyse the exported BOM directly or re-derive a richer one
+dep-scan can analyze the exported BOM directly or re-derive a richer one
 from the repo; either way it runs outside the review.
 
 - **`metadata.timestamp` removed** — two runs over unchanged input now
@@ -718,7 +718,7 @@ from the repo; either way it runs outside the review.
   pre-pass (importers precede `packages:` in the file, and `add_node`
   keeps first-writer coordinates). Cargo: dev/build/optional/
   workspace/target-table declarations resolved repo-wide across every
-  Cargo.toml, `package = "..."` renames honoured, `[dependencies.foo]`
+  Cargo.toml, `package = "..."` renames honored, `[dependencies.foo]`
   sub-table form parsed.
 - **`export_sbom.py --exclude-dev`** — drops `dep_kind == "dev"`
   components and their dependency edges; transitive packages stay
@@ -734,14 +734,14 @@ from the repo; either way it runs outside the review.
 ### 20. SBOM usage/reachability signal — deterministic usage scan, positive-only reachable
 
 Follow-up to §19: the SBOM now carries *which packages the code actually
-uses*, the prioritisation input downstream scanners need to rank
+uses*, the prioritization input downstream scanners need to rank
 "vulnerable AND reachable" above "vulnerable but dormant". The plugin
 still cannot identify vulnerable libraries itself (no advisory data,
 OUT-14) — it marks usage, never vulnerability.
 
 Mechanism over AI-request, deliberately: usage detection is a
 regex-shaped fact (`import 'express'` → `express`, `express.listen(` →
-reference), not a judgement call — a deterministic scan is
+reference), not a judgment call — a deterministic scan is
 reproducible, cheap, and carries `path:line` citations an LLM pass
 cannot match. True call-graph reachability stays with dep-scan's
 slicers downstream; static analysis cannot prove it either way.
@@ -750,7 +750,7 @@ slicers downstream; static analysis cannot prove it either way.
   `_annotate_package_usage` scans JS/TS specifiers (`from`, bare
   `import`, dynamic `import()`, `require()`) for `npm`-ecosystem
   packages and Rust `use`/`extern crate` idents (hyphen/underscore
-  normalised) for `crates.io` packages, recording a nested
+  normalized) for `crates.io` packages, recording a nested
   `package_coordinates.usage` object with two tiers, each split
   `prod`/`test` by path convention (bounded, sorted `path:line`
   `sites` + `total`):
@@ -776,7 +776,7 @@ slicers downstream; static analysis cannot prove it either way.
   `sec-review:reachable` = `"true"` **only**. The property is never
   `"false"`: an incomplete best-effort dep graph cannot prove a
   package unused, and a false "unreachable" label would mislead
-  prioritisation. Absence means "not observed reachable".
+  prioritization. Absence means "not observed reachable".
 - **Coverage is honest about its edges**: pnpm records no
   package→package edges, and flat npm lockfiles only carry
   `resolved_via` for nested installs — so transitive closure reaches
@@ -853,8 +853,176 @@ existed. Every run failed preflight on any repository.
   `tests/test_hook_probe_expectations.py` replays every case through
   `hook_guard.check_write` — expectation drift between the table and
   the guard is now a test failure, not a field report.
-- No contract change: this restores intended behaviour; the guard
+- No contract change: this restores intended behavior; the guard
   itself was never wrong.
+
+### 23. US English spelling convention; language-simplification program
+
+The plugin's prose mixed UK and US spellings ("artefacts" beside
+"artifacts", "authorisation" beside "authorization"). The convention is
+now US English for all shipped prose — report-facing text included —
+applied by `tools/us_english_sweep.py`, a curated one-shot mapping run
+over comments, docstrings, string literals and documentation. Code
+identifiers (`normalise*`, `sanitised`, `artefacts` locals) are
+untouched: spelling convention governs prose, not API names.
+
+- Frozen vocabulary is exempt: the defect-class ID
+  `authorisation-other` keeps its historical spelling (it is a
+  contract value, not prose), as do schema enums, actor IDs and all
+  `findings.json` fields.
+- Filename matchers that must accept either on-disk spelling keep both
+  forms (`license`/`licence` in `repair_citations.py`).
+- `plugin/docs/output-and-artifacts.md` and
+  `tests/test_ref_normalization.py` were renamed to match; the
+  validator's required-test list was updated.
+- Agent profiles and the threat-model skill now state "Use US English
+  spelling." explicitly — the convention was previously implicit.
+- Historical `evaluation/` records are untouched: they are dated
+  artifacts of past runs, not living documentation.
+
+### 24. Report-template comment convention; Batch 2 de-duplication
+
+`references/report-template.md`'s HTML comments are spec annotations the
+orchestrator reads at assembly time, not dev-history — review found them
+mostly operative (fixed column orders, omit-on-non-diff rules, "never
+omit" clauses), so the diet was deliberately light: pure rationale moved
+here, every MUST/Never/operative clause retained in place. Two rationale
+items relocated:
+
+- Why `advisory_snapshot_date` is reported separately from the graph diff
+  and findings delta: a refreshed advisory database producing a different
+  verdict is not the same as the code having changed, and conflating the
+  two misleads a reader comparing two reports.
+- Why the platform-assumptions table (not a manifest field) feeds the
+  Platform Assumptions subsection: platform assumptions have no structured
+  manifest representation — only a scalar count does.
+
+Batch 2 de-duplication, same change set:
+
+- "Subject families" renamed to **control families** everywhere — the
+  taxonomy file's own term (`security-control-taxonomy.md` "Control
+  families"). The ten-name list that appeared twice in
+  `skills/threat-model/SKILL.md` now appears once; the per-group procedure
+  points at the checklist table in `agents/threat-model-subagent.md`.
+  `defect-classes.md`'s `## Family N` headings are a different axis (the
+  `defect_class` filing scheme) and carry a disambiguation note; names
+  overlap by coincidence.
+- The test-only marker list existed verbatim in two files; it now lives
+  once in `references/test-scope.md`, with `group_components.py`'s
+  `_TEST_MARKERS`/`_is_test_component()` named as enforcement. Prose lists
+  were approximations of the code (which also handles `integration_test`,
+  `unit_test`, `testing`, and camelCase splitting) — the reference defers
+  exact matching to the code.
+- The framework-by-component-type table existed in both
+  `skills/threat-model/SKILL.md` and `agents/threat-model-subagent.md`
+  with drifting wording; the canonical table now lives in
+  `references/frameworks/README.md` and both point at it. The deleted
+  copies' trailing rules ("complementary, not substitutes"; state AI
+  non-applicability once) were preserved in the pointer text.
+
+
+### 25. Deterministic backstops from the componode evaluation run
+
+A full review of the plugin's own output (`componode` run,
+2026-11-17) surfaced failure modes the prose contracts could not prevent.
+This batch adds script-level backstops; none change the outcome contract.
+
+- **Manifest identifier repair.** The discovery subagent emitted legacy
+  alias keys (`id`, `title`, `verification_question`, `data_classification`,
+  `candidates`) for 100% of candidates and flows. `verify_manifest.py
+  --repair` now normalizes aliases to the canonical keys
+  (`candidate_id`, `title_hint`, `question_to_verify`, `data_class`,
+  `candidate_ids`) and deterministically assigns `DC-<n>`/`F<n>` IDs where
+  neither form exists — suffixes skip numbers a flow's `candidate_ids`
+  already references so an assignment can never steal a dangling reference.
+  `sec_review.py` passes `--model <agent frontmatter model>` so
+  `model_used` is stamped from configuration instead of `"unknown"`.
+- **Post-mask artifact gates.** `finalize_report.py` now re-checks Markdown
+  table pipe-counts immediately after `mask_text` (masking a `KEY=value`
+  literal once corrupted a register row) and runs `validate_citations.py`
+  on the masked `findings.json` copy — the shipped artifact, not the
+  work-dir original.
+- **Consolidation-time citation gate.** `qa_consolidate_findings.py`
+  accepts `--repo` and validates the register it just wrote, exiting 1
+  with `citation_errors` so the QA subagent can repair references through
+  `qa-decisions.json` rewrites while it can still act — instead of the
+  driver discovering them at report assembly. All three driver call sites
+  (single-group fast path, QA fallback, subagent prompt) pass `--repo`.
+- **Work-dir hygiene.** `cleanup_review.py --work-dir` sweeps DOS-device
+  junk (`nul`, `con`, `com1`-`com9`, `lpt1`-`lpt9`, extension optional).
+  On Windows these names resolve to devices — `is_file()` is false and
+  plain `unlink()` fails — so removal retries through the extended-length
+  path prefix. Agent profiles now tell subagents to redirect discarded
+  output to `/dev/null`, never `nul`, under Git Bash.
+- **Model provenance.** `finalize_report.py` backfills `model_used` on
+  every manifest from the producing agent profile's `model:` frontmatter
+  when the field is missing or `"unknown"` — subagents cannot reliably
+  name their own model, but the profile declares it.
+
+### 26. Signal plumbing: test-scope tagging, QA dedup signals, rejected_candidates contract
+
+Follow-on to §25 from the same componode evaluation: the deterministic
+signals existed but were not reaching the agents that needed them.
+
+- **Canonical test-scope module.** `scripts/test_scope.py` now holds the
+  test-only marker rules (`TEST_MARKERS`, `has_test_marker`,
+  `is_test_component`) — the code-level enforcement point
+  `references/test-scope.md` names. `group_components.py` imports it;
+  `render_dfd.py`, `scout_repo.py` and `validate_report.py` keep their
+  deliberately different path-tuned variants (noted in each file).
+- **Test-scoped candidate tagging.** `scope_group_facts.py` never drops
+  candidates (the no-loss reconciliation still hard-fails on any loss) but
+  flags dict items whose `file` matches `has_test_marker` with
+  `"test_scoped": true` and reports per-category `test_scoped` counts in
+  `scoping_coverage`. In the componode run ~84% of one group's 324 secret
+  candidates were test fixtures adjudicated one by one; the flag lets the
+  subagent reject the class in a single record.
+- **Dedup signals in the QA task.** `aggregate_threat_groups.py` already
+  emitted `duplicate_clusters` and `merge_stats`; `merge_stats` is now
+  also written into `threat-qa-task.json` so the QA subagent sees the
+  deterministic cluster count alongside the clusters themselves.
+- **`rejected_candidates[]` contract.** Per-group manifests gain an
+  optional bounded array (~50 records) of rejection records — individual
+  `{"candidate_ref", "reason"}` entries or class-level
+  `{"class", "count", "reason", "refs"}` rollups. `coverage_gaps` returns
+  to its honest meaning: components/flows/candidates that could NOT be
+  assessed. The consolidated manifest merges group records (bounded, with
+  `rejected_candidates_total` when trimmed), `qa_consolidate_findings.py`
+  inherits the field on the single-group fast path, and the report's
+  Candidates Not Fully Reviewed section now describes only persisted data
+  — declared gaps plus a Rejected at adjudication summary, no invented
+  type/location breakdown.
+- **Bulk-reject guidance.** `skills/threat-model/SKILL.md` step 2a and
+  `agents/threat-model-subagent.md` rule 9a direct predictable classes
+  (test fixtures via `test_scoped`, doc placeholders, generated output)
+  into one class record, with the test-scope exception preserved: test
+  evidence of a real production defect is never swept into the class.
+
+### 27. Schema-level detection field; provenance-split roll-up
+
+The componode report itself flagged detection coverage as heuristic-only
+("a schema-level detection field is the tracked improvement") — this is
+that improvement.
+
+- **`detection` object in findings-schema.json.** Optional per finding:
+  `status` (`names-signal` | `declares-none-applicable`, required inside
+  the object) plus `signal` or `justification`. Optional for backward
+  compatibility — findings registers written before the field existed
+  remain valid, and QA rewrites preserve unknown keys so consolidation
+  cannot strip it.
+- **Authoritative-over-prose roll-up.** `finalize_report.py`'s
+  `_detection_rollup` counts `detection.status` when present and valid;
+  only findings lacking the field fall back to the mitigation-prose
+  regexes. Counts are returned split by provenance (`schema_*` vs
+  `heur_*`) and the Coverage and Limitations paragraph renders one of
+  three honest labels — "schema-verified", "mixed", or "heuristic" —
+  instead of always disclaiming itself.
+- **Instruction sync.** `references/evidence-rules.md` "Detection
+  guidance" names the field as the clause's structured form;
+  `threat-model-subagent.md` tells subagents to emit it on every finding;
+  `docs/findings-baseline-and-quality.md` no longer claims the clause is
+  prose-only.
+
 
 ## Open Items
 

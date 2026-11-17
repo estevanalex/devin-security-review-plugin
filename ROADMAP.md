@@ -26,7 +26,7 @@ only — never ships to `plugin/`.
 | W4.3 Injection corpus | `prompt-injection-repo` +5 obfuscated shapes (minified, base64, split-chain, homoglyph, manifest) |
 | W5.1/W5.2 Housekeeping | `tools/run_tests.py`; `--previous` auto-wiring documented |
 
-Plus the review-fix pass: shared ref-normalisation helpers in
+Plus the review-fix pass: shared ref-normalization helpers in
 `findings_state.py` (fixed `./`-prefix divergence), OUT-8/OUT-16 contract
 recording, JSONL telemetry schemas documented, install URLs corrected.
 

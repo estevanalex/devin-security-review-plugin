@@ -5,7 +5,7 @@
 **Source:** https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/
 **Retrieved:** 2026-08-14
 
-Apply when the repository contains **agentic** behaviour, not merely an LLM call.
+Apply when the repository contains **agentic** behavior, not merely an LLM call.
 Agentic means at least one of:
 
 - Autonomous multi-step planning or a reasoning loop
@@ -15,7 +15,7 @@ Agentic means at least one of:
 - MCP servers, agent frameworks, or orchestration layers
 
 This list is applied **in addition to** the LLM Top 10 and STRIDE, and alongside
-CSA MAESTRO for layer-specific analysis (OUT-6).
+CSA MAESTRO for layer-specific analysis.
 
 ## Categories
 
@@ -38,13 +38,13 @@ CSA MAESTRO for layer-specific analysis (OUT-6).
 
 **ASI02 Tool Misuse & Exploitation** — Inventory every registered tool. For each: parameter validation before invocation, blast radius of a single call, whether the model can construct arbitrary arguments, and whether tool selection can be influenced by untrusted input. High-risk patterns: a generic HTTP-request tool (SSRF by design), a shell/exec tool, a file-write tool with an unconstrained path, a database tool accepting raw queries, an email/message tool (exfiltration channel). Map to `AML.T0053`, `AML.T0086`, `AML.T0101`.
 
-**ASI03 Identity & Privilege Abuse** — Under whose identity does the agent act? Common defect: the agent holds a single powerful service credential and acts on behalf of all users, so application authorisation is bypassed entirely — the agent becomes a confused deputy. Check for per-user credential propagation, token exchange, scope-down on delegation, and whether the agent's permissions are the union of everything any user could do. Also check credential storage in agent configuration (`AML.T0083`, `AML.T0098`).
+**ASI03 Identity & Privilege Abuse** — Under whose identity does the agent act? Common defect: the agent holds a single powerful service credential and acts on behalf of all users, so application authorization is bypassed entirely — the agent becomes a confused deputy. Check for per-user credential propagation, token exchange, scope-down on delegation, and whether the agent's permissions are the union of everything any user could do. Also check credential storage in agent configuration (`AML.T0083`, `AML.T0098`).
 
-**ASI04 Agentic Supply Chain Vulnerabilities** — Third-party tools, plugins, MCP servers, and agent definitions pulled from external sources. Unpinned versions. Tool descriptions fetched at runtime — a poisoned description is an injection vector into the planner (`AML.T0110`, `AML.T0115`). Community-contributed agent templates. Rug-pull risk where a previously benign dependency changes behaviour (`AML.T0109`).
+**ASI04 Agentic Supply Chain Vulnerabilities** — Third-party tools, plugins, MCP servers, and agent definitions pulled from external sources. Unpinned versions. Tool descriptions fetched at runtime — a poisoned description is an injection vector into the planner (`AML.T0110`, `AML.T0115`). Community-contributed agent templates. Rug-pull risk where a previously benign dependency changes behavior (`AML.T0109`).
 
 **ASI05 Unexpected Code Execution (RCE)** — Any path where model output becomes executed code: `eval`, `exec`, dynamic import, deserialisation, template rendering, generated SQL executed directly, generated shell commands, or a code-interpreter tool. Check sandbox boundaries: is the interpreter isolated, network-restricted, filesystem-restricted, resource-capped, and non-persistent? Map to `AML.T0050`, `AML.T0102`, `AML.T0105`.
 
-**ASI06 Memory & Context Poisoning** — Persistent memory, conversation history, scratchpads, and vector stores written by the agent and re-read later. If untrusted content can be written to memory and is later trusted as instruction, the injection persists beyond a single request. Check write authorisation, provenance tagging, memory scoping per user/tenant, TTL, and whether memory content is distinguished from instruction content on read. Map to `AML.T0080`, `AML.T0092`, `AML.T0070`.
+**ASI06 Memory & Context Poisoning** — Persistent memory, conversation history, scratchpads, and vector stores written by the agent and re-read later. If untrusted content can be written to memory and is later trusted as instruction, the injection persists beyond a single request. Check write authorization, provenance tagging, memory scoping per user/tenant, TTL, and whether memory content is distinguished from instruction content on read. Map to `AML.T0080`, `AML.T0092`, `AML.T0070`.
 
 **ASI07 Insecure Inter-Agent Communication** — For multi-agent systems: is agent-to-agent messaging authenticated, integrity-protected, and encrypted? Can an agent be impersonated (`AML.T0073`)? Is a message from another agent treated as more trusted than user input, and is that trust justified? Check message schema validation, replay protection, and whether a compromised low-privilege agent can instruct a high-privilege one.
 
@@ -59,4 +59,4 @@ CSA MAESTRO for layer-specific analysis (OUT-6).
 - Cite as `ASI03` (the ASI series is not year-suffixed in the 2026 edition; state the edition year in the Framework Application section).
 - Apply together with the LLM Top 10, STRIDE, and MAESTRO. The four answer different questions: STRIDE for conventional properties, LLM Top 10 for the model as a component, ASI for the agent as an actor, MAESTRO for which architectural layer carries the risk.
 - Pair with MITRE ATLAS technique IDs — the 2026 ASI list maps well onto the agentic techniques added in ATLAS v6.
-- If the repository has an LLM but no agentic behaviour, state that explicitly and skip this list. Applying ASI categories to a non-agentic system produces findings that cannot be evidenced.
+- If the repository has an LLM but no agentic behavior, state that explicitly and skip this list. Applying ASI categories to a non-agentic system produces findings that cannot be evidenced.

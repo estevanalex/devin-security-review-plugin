@@ -9,7 +9,7 @@ Asserts:
    Component drift was the dominant measured cause of ID churn (~7% stability,
    5/72, under the v2 basis).
 2. Collision salting is deterministic: two findings sharing (defect_class,
-   anchor) are sorted by normalised component (then title) and salted by
+   anchor) are sorted by normalized component (then title) and salted by
    index, so the same recurring set produces the same IDs regardless of the
    order findings arrive in the register.
 3. migrate_baseline.py bridges v2 -> v3: a decision keyed to a v2

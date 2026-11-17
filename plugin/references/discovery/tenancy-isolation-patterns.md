@@ -1,11 +1,11 @@
 # Tenancy Model and the Isolation Negative Test
 
-Implements OUT-10. Two deliverables:
+Two deliverables:
 
 1. Document the tenancy model and how code and schema deliver isolation.
-2. **The mandatory negative test** — for each data store, find at least one data-access path that does *not* enforce tenant scoping, or state explicitly that none was found.
+2. **The mandatory tenant isolation test** — for each data store, find at least one data-access path that does *not* enforce tenant scoping, or state explicitly that none was found.
 
-The negative test is the part reviews usually skip, and the part that finds real
+The tenant isolation test is the part reviews usually skip, and the part that finds real
 cross-tenant defects. Confirming that the happy path filters correctly proves
 almost nothing: cross-tenant leaks live in the export job, the admin endpoint, the
 count query, the cache key, and the background worker.
@@ -24,7 +24,7 @@ Find the discriminator by inspecting migrations and table definitions:
 
 ```
 CREATE TABLE .*                       (in **/migrations/**, **/*.sql)
-(tenant|entity|org|organisation|organization|account|customer|workspace)_id
+(tenant|entity|org|organization|organization|account|customer|workspace)_id
 ```
 
 Then determine how the discriminator reaches the data layer. This is the crux:
@@ -41,7 +41,7 @@ cross-checking it against the authenticated principal is a cross-tenant access
 defect (`API1:2023`, `A01:2025`, STRIDE `E`), regardless of how consistently the
 predicate is applied elsewhere.
 
-## Step 2 — the negative test
+## Step 2 — the tenant isolation test
 
 For **each** data store, search these seven categories. Report every unscoped path
 found, with a citation.
@@ -92,7 +92,7 @@ Locate: `**/jobs/**`, `**/workers/**`, `**/tasks/**`, `**/BackgroundService*`, `
 
 ### 5. Administrative, support, and internal endpoints
 
-Deliberately cross-tenant. Verify: are they authorisation-gated to an internal
+Deliberately cross-tenant. Verify: are they authorization-gated to an internal
 role, are they reachable from the public surface, and is their use audited?
 
 Locate: `admin`, `internal`, `support`, `impersonat`, `sudo`, `superuser`, `backoffice`, `/ops/`
@@ -125,18 +125,18 @@ reviews that only inspect the database layer.
 
 ## Step 3 — report the result
 
-**Report is a table, one row per data store (OUT-10), not a bold-paragraph
+**Report is a table, one row per data store, not a bold-paragraph
 block per store.** With more than two or three data stores, a wall of
-near-identical "negative test" paragraphs reads as repetitive and buries the
+near-identical "tenant isolation" paragraphs reads as repetitive and buries the
 one store that actually has a problem among several that don't. Fixed
 columns:
 
-`| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
+`| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |`
 
 - **Data Store** — the engine/instance, matching its row in the Component and
   Technology Inventory.
 - **Isolation Mechanism** — the discriminator and how it reaches the query, cited.
-- **Negative Test Result** — the full citation and method exactly as the
+- **Tenant Isolation Result** — the full citation and method exactly as the
   bold-paragraph examples below show; only the column, not the level of
   detail, changes.
 - **Finding** — always `—` when you write this. You run at Step 1, before
@@ -144,28 +144,28 @@ columns:
   assigned a single ID; a later, deterministic step
   (`scripts/link_tenancy_findings.py`, run after Step 3f) fills this in for
   any row whose result reports an unscoped path, by matching your own cited
-  evidence against the finalised register. Never write anything but `—`
+  evidence against the finalized register. Never write anything but `—`
   here yourself.
 
 ### If unscoped paths were found
 
 Cite the location, state which store, why scoping is absent, and whether it
-is reachable by a tenant-level caller, in the **Negative Test Result** cell:
+is reachable by a tenant-level caller, in the **Tenant Isolation Result** cell:
 
 ```markdown
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`sales`) | `tenant_id` column, filtered in the ORM's default scope (`InvoiceRepository.cs:36`) | Unscoped: `src/jobs/NightlyExport.cs:47` queries `sales.invoices` filtered only on `created_at`, no `tenant_id` predicate (`lib/Infra/InvoiceRepository.cs:212`); the result set is written to a per-tenant export location determined by `job.TenantId` (`NightlyExport.cs:63`), so one tenant's export can include another's invoices. Contrast the correctly-scoped read path at `InvoiceRepository.cs:88`. | — |
 ```
 
 ### If none were found
 
-Say so explicitly in the **Negative Test Result** cell — OUT-10 requires the
+Say so explicitly in the **Tenant Isolation Result** cell — the contract requires the
 positive statement, and silence is ambiguous. But state the method, so the
 reader can judge the strength of the claim:
 
 ```markdown
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`orders`) | `entity_id`/`application_subscription_id` columns, filtered in every repository method (`OrderRepository.cs:71`) | No unscoped access path identified. All 34 data-access call sites in `lib/*.Infrastructure/` include both predicates (representative: `OrderRepository.cs:71`, `InvoiceRepository.cs:88`, `ContactRepository.cs:54`). Checked additionally: 6 background jobs (`src/jobs/`), 2 export paths, all `IMemoryCache` key constructions (`CacheKeys.cs:12-40`, all tenant-prefixed), and raw-SQL usage (no `FromSqlRaw` occurrences). Not checked: git history, generated migration code. | — |
 ```
@@ -182,14 +182,14 @@ mechanical rather than heuristic.
 
 ## Step 4 — tenant lifecycle
 
-Feeds OUT-10. If a multi-tenant model exists, locate provisioning,
+Feeds the report contract. If a multi-tenant model exists, locate provisioning,
 deprovisioning, and lifecycle code:
 
 `provision`, `onboard`, `createTenant`, `CreateOrganisation`, `signup`, `deprovision`, `offboard`, `deleteTenant`, `purge`, `soft.?delete`, `suspend`
 
 Security questions:
 
-- Who can provision? Is it authenticated and authorised?
+- Who can provision? Is it authenticated and authorized?
 - Does deprovisioning actually delete data, or only flag it? Where does residual data live — backups, caches, search indices, vector stores, logs?
 - Can a suspended tenant still authenticate or reach data?
 - Is tenant deletion atomic across stores, or can it leave partial state?

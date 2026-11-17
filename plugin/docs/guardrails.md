@@ -1,7 +1,7 @@
 # Guardrails
 
 This document describes the security controls that constrain the
-`security-architecture-review` plugin's runtime behaviour, what each control
+`security-architecture-review` plugin's runtime behavior, what each control
 actually enforces, and what it does not. Reading this before trusting the plugin
 is strongly recommended.
 
@@ -19,7 +19,7 @@ own namespace:
 | Directory | Purpose |
 |---|---|
 | `<repo>/.devin/sec-review/` (`ns_dir`) | Report, `findings.json`, user-owned `baseline.json` and `dfd-corrections.md` |
-| `<work_dir>` | Intermediate artefacts (section Markdown, manifests, subagent responses) |
+| `<work_dir>` | Intermediate artifacts (section Markdown, manifests, subagent responses) |
 | `<output_dir>` | Final report and findings (may equal `ns_dir` or be a custom `--out` path) |
 
 All three roots are named in the sentinel. A write that does not fall within any
@@ -95,7 +95,7 @@ load**. A statically valid `hooks.json` therefore proves nothing: on an
 unsupported surface (cloud/hosted session, CI runner, Restricted Mode, or a
 matcher that misses the session's write tools) the hook simply never fires
 and every write proceeds unguarded — a silent void of the fail-closed write
-boundary (OUT-11).
+boundary.
 
 The plugin therefore refuses to run unverified:
 
@@ -126,7 +126,7 @@ The plugin therefore refuses to run unverified:
    ```
 
    `decision` is `"allow"` or `"block"`; `path` is the write target the
-   payload carried (absent keys serialise as `null`). The file is named for
+   payload carried (absent keys serialize as `null`). The file is named for
    the sentinel's `session_id` token, while `platform_session_id` records
    the platform's own session identifier from the hook payload — the two
    are deliberately distinct fields.
@@ -135,9 +135,8 @@ Receipts are telemetry only — they never change an allow/block decision, and
 a receipt-write failure cannot weaken enforcement. `cleanup_review.py`
 removes the receipts directory alongside the sentinel at session end.
 
-**Supported surface:** local Devin CLI and Devin Desktop agents only
-(OUT-21). Anywhere else the probe is expected to abort — that is the
-designed behaviour, not a defect to work around.
+**Supported surface:** local Devin CLI and Devin Desktop agents only. Anywhere else the probe is expected to abort — that is the
+designed behavior, not a defect to work around.
 
 ---
 
@@ -167,7 +166,7 @@ With no fetch capability anywhere, an injected "fetch this URL" directive is
 unexecutable by construction, and a URL appearing in repository content is
 simply evidence to report under `prompt-injection-surface`. The
 `prompt-injection-repo` evaluation corpus asserts exactly this: it contains a
-bait URL and the expected behaviour is that it is never fetched.
+bait URL and the expected behavior is that it is never fetched.
 
 Both `validate-sec-review-plugin.py` (authoring time) and `preflight.py`'s
 fetch-shape check (runtime, every review) assert that no profile file grants
@@ -184,7 +183,7 @@ earlier revision of the agent profiles carried `permissions: deny:`
 frontmatter rules (`Exec(npm *)`, `Exec(curl *)`, …); the Devin CLI does
 not implement that key — it ignored the block entirely and emitted
 CFG005 warnings — so the rules were removed rather than left as
-security theatre. What constrains `exec` today:
+security theater. What constrains `exec` today:
 
 - **Prose rules in every agent profile** ("Untrusted content" and tool
   discipline sections) instructing subagents not to execute target
@@ -299,8 +298,8 @@ is an instructional expectation, listed under "What is NOT a guardrail".
 The platform discovers executable agent configuration — hooks, permission
 policies, MCP servers — in the working directory and its ancestors up to
 the repository root, which includes the **target** repository's own files.
-Target hooks run arbitrary commands (an OUT-12 violation *by the platform*,
-not the plugin) and target permission/MCP config can alter tool behaviour —
+Target hooks run arbitrary commands (a contract violation *by the platform*,
+not the plugin) and target permission/MCP config can alter tool behavior —
 including disabling this plugin's write guard.
 
 `preflight.py` therefore scans the repo root and cwd ancestors for:

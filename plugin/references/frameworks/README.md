@@ -24,19 +24,33 @@ bundled corpus is the sole authority, and any shortfall is reported as a
 
 `owasp-agentic-top10.md`'s own pin is unchanged at 2026 (still current — see the row above), but one of its ATLAS technique cross-references (`AML.T0104`, in the ASI04 entry) was stale after the ATLAS refresh below and has been corrected alongside it.
 
+## Framework application by component type
+
+The `threat-model` skill and the `threat-model-subagent` profile both apply this
+table; it lives here so the two cannot drift:
+
+| Component type | Required frameworks |
+|---|---|
+| Web / API / Infrastructure | STRIDE + OWASP Top 10:2025 (web) + OWASP API Security Top 10 2023 + MITRE ATT&CK where infrastructure-relevant |
+| AI/ML (models, RAG, embeddings) | STRIDE + OWASP GenAI LLM Top 10 2026 + MITRE ATLAS |
+| Agentic (autonomous agents, orchestration, tool use) | STRIDE + OWASP GenAI LLM Top 10 2026 + OWASP Agentic Top 10 2026 (ASI) + MITRE ATLAS + CSA MAESTRO |
+
+Where a component spans rows, apply the union; where none applies, say so once in
+`### Framework Application` rather than inventing a mapping.
+
 ## Upstream version drift notes
 
-Two of the versions pinned in OUT-6 had been superseded upstream by the time
+Two of the versions pinned had been superseded upstream by the time
 the corpus was built. Both are recorded here rather than silently corrected,
-because OUT-6 explicitly forbids defaulting to "latest" without restating what
+because the contract explicitly forbids defaulting to "latest" without restating what
 was used.
 
-| OUT-6 pinned | Actual current | Action taken |
+| Pinned version | Actual current | Action taken |
 |---|---|---|
 | OWASP Top 10 for Web — "current version at review time" | **Top 10:2025** (released Nov 2025, first revision since 2021) | Corpus uses 2025. Anyone assuming the 2021 list would map findings to superseded category IDs |
 | OWASP Top 10 for LLM Applications 2025 (v2.0) | **GenAI LLM Top 10 2026** (released Aug 2026; 2025 now archived) | Corpus leads with 2026 and retains a 2025→2026 mapping table |
 
-The two categories OUT-6 insists must be explicitly checked still exist in the
+The two categories the contract insists must be explicitly checked still exist in the
 2026 list, but renamed and renumbered:
 
 - System Prompt Leakage (LLM07:2025) → **Hidden Context Exposure (LLM08:2026)**, broadened in scope
@@ -53,7 +67,7 @@ Top 10s, STRIDE, CSA MAESTRO).
 
 | File | Was | Now | What changed |
 |---|---|---|---|
-| `mitre-attack-subset.md` | v18-era | **v19.2** | ATT&CK v19 retired the "Defense Evasion" tactic, splitting it into **Stealth** (inherits `TA0005`) and the new **Defense Impairment** (`TA0112`). `T1562` (Impair Defenses) and `T1562.008` are revoked, superseded by `T1685` (Disable or Modify Tools) and `T1685.002`. Citations updated in this file, `agents/threat-model-subagent.md`'s subject-family table, and `references/discovery/security-control-taxonomy.md`. Added `T1027.018` (Invisible Unicode), a new sub-technique directly evidenceable in source/config/prompt-template content. |
+| `mitre-attack-subset.md` | v18-era | **v19.2** | ATT&CK v19 retired the "Defense Evasion" tactic, splitting it into **Stealth** (inherits `TA0005`) and the new **Defense Impairment** (`TA0112`). `T1562` (Impair Defenses) and `T1562.008` are revoked, superseded by `T1685` (Disable or Modify Tools) and `T1685.002`. Citations updated in this file, `agents/threat-model-subagent.md`'s control-family table, and `references/discovery/security-control-taxonomy.md`. Added `T1027.018` (Invisible Unicode), a new sub-technique directly evidenceable in source/config/prompt-template content. |
 | `mitre-atlas-techniques.md` | ATLAS-2026.05 | **ATLAS-2026.07** | Three retired techniques — `AML.T0019` (Publish Poisoned Datasets), `AML.T0058` (Publish Poisoned Models), `AML.T0104` (Publish Poisoned AI Agent Tool) — were consolidated into a new parent, `AML.T0115` (Publish Poisoned AI Artifacts). ATLAS's own 2026.07 changelog does not clearly disambiguate the three variants' sub-technique suffixes (all three link to the same `.000` in the published changelog), so this corpus cites the parent ID rather than guessing — see the file's own "Usage rules". Also added: `AML.T0110.000/.001/.002` (AI Agent Tool Poisoning sub-techniques: Definition and Instructions, Implementation, Runtime Response) and `AML.T0018.003` (Manipulate AI Model: Modify Prompt Construction Logic). The stale `AML.T0104` cross-reference in `owasp-agentic-top10.md`'s ASI04 entry was corrected to `AML.T0115`. |
 
 Confirmed unchanged (spot-checked against upstream, not merely assumed current):
@@ -80,7 +94,7 @@ changes were made to the other bundled frameworks.
 
 | File | Was | Now | What changed |
 |---|---|---|---|
-| `mitre-atlas-techniques.md` | ATLAS-2026.07 | **ATLAS-2026.08** | Tactic `AML.TA0001` renamed from "AI Attack Staging" to **"AI Attack Adaptation"**. `AML.T0072` generalised from **"Reverse Shell"** to **"Cyber Communication Channel"**. Added the v2026.08 autonomous-agent techniques `AML.T0116`–`AML.T0128` (reconnaissance, attack-path adaptation, inter-agent communication, environment reconstruction, attack orchestration, exploitation of remote services, obfuscated files/information, account creation, automated collection, data staging, infrastructure compromise, and artifact-processing-pipeline abuse). Added `AI Artifact Repository` (`AML.T0120`) and `Exploit Automated Artifact Processing Pipeline` (`AML.T0119`). Added new sub-techniques: `AML.T0016.004` (Obtain Capabilities: AI Agent Tools), `AML.T0017.001` (Develop Capabilities: Autonomous Exploit Development), and `AML.T0017.002` (Develop Capabilities: AI Agent Tools). `plugin/skills/threat-model/SKILL.md` and `security-architecture-review-plugin-requirements.md` were updated to state the new ATLAS-2026.08 pin. |
+| `mitre-atlas-techniques.md` | ATLAS-2026.07 | **ATLAS-2026.08** | Tactic `AML.TA0001` renamed from "AI Attack Staging" to **"AI Attack Adaptation"**. `AML.T0072` generalized from **"Reverse Shell"** to **"Cyber Communication Channel"**. Added the v2026.08 autonomous-agent techniques `AML.T0116`–`AML.T0128` (reconnaissance, attack-path adaptation, inter-agent communication, environment reconstruction, attack orchestration, exploitation of remote services, obfuscated files/information, account creation, automated collection, data staging, infrastructure compromise, and artifact-processing-pipeline abuse). Added `AI Artifact Repository` (`AML.T0120`) and `Exploit Automated Artifact Processing Pipeline` (`AML.T0119`). Added new sub-techniques: `AML.T0016.004` (Obtain Capabilities: AI Agent Tools), `AML.T0017.001` (Develop Capabilities: Autonomous Exploit Development), and `AML.T0017.002` (Develop Capabilities: AI Agent Tools). `plugin/skills/threat-model/SKILL.md` and `security-architecture-review-plugin-requirements.md` were updated to state the new ATLAS-2026.08 pin. |
 
 All other bundled framework files remain at their previous pins and review-by dates.
 

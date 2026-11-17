@@ -5,7 +5,7 @@ Usage
 -----
     derive_units.py --repo <path> --work-dir <path>
 
-`preflight.py::classify_services()` only recognises Dockerfile/Compose/
+`preflight.py::classify_services()` only recognizes Dockerfile/Compose/
 Terraform-dir/executable-csproj/runnable-package.json signals. That vocabulary
 undercounts (or simply misses) Kubernetes manifests, Helm charts, serverless
 configs (Serverless Framework / SAM / CDK / Azure Functions), ECS task
@@ -638,7 +638,7 @@ def derive_units(repo: Path, files: list[str]) -> dict:
         except Exception:
             pass
 
-    # ---- finalise k8s-manifest candidates (deduped per directory already)
+    # ---- finalize k8s-manifest candidates (deduped per directory already)
     for parent, entry in k8s_dirs.items():
         candidate = {
             "id": parent,
@@ -663,7 +663,7 @@ def derive_units(repo: Path, files: list[str]) -> dict:
                                 break
         add_candidate(candidate)
 
-    # ---- finalise ecs-task-definition candidates
+    # ---- finalize ecs-task-definition candidates
     for parent, evidence in ecs_dirs.items():
         add_candidate({
             "id": parent,
@@ -673,7 +673,7 @@ def derive_units(repo: Path, files: list[str]) -> dict:
             "entry_point_evidence": sorted(set(evidence)),
         })
 
-    # ---- finalise lambda-iac candidates
+    # ---- finalize lambda-iac candidates
     for parent, evidence in lambda_dirs.items():
         add_candidate({
             "id": parent,
@@ -683,7 +683,7 @@ def derive_units(repo: Path, files: list[str]) -> dict:
             "entry_point_evidence": sorted(set(evidence)),
         })
 
-    # ---- finalise Azure Functions (host.json + function.json co-located)
+    # ---- finalize Azure Functions (host.json + function.json co-located)
     for host_f in host_json_files:
         host_dir = posix_parent(host_f)
         related = [

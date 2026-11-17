@@ -14,7 +14,7 @@ The corpus also carries three defect-class crosswalks for governance reporting �
 
 Framework content is **bundled** under `references/frameworks/`, each file carrying a pinned version, retrieval date, and review-by date. This makes output reproducible between runs and removes the network from the framework-content critical path. `webfetch` is never used to source framework or standards content — it is granted to no profile at all (see `docs/guardrails.md`). Where a bundled file is insufficient or past its `review-by` date, the subagent reports a `reference_gap` rather than filling it from memory.
 
-`applicable_frameworks` is decided by Discovery's own judgement of the component types present, informed by `scout_repo.py`'s deterministic `ai_agentic_detected` signal (from manifest dependencies, a bounded source-import sample, and MCP config files) — a positive signal is a strong prompt to apply the AI/ML and Agentic framework rows below, not a substitute for Discovery confirming it against the actual code.
+`applicable_frameworks` is decided by Discovery's own judgment of the component types present, informed by `scout_repo.py`'s deterministic `ai_agentic_detected` signal (from manifest dependencies, a bounded source-import sample, and MCP config files) — a positive signal is a strong prompt to apply the AI/ML and Agentic framework rows below, not a substitute for Discovery confirming it against the actual code.
 
 ## Version note
 

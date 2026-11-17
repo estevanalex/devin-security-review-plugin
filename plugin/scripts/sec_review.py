@@ -36,12 +36,12 @@ Actions emitted:
 
 Failure recovery is driver-detected: a subagent step
 whose ``writes`` are missing after ``done`` triggers a persist_subagent_output
-recovery action; starved threat-model groups are re-invoked once then noted;
+recovery action; threat-model groups that processed zero candidates are re-invoked once then noted;
 a missing consolidated findings.json triggers the qa_consolidate fallback.
 None of this is described to the orchestrator -- it just executes actions.
 
 One check is a hard gate rather than recovery: after preflight and input
-validation the driver runs the write-guard probe (OUT-11/OUT-21). The guard
+validation the driver runs the write-guard probe. The guard
 leaves a receipt per enforced call; sentinel-present plus a receipt for this
 run's session token means armed. A determined-bad sentinel aborts at once,
 and a still-receipt-free run aborts after the one-shot ``guard_probe_arm``
@@ -51,7 +51,7 @@ write -- terminally, so a stray ``next`` cannot walk past the refusal.
 script in this directory (the single entry point).
 
 State lives in ``<work_dir>/driver-state.json``; every ``next`` call recomputes
-from state plus artefact probes, so the run is resumable after interruption.
+from state plus artifact probes, so the run is resumable after interruption.
 """
 
 import argparse
@@ -124,6 +124,19 @@ def _script(state: dict, name: str) -> str:
     return str(Path(state["config"]["plugin_root"]) / "scripts" / name)
 
 
+def _agent_model(plugin_root: str, profile: str) -> str | None:
+    """Return the `model:` frontmatter value declared by an agent profile."""
+    try:
+        head = (Path(plugin_root) / "agents" / f"{profile}.md").read_text(
+            encoding="utf-8")[:2000]
+    except OSError:
+        return None
+    for line in head.splitlines():
+        if line.startswith("model:"):
+            return line.split(":", 1)[1].strip().strip('"').strip("'") or None
+    return None
+
+
 def _py() -> str:
     return sys.executable
 
@@ -145,7 +158,7 @@ def _run_action(state: dict, step_id: str, script: str, args: list[str],
                 on_fail: str = "note") -> dict:
     """Emit a run_script action.
 
-    on_fail: "abort" (a missing required artefact after the step ends the
+    on_fail: "abort" (a missing required artifact after the step ends the
     run -- the driver probes ``required_writes`` on the next ``next`` call;
     a non-zero exit alone never aborts), "note" (record a defect note and
     proceed), "retry" (re-emit once).
@@ -194,7 +207,7 @@ def _missing(paths: list[Path]) -> list[str]:
     return [str(p) for p in paths if not p.is_file() or p.stat().st_size == 0]
 
 
-# -- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---------
+# -- write-guard probe (fail-closed writes / supported surface) ---------
 
 
 def _guard_probe_verdict(sentinel_path, receipts_path, session_id: str,
@@ -296,9 +309,9 @@ def _guard_probe_errors(verdict: dict) -> list[str]:
     reason = verdict.get("reason") or "the guard probe did not complete"
     return [
         f"Write guard not verified as armed: {reason}",
-        "The fail-closed write boundary (OUT-11) cannot be confirmed on this "
+        "The fail-closed write boundary cannot be confirmed on this "
         "surface — plugin hooks may not be loaded here (the supported surface "
-        "is local Devin CLI and Devin Desktop only, OUT-21), the hooks.json "
+        "is local Devin CLI and Devin Desktop only), the hooks.json "
         "matcher may not cover this session's write tools, or the guard "
         "failed to record its invocation. Refusing to run unguarded.",
     ]
@@ -306,7 +319,7 @@ def _guard_probe_errors(verdict: dict) -> list[str]:
 
 def _record_guard_probe(state: dict, work_dir: Path, verdict: dict) -> None:
     """Persist the probe verdict as ``<work_dir>/guard-probe.json`` and mark
-    the step done. The artefact is the audit trail for the armed/refused
+    the step done. The artifact is the audit trail for the armed/refused
     decision; a write failure is noted, never fatal."""
     doc = {"ts": _now(), **verdict}
     try:
@@ -319,8 +332,8 @@ def _record_guard_probe(state: dict, work_dir: Path, verdict: dict) -> None:
 
 
 def _ok(state: dict, step_id: str, required: list[Path]) -> bool:
-    """A step is complete when it is marked done and its required artefacts
-    exist.  A done-mark with missing artefacts is a failure handled by the
+    """A step is complete when it is marked done and its required artifacts
+    exist.  A done-mark with missing artifacts is a failure handled by the
     caller's recovery policy, not by repeating the mark check."""
     return _done(state, step_id) and not _missing(required)
 
@@ -379,7 +392,7 @@ finding IDs are real and the boundary/edge claims hold up against the DFD and
 discovery evidence, not merely because the graph makes it structurally possible.
 Also judge whether a confirmed chain's combination genuinely elevates severity
 above any individual step's own rating (rule 8,
-`agents/threat-model-subagent.md`) — that judgement determines the confirmed
+`agents/threat-model-subagent.md`) — that judgment determines the confirmed
 chain's own risk. Emit an `attack_paths[]` array of confirmed chains using
 `AP-PENDING-<random>` ID placeholders, and `terminal_data_class` (with
 `terminal_asset_id` null) for a chain whose destination has no corresponding
@@ -392,8 +405,13 @@ and `### Blast Radius` from shared-library consumer fan-in.
 
 Write your consolidation decisions to `{qa_decisions_path}` (rejected findings,
 rewrites, correlations, confirmed attack paths) and then run
-`python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}"`.
-The script writes the final findings.json and prints a JSON summary. Then write
+`python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}" --repo "{repo_path}"`.
+The script writes the final findings.json and prints a JSON summary. If it
+exits 1 with `citation_errors`, the consolidated register cites paths or
+lines that do not resolve in the target repo — fix the offending evidence
+references through `qa-decisions.json` rewrites and re-run the script; if a
+reference genuinely cannot be repaired, proceed and let the downstream
+citation gate record it. Then write
 the consolidated "{work_dir}/threat-model-summary.md" (including `### Controls
 Observed`, `### Attack Paths`, and `### Blast Radius`
 subsections) and "{work_dir}/threat-model-manifest.json". Emit only
@@ -407,7 +425,7 @@ manifests, the repo index, and `repo-facts.json`. In particular, confirm that
 high-confidence repo-facts signals (secret candidates, unpinned dependencies,
 IaC exposure keys, runtime security settings, API contracts, high-risk code patterns,
 MFE/shared runtime) were triaged into findings or coverage gaps, that the DFD
-documents `MFE / Shared Runtime Flows` and `Realtime and Async Flows` where relevant,
+documents `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` where relevant,
 and that the Threat Model carries no `### Group:` or `### Threat Narrative by Component`
 headings — both are retired; coverage is proven by `### Components Assessed — No
 Findings`. Return only the QA audit manifest.
@@ -559,7 +577,7 @@ def compute_action(state: dict) -> dict:
             capture_stdout=W / "validate-inputs-output.txt",
             progress_after="✓ Input validation")
 
-    # ---- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---
+    # ---- write-guard probe (fail-closed writes / supported surface) ---
     # The write guard is only real if the platform dispatches its hook. The
     # guard appends a receipt for every enforced call; a write-tool call must
     # already have happened (validate_inputs' capture_stdout, or any earlier
@@ -693,7 +711,8 @@ def compute_action(state: dict) -> dict:
         return _run_action(
             state, "verify_discovery", "verify_manifest.py",
             ["--section", str(disc_summary), "--manifest", str(disc_manifest),
-             "--repair"],
+             "--repair", "--model",
+             _agent_model(P, "discovery-subagent") or "unknown"],
             on_fail="note")
 
     # ---- Step 1b: interactive context + scope gate ---------------------------
@@ -788,11 +807,11 @@ def compute_action(state: dict) -> dict:
                     "header": "DFD gate",
                     "question": "Review the DFD section (flows, trust "
                                 "boundaries, categories, boundary controls). "
-                                "Continue to threat modelling, or supply "
+                                "Continue to threat modeling, or supply "
                                 "corrections?",
                     "options": [
                         {"label": "Continue",
-                         "description": "Proceed to threat modelling"},
+                         "description": "Proceed to threat modeling"},
                         {"label": "Re-run DFD",
                          "description": "Re-invoke the discovery subagent"},
                         {"label": "Correct",
@@ -817,7 +836,9 @@ def compute_action(state: dict) -> dict:
                 return _run_action(
                     state, "verify_dfd_rerun", "verify_manifest.py",
                     ["--section", str(disc_summary),
-                     "--manifest", str(disc_manifest), "--repair"],
+                     "--manifest", str(disc_manifest), "--repair",
+                     "--model",
+                     _agent_model(P, "discovery-subagent") or "unknown"],
                     on_fail="note")
         elif gate.get("choice") in ("rerun", "correct") and not _done(state, "dfd_rerun"):
             state["answers"]["dfd_feedback"] = gate.get("feedback")
@@ -952,7 +973,7 @@ def compute_action(state: dict) -> dict:
         if _done(state, mark) and not _missing(_group_writes(gdir)):
             continue
         if _done(state, mark):
-            # returned but artefacts missing — recovery first
+            # returned but artifacts missing — recovery first
             rec_id = f"{mark}-recover"
             if not _done(state, rec_id):
                 return _run_action(
@@ -994,7 +1015,7 @@ def compute_action(state: dict) -> dict:
             state, "verify_groups", "verify_threat_groups.py",
             ["--work-dir", str(W)], on_fail="note")
 
-    # Groups whose artefacts are still missing after recovery get one
+    # Groups whose artifacts are still missing after recovery get one
     # re-invocation each (driver-detected; SKILL's "re-invoke the offending
     # group" made deterministic).
     for name, gdir in groups.items():
@@ -1046,15 +1067,17 @@ def compute_action(state: dict) -> dict:
                           + len(scoped.get("high_risk_code_patterns") or []))
                 gaps = manifest.setdefault("coverage_gaps", [])
                 gaps.append(f"{n_cand} scoped candidates remain "
-                            "unadjudicated after one retry (starved group).")
+                            "unadjudicated after one retry; the group processed "
+                            "zero candidates.")
                 try:
                     mpath.write_text(json.dumps(manifest, indent=2) + "\n",
                                      encoding="utf-8")
                 except OSError as exc:
                     _note(state, f"could not record coverage_gaps for "
                                  f"{name}: {exc}")
-                _note(state, f"threat group '{name}' still starved after one "
-                             "retry — recorded in coverage_gaps")
+                _note(state, f"threat group '{name}' still processed zero "
+                             "candidates after one retry — recorded in "
+                             "coverage_gaps")
                 state["done"][f"{rkey}-noted"] = {"ts": _now()}
                 return compute_action(state)
             continue
@@ -1074,7 +1097,7 @@ def compute_action(state: dict) -> dict:
         batch = retry_pending[:SUBAGENT_BATCH]
         return {"action": "call_subagents", "id": "starved_retries",
                 "calls": batch,
-                "note": "starved-group retries — same task files, one "
+                "note": "zero-candidate retries — same task files, one "
                         "subagent each, once only"
                         + (f" ({len(retry_pending) - len(batch)} more queued"
                            " for the next batch)"
@@ -1108,6 +1131,7 @@ def compute_action(state: dict) -> dict:
         if not _done(state, "consolidate_single"):
             args = ["--findings-aggregated", str(gdir / "findings.json"),
                     "--arch-graph", str(graph), "--work-dir", str(W),
+                    "--repo", R,
                     "--group-manifest", str(gdir / "threat-model-manifest.json"),
                     "--out-findings", str(findings),
                     "--out-manifest", str(tm_manifest),
@@ -1178,7 +1202,8 @@ def compute_action(state: dict) -> dict:
             findings_aggregated_path=qt.get("findings_aggregated_path",
                                             str(anchored if anchored.is_file() else agg)),
             arch_graph_path=qt.get("arch_graph_path", str(graph)),
-            findings_file=out.get("findings_file", str(findings)))
+            findings_file=out.get("findings_file", str(findings)),
+            repo_path=R)
         return _subagent_action(
             state, "threat_qa", "threat-model-qa-subagent", qa_task, prompt,
             [tm_summary, tm_manifest],
@@ -1192,6 +1217,7 @@ def compute_action(state: dict) -> dict:
             ["--findings-aggregated",
              str(anchored if anchored.is_file() else agg),
              "--arch-graph", str(graph), "--work-dir", str(W),
+             "--repo", R,
              "--out-findings", str(findings)],
             required_writes=[findings], on_fail="note")
     if not findings.is_file() and _done(state, "qa_fallback"):
@@ -1363,12 +1389,13 @@ def compute_action(state: dict) -> dict:
                      "spec": "## Scope and Context. Subsections: Business "
                              "Context (context.json fields incl. assets[] "
                              "criticality when declared, or 'No confirmed "
-                             "business context'), Confirmation Age, Deferred "
+                             "business context'), Business Context Age, Deferred "
                              "Units (review-plan.json, or 'No units "
                              "deferred'), Platform Assumptions (the "
                              "discovery-summary.md table 4 verbatim), "
                              "Language Coverage (discovery manifest), "
-                             "Adjudication Tail (manifest coverage_gaps). "
+                             "Candidates Not Fully Reviewed (manifest coverage_gaps "
+                             "plus rejected_candidates class records). "
                              "When preflight.json's mode is `diff`, add a "
                              "### Diff Scope subsection (after Adjudication "
                              "Tail) from .work/diff-scope.json: basis ref and "
@@ -1389,12 +1416,12 @@ def compute_action(state: dict) -> dict:
                              "Limitations (not-present / declared-only / "
                              "sampled, each with method or n-of-N basis; plus "
                              "the dependency-vulnerability disclosure per "
-                             "references/report-template.md — dep-vuln "
-                             "classes out of scope, no advisory feed (OUT-14); "
+                             "references/report-template.md — dependency-vulnerability "
+                             "classes out of scope, no advisory feed; "
                              "package inventory captured in arch-graph.json; "
                              "SBOM export + downstream scanner is the intended "
                              "path), Outstanding QA Defects (placeholder; "
-                             "Step 6 fills it), Artefacts. The exec-call "
+                             "Step 6 fills it), Artifacts. The exec-call "
                              "telemetry disclosure is inserted by "
                              "finalize_report.py at assembly — do not write "
                              "or restate an exec-call count yourself."},
@@ -1513,7 +1540,8 @@ def compute_action(state: dict) -> dict:
 
     # ---- Step 7: cleanup -----------------------------------------------------------
     if not _done(state, "cleanup"):
-        return _run_action(state, "cleanup", "cleanup_review.py", [],
+        return _run_action(state, "cleanup", "cleanup_review.py",
+                        ["--work-dir", str(W)],
                            on_fail="note",
                            progress_after="✓ Cleanup — sentinel removed")
 

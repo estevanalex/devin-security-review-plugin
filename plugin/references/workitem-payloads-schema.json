@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:sec-review:references:workitem-payloads-schema.json",
   "title": "Security Review Work-Item Payloads",
-  "description": "Azure DevOps work-item create bodies emitted by scripts/export_workitems.py — one payload per finding, POST-ready for the wit/workitems/$Bug endpoint (api-version=7.1). The plugin writes this file only; posting and dedup (by the SR-<id> tag / sec-review.FindingId) are the consumer pipeline's concern (OUT-14).",
+  "description": "Azure DevOps work-item create bodies emitted by scripts/export_workitems.py — one payload per finding, POST-ready for the wit/workitems/$Bug endpoint (api-version=7.1). The plugin writes this file only; posting and dedup (by the SR-<id> tag / sec-review.FindingId) are the consumer pipeline's concern.",
   "type": "array",
   "items": {
     "type": "object",

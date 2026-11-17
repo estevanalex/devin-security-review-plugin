@@ -125,6 +125,17 @@ def main() -> int:
             print(f"[test_aggregate_no_loss] expected 3 findings, got {len(agg.get('findings', []))}", file=sys.stderr)
             return 1
 
+        # The QA task file must carry the deterministic dedup signals so the
+        # QA subagent adjudicates supplied clusters instead of re-deriving them.
+        task = json.loads((work_dir / "threat-qa-task.json").read_text(encoding="utf-8"))
+        if "duplicate_clusters" not in task:
+            print("[test_aggregate_no_loss] threat-qa-task.json missing duplicate_clusters", file=sys.stderr)
+            return 1
+        task_stats = task.get("merge_stats", {})
+        if task_stats.get("findings_total") != 3 or "duplicate_clusters" not in task_stats:
+            print(f"[test_aggregate_no_loss] threat-qa-task.json merge_stats wrong: {task_stats}", file=sys.stderr)
+            return 1
+
         result = verify_threat_groups.verify(work_dir, None)
         if not result["ok"]:
             print(f"[test_aggregate_no_loss] verify failed: {result}", file=sys.stderr)

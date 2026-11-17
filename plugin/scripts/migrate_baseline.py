@@ -58,7 +58,7 @@ hand-resolve them rather than have them vanish.
 
 Standard library only. No third-party dependencies. Does not import
 findings_state.py (this plugin's scripts do not import each other); the minimal
-ID-basis normalisation is duplicated here deliberately.
+ID-basis normalization is duplicated here deliberately.
 """
 
 import argparse
@@ -134,11 +134,11 @@ def migrate(baseline: dict, findings_data: dict, target: str = "v3"):
     """Returns (migrated_decisions, unmigrated_decisions)."""
     decisions = baseline.get("decisions")
     if not isinstance(decisions, list):
-        die("--baseline has no 'decisions' array -- not a recognised baseline file")
+        die("--baseline has no 'decisions' array -- not a recognized baseline file")
 
     findings = findings_data.get("findings")
     if not isinstance(findings, list):
-        die("--findings has no 'findings' array -- not a recognised findings file")
+        die("--findings has no 'findings' array -- not a recognized findings file")
 
     by_old_id = {}
     for f in findings:

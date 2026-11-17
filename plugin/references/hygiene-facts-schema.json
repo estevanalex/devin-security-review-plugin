@@ -9,7 +9,7 @@
   "properties": {
     "schema_version": { "type": "string", "const": "1.0" },
     "repo_path": { "type": "string" },
-    "generated_at": { "type": "string", "description": "UTC timestamp of the scan (wall-clock; unlike the SBOM this artefact is not required to be byte-reproducible)." },
+    "generated_at": { "type": "string", "description": "UTC timestamp of the scan (wall-clock; unlike the SBOM this artifact is not required to be byte-reproducible)." },
     "commit_sha": { "type": ["string", "null"], "description": "git rev-parse HEAD at scan time; null when the repo is not a git worktree." },
     "facts": {
       "type": "array",

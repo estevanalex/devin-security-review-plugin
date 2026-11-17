@@ -17,7 +17,7 @@ undifferentiated pass over the whole application produces generic findings.
 | R | Repudiation | Non-repudiation | Can an actor deny an action they performed? |
 | I | Information Disclosure | Confidentiality | Can data reach a party not entitled to it? |
 | D | Denial of Service | Availability | Can service be degraded or exhausted? |
-| E | Elevation of Privilege | Authorisation | Can an actor gain rights they were not granted? |
+| E | Elevation of Privilege | Authorization | Can an actor gain rights they were not granted? |
 
 ## Applicability by element type
 
@@ -42,15 +42,15 @@ writes are not attributable to a principal.
 
 ### Process
 - **S:** How does the process authenticate to its dependencies? Are service identities shared between components? Is any credential a static secret rather than a workload identity?
-- **T:** Can input alter control flow — injection, deserialisation, mass assignment, path traversal, template injection? Can the deployed artefact itself be modified?
-- **R:** Does the process log security-relevant decisions (authorisation denials, privilege changes, credential use)?
+- **T:** Can input alter control flow — injection, deserialisation, mass assignment, path traversal, template injection? Can the deployed artifact itself be modified?
+- **R:** Does the process log security-relevant decisions (authorization denials, privilege changes, credential use)?
 - **I:** Does it emit sensitive data in logs, error responses, or stack traces? Does it over-return fields the caller is not entitled to?
 - **D:** Are there unbounded loops, unpaginated queries, unbounded uploads, missing rate limits, or unbounded retry/fan-out?
-- **E:** Is the authorisation check per-object, or only per-endpoint? Can a caller reach an admin path? Does the process run with more privilege than it needs?
+- **E:** Is the authorization check per-object, or only per-endpoint? Can a caller reach an admin path? Does the process run with more privilege than it needs?
 
 ### Data flow
 - **T:** Is the channel integrity-protected (TLS, message signing)? Can an intermediary modify the payload? Is TLS verification ever disabled?
-- **I:** Is the channel encrypted? Does the payload carry more sensitive data than the destination needs? Does it cross an organisational boundary?
+- **I:** Is the channel encrypted? Does the payload carry more sensitive data than the destination needs? Does it cross an organizational boundary?
 - **D:** Can the flow be flooded, replayed, or starved? Is there a timeout and a circuit breaker?
 
 ### Data store
@@ -66,7 +66,7 @@ and the control that is supposed to enforce it.
 
 For every boundary in the DFD, record:
 
-1. What changes across it — network zone, tenant, privilege level, organisation, or all four.
+1. What changes across it — network zone, tenant, privilege level, organization, or all four.
 2. The specific enforcing control, with a `path:line` citation.
 3. What happens if that control fails open.
 

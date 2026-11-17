@@ -11,7 +11,7 @@ Why this exists
 code-scanning surfaces (GitHub code scanning, Azure DevOps, IDE
 integrations) already consume. This is a pure, read-only transform of the
 register -- it adds no fields to findings.json and changes nothing upstream
-of it (OUT-19: a downstream consumer, not a pipeline stage).
+of it (a downstream consumer, not a pipeline stage).
 
 Mapping
 -------

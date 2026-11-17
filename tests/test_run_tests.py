@@ -38,7 +38,7 @@ FAILING = (
 )
 SLOW = "import time\ntime.sleep(60)\n"
 # Would exit non-zero AND leave a sentinel if the runner ever executed it —
-# the sentinel's absence is the proof that discovery honours the glob.
+# the sentinel's absence is the proof that discovery honors the glob.
 HELPER = (
     "import sys\n"
     "from pathlib import Path\n"

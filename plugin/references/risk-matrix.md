@@ -1,6 +1,6 @@
 # Risk Scoring — Likelihood × Impact Matrix
 
-**Method:** 3 × 3 Likelihood × Impact (OUT-7). No CVSS.
+**Method:** 3 × 3 Likelihood × Impact. No CVSS.
 
 Every finding must be scored. An unscored finding fails the QA gate. Scores must
 be reproducible: two reviewers applying these anchors to the same evidence should
@@ -57,16 +57,16 @@ claims should follow the classification, not intuition.
 
 | Level | Definition | Anchors |
 |---|---|---|
-| **High** | Cross-tenant or bulk compromise of sensitive data; full authentication or authorisation bypass; remote code execution; destruction of production data; production credential disclosure; regulated data exposure (PII at scale, financial, health, credentials) | Cross-tenant data access; RCE; committed live production credential; ability to deploy arbitrary code to production; deletion of a production data store |
+| **High** | Cross-tenant or bulk compromise of sensitive data; full authentication or authorization bypass; remote code execution; destruction of production data; production credential disclosure; regulated data exposure (PII at scale, financial, health, credentials) | Cross-tenant data access; RCE; committed live production credential; ability to deploy arbitrary code to production; deletion of a production data store |
 | **Medium** | Single-tenant or limited-scope data exposure; privilege escalation within a tenant; integrity loss requiring manual correction; availability loss of a significant function; internal-only information disclosure | One tenant's non-regulated data; horizontal escalation within a tenant; corrupted records recoverable from backup; a core feature made unavailable |
-| **Low** | Non-sensitive information disclosure; minor integrity or availability effect; defence-in-depth weakening with no direct consequence; requires an additional unmitigated defect to matter | Framework version disclosed; verbose error without sensitive content; missing security header with no exploitable consequence; dead credential for a decommissioned system |
+| **Low** | Non-sensitive information disclosure; minor integrity or availability effect; defense-in-depth weakening with no direct consequence; requires an additional unmitigated defect to matter | Framework version disclosed; verbose error without sensitive content; missing security header with no exploitable consequence; dead credential for a decommissioned system |
 
 **Declared asset criticality (optional, human-owned input).** A
 `context.json` `fields.assets[]` entry may declare `criticality` —
 `crown-jewel`, `standard`, or `low` — which `identify_assets.py` carries onto
 the matching `arch-graph.json` asset for the Threat Model and QA passes to
 see. It is a statement about *business* importance — what the asset is worth
-to the organisation — and is deliberately not named `high`/`medium`/`low`:
+to the organization — and is deliberately not named `high`/`medium`/`low`:
 those words already mean the risk ratings this matrix produces, and reusing
 them would collide two different signals.
 
@@ -85,7 +85,7 @@ them would collide two different signals.
   claim, and never pulls Impact below what the classified data warrants.
 
 Criticality is user-maintained input, not something the review infers:
-absent means current behaviour, and where no `context.json` criticality was
+absent means current behavior, and where no `context.json` criticality was
 available the report discloses that rather than implying the assets were
 assessed. The label never appears in `findings.json` — it informs the prose
 rationale and the register's ordering through the Impact rating only.
@@ -99,7 +99,7 @@ depends on what it authenticates to and whether it is live. Apply this floor:
 | `live-unknown` (cannot tell) | Medium | Real-format value, scope and rotation state unverifiable |
 | `dead` / `placeholder` (evidenced) | Low | Decommissioned-system credential; documentation-example values (`AKIAIOSFODNN7EXAMPLE`, `sk_test_...EXAMPLE`, `changeme`) |
 
-State which liveness applies and cite the evidence per OUT-6. The floor is a
+State which liveness applies and cite the evidence per the contract. The floor is a
 minimum, not a ceiling — a placeholder value embedded in a pipeline that would
 still be trusted can rate higher.
 
@@ -111,7 +111,7 @@ Every finding states its scoring rationale in the form:
 > **Impact: <level>** — <what is compromised, whose data, what classification, blast radius>
 > **Rating: <Critical|High|Medium|Low>**
 
-Bare scores are non-compliant with OUT-7. "High/High — critical issue" is not a
+Bare scores are non-compliant with the contract. "High/High — critical issue" is not a
 rationale; it restates the score.
 
 ## Anti-patterns
@@ -119,7 +119,7 @@ rationale; it restates the score.
 | Anti-pattern | Why it is wrong |
 |---|---|
 | Scoring by vulnerability class reputation | "SQL injection is always Critical" ignores whether this instance is reachable and what the data is worth |
-| Inflating everything to High | If everything is High, nothing is prioritised, and the register stops being useful |
+| Inflating everything to High | If everything is High, nothing is prioritized, and the register stops being useful |
 | Deflating findings because a fix is hard | Effort belongs in the effort estimate, not the score |
 | Scoring on likelihood alone | An easily-reached defect over public reference data is not High risk |
 | Impact claims unsupported by classification | If Discovery found no PII in that store, the finding cannot claim PII exposure |
@@ -128,13 +128,13 @@ rationale; it restates the score.
 ## Effort estimate
 
 Separate from risk. Estimates the change needed to close the gap, given the
-existing patterns in the repository (OUT-8).
+existing patterns in the repository.
 
 | Effort | Meaning |
 |---|---|
 | **S** | Localised change following an existing pattern — add a predicate to a query, apply an existing middleware, rotate a secret, change a config value |
-| **M** | Multiple files or a new shared component consistent with existing architecture — add a validation layer, introduce a scoped credential, extend an existing authorisation helper across handlers |
+| **M** | Multiple files or a new shared component consistent with existing architecture — add a validation layer, introduce a scoped credential, extend an existing authorization helper across handlers |
 | **L** | Architectural change, new infrastructure, or cross-cutting refactor — introduce a secrets manager, re-model tenancy, add an isolation boundary that does not yet exist |
 
 Where no existing pattern can be extended, flag the recommendation
-**"greenfield control, no existing pattern to extend"** per OUT-8.
+**"greenfield control, no existing pattern to extend"** per the contract.

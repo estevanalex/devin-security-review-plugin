@@ -23,7 +23,7 @@ mechanically partitions two of `repo-facts.json`'s highest-volume,
 file/line-anchored ranked categories (`secret_candidates`,
 `high_risk_code_patterns` -- the two categories `scout_repo.py`'s own
 `--mode sampled`/`--content-scan-cap` already treat as the expensive ones)
-by which modelled component's `root_path` contains the candidate's `file`.
+by which modeled component's `root_path` contains the candidate's `file`.
 Every other category in `repo-facts.json` is passed through to every group
 unchanged (see "Why only two categories" below).
 
@@ -32,7 +32,7 @@ neither:
 
   - a group whose component's `root_path` is the longest matching prefix
     for that candidate's `file`, or
-  - the `unassigned` bucket, delivered to EVERY group, when no modelled
+  - the `unassigned` bucket, delivered to EVERY group, when no modeled
     component's `root_path` matches at all (a repo-root script, a directory
     Discovery did not carve into its own component, or a component that
     `group_components.py` excluded as test-only and so appears in no group).
@@ -68,6 +68,19 @@ corpus, for any version of this plugin, independent of this script). Passing
 `--categories` explicitly with any of the extended set works today; it is
 simply not the default until that evaluation has actually run.
 
+Test-scope tagging
+------------------
+Candidates are never filtered out here -- the no-loss contract forbids it --
+but each delivered item whose ``file`` carries a test-only marker
+(``test_scope.has_test_marker``, the same rule ``group_components.py`` uses
+for components; see ``references/test-scope.md``) is flagged
+``"test_scoped": true`` in place, and ``scoping_coverage[<category>]
+.test_scoped`` records the per-group count. The threat-model subagent uses
+this to bulk-reject predictable fixture/placeholder classes in one
+``rejected_candidates`` record instead of adjudicating hundreds of items
+one by one; items that still look like real secrets in test config are
+adjudicated individually per the test-scope exception rule.
+
 No-loss self-check
 -------------------
 Before writing anything, this script verifies that partitioning did not lose
@@ -90,6 +103,8 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+from test_scope import has_test_marker
 
 DEFAULT_PARTITIONED_CATEGORIES = ("secret_candidates", "high_risk_code_patterns")
 
@@ -238,6 +253,37 @@ def partition_category(
     return per_group, unassigned
 
 
+def _item_file(item) -> str | None:
+    """Return the file path a partitioned item points at, or None."""
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        f = item.get("file")
+        return str(f) if f else None
+    return None
+
+
+def _count_test_scoped(items: list) -> int:
+    """Flag test-scoped items in place and return how many matched.
+
+    Test-marker detection is the canonical ``test_scope.has_test_marker``
+    rule (see ``references/test-scope.md``). Items are NEVER dropped -- the
+    no-loss contract above forbids it -- they stay in the candidate list;
+    dict-shaped items additionally get ``"test_scoped": true`` so the
+    threat-model subagent can bulk-reject predictable fixture/placeholder
+    classes without re-deriving path markers per item. String-shaped items
+    are counted but cannot carry the flag.
+    """
+    n = 0
+    for item in items:
+        fp = _item_file(item)
+        if fp and has_test_marker(fp):
+            n += 1
+            if isinstance(item, dict):
+                item["test_scoped"] = True
+    return n
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo-facts", required=True, help="path to repo-facts.json")
@@ -343,8 +389,8 @@ def main(argv: list[str]) -> int:
             "partitioned_categories": categories,
             "basis": (
                 "each candidate's 'file' matched against the longest containing "
-                "modelled component root_path, then that component's group; a "
-                "candidate matching no modelled component is duplicated into "
+                "modeled component root_path, then that component's group; a "
+                "candidate matching no modeled component is duplicated into "
                 "every group's 'unassigned' bucket for this category rather than "
                 "dropped"
             ),
@@ -356,6 +402,7 @@ def main(argv: list[str]) -> int:
             scoped["scoping_coverage"][category] = {
                 "in_scope": len(in_scope),
                 "unassigned": len(unassigned),
+                "test_scoped": _count_test_scoped(scoped[category]),
                 "total_in_repo": reconciliation[category]["original_total"],
             }
 

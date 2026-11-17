@@ -139,7 +139,7 @@ def test_non_git_directory_exits_2() -> None:
         plain_dir.mkdir()
         (plain_dir / "file.txt").write_text("hello\n", encoding="utf-8")
         work_dir = Path(tmp) / "work"
-        # Deliberately NOT git-initialised: this exercises the GitError path
+        # Deliberately NOT git-initialized: this exercises the GitError path
         # (git ls-files failing because there is no repository), which main()
         # must surface as exit code 2, the same as the "repo does not exist"
         # path -- both are hard failures per the documented exit-code contract.
@@ -156,7 +156,7 @@ def test_clean_repo_produces_no_false_positive_secrets() -> None:
 
         _, facts, _ = load_outputs(work_dir)
         candidates = facts["secret_candidates"]
-        # Observed behaviour on this corpus (checked by hand): the clean Flask
+        # Observed behavior on this corpus (checked by hand): the clean Flask
         # app itself has zero secret-shaped strings, but its unit test fixture
         # (tests/test_orders.py) sets a dummy "postgresql://test:test@..."
         # connection string via monkeypatch, which the connection-string
@@ -255,7 +255,7 @@ def test_second_run_preserves_previous_arch_graph() -> None:
     Checks file existence/content on disk rather than comparing the printed
     `arch_graph_previous_path` string against a manually-built path: the
     script resolves --work-dir via Path.resolve(), which on some Windows
-    setups normalises a long username to its 8.3 short form, so a plain
+    setups normalizes a long username to its 8.3 short form, so a plain
     string comparison against an unresolved path is not reliable here.
     """
     with tempfile.TemporaryDirectory() as tmp:
@@ -569,7 +569,7 @@ def test_package_usage_scan_marks_import_sites() -> None:
     * packages with no observed site keep ``usage`` absent -- absence
       is 'not observed', never proven-unused;
     * Rust ``use``/``extern crate`` idents match Cargo package names
-      with hyphen/underscore normalisation.
+      with hyphen/underscore normalization.
     """
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"

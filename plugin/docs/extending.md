@@ -14,7 +14,7 @@ installed copy of the plugin (see `decisions.md`'s "shippable plugin moved to
 - New reference material → `plugin/references/` (declare it in the skill's Reference Files table; never inline it into `SKILL.md`)
   - `plugin/references/discovery/` for stack-agnostic discovery guidance (e.g., `security-control-taxonomy.md`)
   - `plugin/references/dfd/` for flow-tracing and diagram guidance (e.g., `flow-extraction-patterns.md`)
-  - `plugin/references/frameworks/` for pinned threat-modelling frameworks
+  - `plugin/references/frameworks/` for pinned threat-modeling frameworks
 - Runtime helpers → `plugin/scripts/` (Python 3 stdlib only, no third-party dependencies)
 - Regression tests for runtime helpers → `tests/` (not `plugin/scripts/` — tests never ship; see `tools/validate-sec-review-plugin.py`'s own docstring)
 
@@ -27,13 +27,13 @@ python tools/run_tests.py    # every tests/test_*.py, one process each, per-file
 
 The validator checks frontmatter validity, tool and model names, permission-rule grammar, description length, agent-target resolution, hook safety, stale reference links, and **version parity between `plugin/.devin-plugin/plugin.json` and `plugin/README.md`**.
 
-## Adding a new threat-modelling framework or assessment standard
+## Adding a new threat-modeling framework or assessment standard
 
 1. **Create a pinned reference file** under `plugin/references/frameworks/` with the framework name, version, retrieval date and review-by date.
 2. **Update `security-architecture-review-plugin-requirements.md`** (repository root) if the new framework changes the required framework list, component mapping, output contract or architectural decisions.
 3. **Register it in the threat-model step** by adding the file to the `applicable_frameworks` defaults and the `Reference files` table in `plugin/skills/threat-model/SKILL.md`.
 4. **Keep the agent profile in sync** — `plugin/agents/threat-model-subagent.md` should carry the same instruction.
-5. **Use exact IDs in findings.** ATLAS technique IDs must come from the bundled catalogue; OWASP and other framework IDs must include their year (`A05:2025`, `API1:2023`, `LLM08:2026`).
+5. **Use exact IDs in findings.** ATLAS technique IDs must come from the bundled catalog; OWASP and other framework IDs must include their year (`A05:2025`, `API1:2023`, `LLM08:2026`).
 6. **Validate:** `python tools/validate-sec-review-plugin.py`.
 7. **Bump the version** in `plugin/.devin-plugin/plugin.json`, `CHANGELOG.md`, `plugin/README.md` and every `plugin/skills/*/SKILL.md` if this is a release change, and record the change in `decisions.md`.
 

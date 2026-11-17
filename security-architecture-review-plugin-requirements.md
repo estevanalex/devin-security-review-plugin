@@ -1,7 +1,7 @@
-# Security Architecture Review & Threat Modelling Plugin — Requirements
+# Security Architecture Review & Threat Modeling Plugin — Requirements
 
 **Target platform:** Devin CLI plugin (skills + subagents + hooks bundle)
-**Purpose:** Automated Security Architecture Review and Threat Modelling against a provided repository
+**Purpose:** Automated Security Architecture Review and Threat Modeling against a provided repository
 **Status:** v0.3.1. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
 
 ---
@@ -36,7 +36,7 @@ Each finding has a deterministic ID derived from a stable content hash of `defec
 
 ### OUT-5 — Evidence and citation (non-negotiable)
 
-Every factual claim cites a file path and line, or a config key, that supports it. Any claim that cannot be grounded in code/config is explicitly labelled **"Inferred, not confirmed"**. No unlabelled speculative claims are permitted — the report informs real risk decisions.
+Every factual claim cites a file path and line, or a config key, that supports it. Any claim that cannot be grounded in code/config is explicitly labeled **"Inferred, not confirmed"**. No unlabelled speculative claims are permitted — the report informs real risk decisions.
 
 *Gate: `validate_citations.py` (resolvability) + QA audit (support, not just resolution).*
 
@@ -67,7 +67,7 @@ Every mitigation references what already exists in the repo and proposes the sma
 - One finding per underlying defect: cross-component duplicates are consolidated into one register row naming all affected components.
 - Exhaustive-scope findings enumerate every affected member with per-member data class and operation, and name a `worst_member`; `affected_count` equals the number of affected entries.
 - Test-only components never carry findings. A defect evidenced in test code but residing in production is attributed to the production component.
-- Every modelled non-test component appears either in the register or in the mechanically-computed `### Components Assessed — No Findings` subsection — component coverage is a set-difference computation, not prose.
+- Every modeled non-test component appears either in the register or in the mechanically-computed `### Components Assessed — No Findings` subsection — component coverage is a set-difference computation, not prose.
 - A finding's `description` is its narrative: what the surrounding code/config does, why the gap exists, what it lets an actor do — rendered in the register's `Narrative` column. Related findings cross-reference each other by ID.
 - Confirmed attack paths (multi-hop chains whose every step and hand-off holds against the code) are reported distinctly from single-step findings; "None identified" and "not evaluable" are stated differently, and truncated candidate counts are disclosed.
 
@@ -78,7 +78,7 @@ Every mitigation references what already exists in the repo and proposes the sma
 Each report section answers its question with cited evidence:
 
 - **Executive Summary:** carries a deterministic residual-risk roll-up — active findings counted by current `risk_rating` vs the rating expected if every mitigation lands (`risk_after_mitigation`), e.g. "7 High → 2 High expected post-mitigation". The roll-up is computed from `findings.json` by the assembly pipeline, never estimated in prose, and it reconciles with the Findings Register by construction. A finding with a missing or empty `risk_after_mitigation` counts at its current rating, so the roll-up is correct before the field exists and accurate once it lands.
-- **Architecture Discovery:** one row per component in the inventory (identical-technology families consolidated by count); code/IaC beats documentation on conflict, and the conflict is logged as a drift finding; secrets carry a liveness classification (`live`, `live-unknown`, `dead`, `placeholder`, `reference-not-secret`); every trust boundary lists its enforcing control with citation, or is marked `absent`/`unpinned`; the tenancy model is documented with a **mandatory negative test** — per data store, an unscoped access path or an explicit "none found" statement; data classification maps each class to concrete storage and controls, never vague principles.
+- **Architecture Discovery:** one row per component in the inventory (identical-technology families consolidated by count); code/IaC beats documentation on conflict, and the conflict is logged as a drift finding; secrets carry a liveness classification (`live`, `live-unknown`, `dead`, `placeholder`, `reference-not-secret`); every trust boundary lists its enforcing control with citation, or is marked `absent`/`unpinned`; the tenancy model is documented with a **mandatory tenant isolation test** — per data store, an unscoped access path or an explicit "none found" statement; data classification maps each class to concrete storage and controls, never vague principles.
 - **Data Flow Diagrams:** flows grouped by category, each annotated with source, destination, protocol, data classification, and every trust boundary crossed. CI/CD is treated as its own trust boundary (triggers, production reach, secret access). Absence of a flow category is stated with the search performed — "none found" is a result, silence is a defect.
 - **Threat Model:** states which frameworks were applied with their pinned versions, which were not applicable and why.
 
@@ -90,7 +90,7 @@ Each report section answers its question with cited evidence:
 
 ### OUT-11 — Write containment (fail-closed)
 
-Writes are permitted only under the review roots: `<out>/.work/` and the named artefacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation. The write guard's arming is part of the boundary: a run does not proceed on the assumption that hooks loaded — it is verified at run start (OUT-21).
+Writes are permitted only under the review roots: `<out>/.work/` and the named artifacts under `<out>/`. Target-repository source files are never modified. Every guardrail enforcing this boundary fails closed — an error in the check itself blocks the action. A guardrail that silently permits what it cannot evaluate is a defect, not a degradation. The write guard's arming is part of the boundary: a run does not proceed on the assumption that hooks loaded — it is verified at run start (OUT-21).
 
 ### OUT-12 — No execution, no live access
 
@@ -112,7 +112,7 @@ The plugin reviews the target repository. It does not act on, modify, or exfiltr
 
 ### OUT-21 — Supported surface
 
-The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so the plugin does not merely disclaim other surfaces, it detects them. At preflight and again once input validation has produced a real write, the driver verifies the write guard is actually armed for the session: the hook is registered and its matcher covers the session's write tools, the sentinel is writable and session-matched, and the hook has left machine evidence of dispatching on a real tool call. A determined-unsupported surface **and** an inconclusive probe both abort the run with a clear error — the boundary is never run unverified, and downgrade-with-disclosure is not an option while arming cannot be proven. Stating the limit is therefore backed by enforcement: a surface that cannot honour the boundaries in this section does not run the plugin.
+The supported runtime surface is **local Devin CLI and Devin Desktop agents only**. Plugin hooks are documented to fail open on surfaces where they do not load, which would silently void the fail-closed write boundary (OUT-11) — so the plugin does not merely disclaim other surfaces, it detects them. At preflight and again once input validation has produced a real write, the driver verifies the write guard is actually armed for the session: the hook is registered and its matcher covers the session's write tools, the sentinel is writable and session-matched, and the hook has left machine evidence of dispatching on a real tool call. A determined-unsupported surface **and** an inconclusive probe both abort the run with a clear error — the boundary is never run unverified, and downgrade-with-disclosure is not an option while arming cannot be proven. Stating the limit is therefore backed by enforcement: a surface that cannot honor the boundaries in this section does not run the plugin.
 
 ---
 
@@ -120,7 +120,7 @@ The supported runtime surface is **local Devin CLI and Devin Desktop agents only
 
 ### OUT-16 — Coverage disclosure
 
-The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold or on explicit `--sampled` request, and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artefact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; every adjudication shortfall in an Adjudication Tail — a clean-looking result that was not actually verified must say so; the **dependency-vulnerability scope statement** — that dependency-vulnerability assessment is out of scope (the deprecated `reachable-vulnerable-dependency`/`known-exploited-dependency` classes; no advisory lookups, OUT-14), that the third-party package inventory is captured in `arch-graph.json`, and that the SBOM export plus a downstream scanner is the intended path, so "no dependency findings" never reads as "no vulnerable dependencies"; and the **exec-call telemetry disclosure** — how many `exec` tool calls the review session made, or an explicit unavailable-on-this-surface statement, plus the boundary note that exec calls are counted and disclosed only while writes are guarded and target-code execution remains instruction-bound, not mechanically enforced.
+The report states: the discovery mode used (`full` default; `sampled` only above the documented scale threshold or on explicit `--sampled` request, and always disclosed; `diff` when `--since` scopes new-finding derivation — the report then records the basis ref and resolved SHA plus the count/list of components excluded from new-finding derivation, alongside the usual disclosures); every artifact absence encountered as a limitation, not clean scope; every platform-enforced control relied on but not evidenced, as a named platform assumption with a question for the owner; every adjudication shortfall and every persisted candidate-rejection record (`coverage_gaps` and `rejected_candidates`) in Candidates Not Fully Reviewed — a clean-looking result that was not actually verified must say so; the **dependency-vulnerability scope statement** — that dependency-vulnerability assessment is out of scope (the deprecated `reachable-vulnerable-dependency`/`known-exploited-dependency` classes; no advisory lookups, OUT-14), that the third-party package inventory is captured in `arch-graph.json`, and that the SBOM export plus a downstream scanner is the intended path, so "no dependency findings" never reads as "no vulnerable dependencies"; and the **exec-call telemetry disclosure** — how many `exec` tool calls the review session made, or an explicit unavailable-on-this-surface statement, plus the boundary note that exec calls are counted and disclosed only while writes are guarded and target-code execution remains instruction-bound, not mechanically enforced.
 
 ### OUT-17 — Quality gate
 
@@ -136,12 +136,12 @@ The assembled report passes deterministic structural validation (sections, order
 - **`--out <path>`** — redirect all run output. The triage baseline (`baseline.json`) and `dfd-corrections.md` remain per-repository state regardless.
 - **`--since <ref>`** — scope new-finding derivation to the diff; the default basis is the merge-base against the upstream/target branch, and an explicit ref overrides it. Structural discovery (component inventory, DFD) still describes the repository as it stands; only new-finding derivation is scoped. Delta statuses against the triage baseline and previous run still compute normally (OUT-3).
 - **`--sampled`** — force sampled review mode regardless of the scale thresholds; the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run and coverage disclosure is unchanged (OUT-16).
-- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed. Asset entries in `fields.assets[]` may carry an optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately distinct from risk-rating vocabulary) that informs Impact reasoning and report narrative only; it is never emitted into `findings.json` (emission there is demand-gated), and absent criticality means unchanged behaviour, disclosed as such.
+- **`context.json`** (optional input) — human-supplied business context and confirmed assets; used when present, its absence disclosed. Asset entries in `fields.assets[]` may carry an optional `criticality` (`crown-jewel`/`standard`/`low` — deliberately distinct from risk-rating vocabulary) that informs Impact reasoning and report narrative only; it is never emitted into `findings.json` (emission there is demand-gated), and absent criticality means unchanged behavior, disclosed as such.
 - Not supported: `--with-external-tools`, `--content-scan-cap`, `--max-history-*`. Content-scan and history-scan caps remain as internal defaults; the git-history secret scan stays enabled by default. Triage is a separate `triage` skill operating on the baseline (OUT-4), not a review flag.
 
 ### OUT-19 — Consumers
 
-Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register or the run's `.work/` artefacts; none is a pipeline stage, none adds fields to `findings.json`, and none performs network access (OUT-14):
+Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register or the run's `.work/` artifacts; none is a pipeline stage, none adds fields to `findings.json`, and none performs network access (OUT-14):
 
 - `plugin/scripts/export_sarif.py` — read-only transform of `findings.json` to SARIF 2.1.0 for code-scanning consumers (stable IDs as fingerprints, evidence anchors as locations, delta status as `baselineState`). `attack_paths[]` stays report-only — no clean SARIF representation exists.
 - `plugin/scripts/ci_gate.py` — the deterministic CI hard gate over a completed run: exits non-zero when the report-QA verdict is `FAIL` or any `New` finding rates Critical/High; `Persisting`, `Resolved`, `Accepted` and `previous_missing` warn, never fail; exit 2 on unreadable inputs.
@@ -149,7 +149,7 @@ Humans consume the Markdown report including the embedded DFDs. Machines consume
 - `plugin/scripts/portfolio_rollup.py` — deterministic cross-repo roll-up of `findings.json` files.
 - `plugin/scripts/export_sbom.py` — read-only transform of `.work/arch-graph.json` `package` nodes to a CycloneDX 1.5 SBOM covering third-party packages only: `package_coordinates` become purl-identified `library` components, `direct` vs transitive is distinguished (`sec-review:direct`) alongside `dep_kind` (`sec-review:dep-kind`), lockfile integrity `hashes` pass through to `component.hashes`, observed static-usage evidence (`usage.imports`/`usage.refs` split prod/test) becomes `component.evidence.occurrences` + `sec-review:usage`/`sec-review:reachable` properties, and `resolved_via`/`depends_on` edges become the `dependencies` graph. Reproducible output (no wall-clock fields); `--exclude-dev` drops dev components. First-party nodes are out of scope; the emitted profile is `plugin/references/sbom-schema.json`.
 
-Interactive mode is the supported invocation path; the headless `devin -p` pattern for CI is documented in `plugin/docs/ci.md`, and the OUT-21 supported surface applies unchanged — the gates and exporters are plain artefact consumers that run anywhere.
+Interactive mode is the supported invocation path; the headless `devin -p` pattern for CI is documented in `plugin/docs/ci.md`, and the OUT-21 supported surface applies unchanged — the gates and exporters are plain artifact consumers that run anywhere.
 
 ---
 

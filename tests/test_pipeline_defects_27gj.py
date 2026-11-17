@@ -7,12 +7,12 @@ Asserts:
    `*http.server*`, `*(e.g*.`, `*Handler.do*_GET`, `*(AGENTS.md*:8-9)` are
    not treated as citation candidates (no mangling, no bogus
    "could not resolve citation path" qa_notes).
-2. validate_report.py counts table columns honouring escaped pipe and
+2. validate_report.py counts table columns honoring escaped pipe and
    backtick code spans — a cell carrying `SELECT\|FROM\|query` inside
    backticks does not inflate the column count.
 3. seed_controls_actors.py accepts dict-shaped `control` values in DFD
    boundaries and ignores `control: null` (absent boundary) silently.
-4. sort_findings.py normalises a delimiter row to the header's column
+4. sort_findings.py normalizes a delimiter row to the header's column
    count instead of carrying a malformed separator through.
 
 Usage

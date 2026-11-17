@@ -8,7 +8,7 @@ Asserts:
    against the configured upstream; and an unresolvable basis (no upstream,
    or a bogus ref) fails with a clear error rather than silently running
    full.
-2. The `diff-scope.json` artefact shape written by preflight.
+2. The `diff-scope.json` artifact shape written by preflight.
 3. Group scoping — group_components.py drops a group only when every member
    provably misses the changed-file set, and discloses the exclusion back
    into diff-scope.json.

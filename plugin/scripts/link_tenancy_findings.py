@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-reference the Tenancy Model negative-test table with the finalised
+"""Cross-reference the Tenancy Model negative-test table with the finalized
 findings register, filling in its ``Finding`` column.
 
 Usage
@@ -9,7 +9,7 @@ Usage
 
 Why this exists
 ----------------
-OUT-10's negative test is written by the Discovery subagent at Step 1, long
+The contract's negative test is written by the Discovery subagent at Step 1, long
 before the Threat Model step (Step 3) creates findings and `findings_state.py`
 (Step 3f) assigns them stable `SR-` IDs. Discovery cannot know a finding's ID
 at authoring time, so a real run shipped a Tenancy Model paragraph reporting
@@ -37,14 +37,14 @@ Table rows are matched to manifest entries by Data Store name, never by
 position: summary and manifest row counts drift in practice (the subagent
 writes one of each, not one from the other), and positional mapping silently
 mis-assigns evidence when they do. Rows with no manifest entry pass through
-unchanged unless their own Negative Test Result cell reports an unscoped
+unchanged unless their own Tenant Isolation Result cell reports an unscoped
 path -- those get the explicit "not confirmed" label so the Finding cell is
 never left a bare dash.
 
 Exit codes
 ----------
 0   ran to completion (with or without matches -- an unscoped row that
-    matched nothing is labelled explicitly, never left as a bare dash)
+    matched nothing is labeled explicitly, never left as a bare dash)
 1   required input missing, malformed, or no Tenancy Model table found
 """
 
@@ -57,7 +57,7 @@ from pathlib import Path
 CITATION_RE = re.compile(r"`([^`\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?(?:,(\d+)(?:-(\d+))?)*`")
 REF_RE = re.compile(r"^([^:]+):(\d+)(?:-(\d+))?$")
 
-TABLE_HEADER = "| Data Store | Isolation Mechanism | Negative Test Result | Finding |"
+TABLE_HEADER = "| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |"
 NOT_LINKED = "Not confirmed as a distinct finding this run"
 
 
@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         if entry is None:
             unmatched_rows.append(store or row_line.strip()[:60])
             # No manifest entry to evaluate against, but the row's own
-            # Negative Test Result cell is still informative: if it reports an
+            # Tenant Isolation Result cell is still informative: if it reports an
             # unscoped path the Finding cell must say the match failed
             # explicitly -- a bare dash fails validate_report's tenancy check.
             result_cell = cells[2].strip() if len(cells) > 2 else ""

@@ -37,7 +37,7 @@ def _context_doc(assets_value=None, include_assets=True):
     fields = {
         "application_type": {"value": "web API", "source": "confirmed"},
         "exposure": {"value": "internet-facing", "source": "confirmed"},
-        "operators": {"value": "the reviewed organisation", "source": "inferred"},
+        "operators": {"value": "the reviewed organization", "source": "inferred"},
         "data_classes": {"value": ["pii"], "source": "confirmed"},
     }
     if include_assets:

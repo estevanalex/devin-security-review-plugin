@@ -1,24 +1,15 @@
 ---
 name: threat-model
-version: "0.3.1"
+version: "0.5.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: >
-  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
-  v0.3.0 — `targeted-sast-checklists.md` reference added
-  for candidate adjudication; `unbounded-state-growth` and
-  `unbounded-payload-size` join the defect-class vocabulary.
-  v0.2.0 — Mitigations must carry detection guidance; Impact reasoning
-  consumes declared asset `criticality`; `verification` hints may cite
-  pinned ASVS 5.0.0 requirement IDs.
-  v0.1.0 — Initial release.
 chains: []
 description: >
-  Step 3 of the security architecture review — threat modelling and findings
+  Step 3 of the security architecture review — threat modeling and findings
   register. Internal step invoked only by the security-architecture-review
   orchestrator with a generated task file; it cannot run without one. Does NOT
-  trigger on its own for general STRIDE, OWASP, or threat-modelling questions —
+  trigger on its own for general STRIDE, OWASP, or threat-modeling questions —
   use the parent `review` skill for those.
 agent: threat-model-subagent
 argument-hint: "<path-to-task-file>"
@@ -31,7 +22,7 @@ allowed-tools:
   - exec
 ---
 
-Run **Threat Modelling** (Step 3) for the security architecture review.
+Run **Threat Modeling** (Step 3) for the security architecture review.
 
 ## Input
 
@@ -44,7 +35,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `work_dir` | The only directory you may write to |
 | `repo_index_path` | `<work_dir>/repo-index.json` produced by `scout_repo.py` |
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts — the full, repo-wide file |
-| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`: it is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped), every other category unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimisation did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimisation, not a required input |
+| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`. It is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped); every other category is unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimization did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimization, not a required input |
 | `mode` | `"full"` or `"sampled"` |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `discovery_summary_path` | Step 1 output — the Architecture Discovery section |
@@ -63,7 +54,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 |---|---|
 | `section_file` | `<work_dir>/threat-model-summary.md` — the Markdown report section and Active Findings register |
 | `manifest_file` | `<work_dir>/threat-model-manifest.json` — the JSON handoff to the orchestrator |
-| `findings.json` | `<work_dir>/findings.json` — the register before IDs are finalised |
+| `findings.json` | `<work_dir>/findings.json` — the register before IDs are finalized |
 | `SR-PENDING-<suffix>-<random>` | Temporary finding ID you emit. `<suffix>` is `pending_id_suffix`. `<random>` is an 8-character alphanumeric value unique within the group. The orchestrator's consolidation replaces it with a content hash. |
 
 ## Reference files
@@ -97,6 +88,7 @@ repository.
 | `references/frameworks/stride-per-element.md` | STRIDE per element type | Always |
 | `references/discovery/security-control-taxonomy.md` | Mapping from discovery control families to likely framework categories | Always |
 | `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists behind discovery candidates — use when adjudicating whether a candidate's mechanism is confirmed or only superficially matched | Always |
+| `references/test-scope.md` | What counts as test-only — markers, flags, enforcement, production-defect exception | Always |
 | `references/frameworks/owasp-web-top10.md` | OWASP Top 10:2025 | Any web or browser-facing surface |
 | `references/frameworks/owasp-api-top10.md` | OWASP API Security Top 10 2023 | Any API surface |
 | `references/frameworks/owasp-llm-top10.md` | OWASP GenAI LLM Top 10 2026 | Any LLM/GenAI component |
@@ -104,20 +96,16 @@ repository.
 | `references/frameworks/csa-maestro-layers.md` | CSA MAESTRO seven layers | Any agentic component |
 | `references/frameworks/mitre-atlas-techniques.md` | ATLAS v6 / ATLAS-2026.08 technique IDs | Any AI/ML or agentic component |
 | `references/frameworks/mitre-attack-subset.md` | ATT&CK subset for infrastructure | Infrastructure, credential, or CI/CD findings |
-## Framework application by component type (OUT-6)
+## Framework application by component type
 
-| Component type | Required frameworks |
-|---|---|
-| Web / API / Infrastructure | STRIDE + OWASP Top 10:2025 + OWASP API Top 10 2023 + MITRE ATT&CK where infrastructure-relevant |
-| AI/ML (models, RAG, embeddings) | STRIDE + OWASP LLM Top 10 2026 + MITRE ATLAS |
-| Agentic (autonomous agents, orchestration, tool use) | STRIDE + OWASP LLM Top 10 2026 + OWASP Agentic Top 10 2026 + MITRE ATLAS + CSA MAESTRO |
+Apply the table in `references/frameworks/README.md` — it is the single
+source both this skill and `agents/threat-model-subagent.md` follow. The
+frameworks are complementary, not substitutes: apply the AI rows only where
+AI components were actually found in Discovery.
 
-Complementary, not substitutes. Apply the AI frameworks only where AI components
-were actually found in Discovery.
+## Control-family lens
 
-## Subject-family lens
-
-Within each component group, the threat model must walk through the ten subject
+Within each component group, the threat model must walk through the ten control
 families from `references/discovery/security-control-taxonomy.md` plus a dedicated
 AI/Agentic family. The full checklist, with STRIDE/OWASP/MITRE/ATLAS/MAESTRO
 mappings and discovery/DFD signals, is in `agents/threat-model-subagent.md`.
@@ -126,20 +114,20 @@ The families are:
 
 1. Identity & Trust Establishment
 2. Boundary Enforcement
-3. Authorisation Decision
+3. Authorization Decision
 4. Input Validation & Type Safety
 5. Data Protection
 6. Output & Error Handling
 7. Availability & Resource Limits
 8. Audit & Non-Repudiation
 9. Pipeline & Build Integrity
-10. AI/Agentic Behaviour (where applicable)
+10. AI/Agentic Behavior (where applicable)
 
 Do not pad the narrative. A family with no evidenced finding is recorded once in the
 `### Framework Application` matrix, not as a "no issues" paragraph under each
 component.
 
-## Pinned reference versions (OUT-6)
+## Pinned reference versions
 
 State these explicitly in the report, and note whether any were refreshed by live
 fetch during the run:
@@ -154,10 +142,10 @@ fetch during the run:
 
 ## Procedure
 
-The subagent works as a senior application security and threat-modelling
+The subagent works as a senior application security and threat-modeling
 subject-matter expert. Be thorough in the analysis, but concise, sharp, and
 low-verbose in the prose: every sentence must either identify a threat, cite
-evidence, explain scoring or mitigation, or record a coverage gap.
+evidence, explain scoring or mitigation, or record a coverage gap. Use US English spelling.
 
 ### 1. Read the inputs
 
@@ -187,7 +175,7 @@ the search when a pattern repeats or deviates. Both sections' `notable_for_threa
 pointers tell you where to concentrate.
 
 `component_group` is a list of component names to model in this call. Walk the
-subject-family checklist for every component in the list — that is the coverage
+control-family checklist for every component in the list — that is the coverage
 discipline, not an output structure: there is no `### Threat Narrative by
 Component` section or `#### <Component name>` heading to produce. Where the
 checklist surfaces a finding, its `description` carries the architectural
@@ -197,15 +185,13 @@ proves it was covered mechanically at Step 5, from `component-groups.json`
 against `findings.json`'s `components[]`. Components you could not assess at
 all (a genuine gap, unlike a clean result) are reported in `coverage_gaps`.
 
-Test-only components are out of scope. A component is test-only when its name or
-primary source path contains markers such as `test`, `tests`, `__tests__`, `spec`,
-`specs`, `fixture`, `fixtures`, `mock`, `mocks`, `integration-test`, `unit-test`,
-`e2e`, `.test.`, `.spec.`, `_test_`, `_spec_`, or when its `service`/`type` is `test`.
-`group_components.py` excludes these from `component_group`, but if any remain or
-appear in `security_finding_candidates`, do not name them in a finding's
-`component`/`components[]` and do not score findings against them. You may still
-report a finding whose evidence is in test code if it reveals a production defect;
-attribute it to the production component it affects.
+Test-only components are out of scope — the marker list, the `test_only`/`is_test`
+flags, and the production-defect exception are defined once in
+`references/test-scope.md`; `group_components.py` enforces them when building
+`component-groups.json`. If any remain or appear in `security_finding_candidates`,
+do not name them in a finding's `component`/`components[]` and do not score
+findings against them; a test-evidence finding that reveals a production defect is
+attributed to the production component, per `references/test-scope.md`.
 
 Where `previous_findings_path` is available, use it to carry forward prior
 analysis for unchanged components rather than re-deriving it.
@@ -235,7 +221,8 @@ Before applying the frameworks, consume the enriched evidence from Step 1 and St
 2. For each `security_finding_candidate`:
    - `read` the cited location. If the candidate is `confirmed`, spot-check the strongest citation. If it is `inferred` or `needs_verification`, `read` every cited location.
    - Use the `control_family` and `references/discovery/security-control-taxonomy.md` to choose the likely framework categories.
-   - Either confirm it as a finding, reject it and record the reason in `coverage_gaps`, or leave it as `Inferred, not confirmed`. Absent deployment-side wiring (no executor, dispatcher, caller, or ingress in the repo) is never rejection grounds — the bound grant or unsanitised sink is the defect; caveat the exploitation path instead (`references/threat-actors.md` rule 6).
+   - Either confirm it as a finding, reject it and record the reason in `rejected_candidates` (never `coverage_gaps` — that field is for components/flows you could not assess), or leave it as `Inferred, not confirmed`. Absent deployment-side wiring (no executor, dispatcher, caller, or ingress in the repo) is never rejection grounds — the bound grant or unsanitised sink is the defect; caveat the exploitation path instead (`references/threat-actors.md` rule 6).
+   - **Bulk-reject predictable classes in one record.** Candidates that are mechanically identifiable as non-findings — test fixtures and mocks (`test_scoped` items and `references/test-scope.md` paths), documentation placeholders and examples, generated/build output, dependency-lockfile noise — are rejected as a `{"class", "count", "reason", "refs"}` record in `rejected_candidates`, not adjudicated one by one. The test-scope exception still applies: a test-path candidate that evidences a real production defect (hardcoded live credential, disabled production control) is confirmed or individually rejected, never swept into the class.
 3. For each `flows[]` entry that has `candidate_ids`, consider the candidate findings in the context of the flow's source, destination, and boundary classes.
 4. Build a working list of `tentative_findings`. Each tentative finding must state:
    - the primary `flow_id` or `candidate_id` it came from,
@@ -248,23 +235,13 @@ This step separates verification (what is true) from scoring (how important it i
 ### 3. Apply frameworks per component
 
 For each component in `component_group`, apply the frameworks its type requires and
-use the subject-family checklist in `agents/threat-model-subagent.md` to ensure
+use the control-family checklist in `agents/threat-model-subagent.md` to ensure
 systematic coverage. There is no per-component section to structure — a family
 with an evidenced observation becomes a finding whose `description` states the
 architectural pattern; a family with no evidenced finding needs nothing written
 at all: record overall framework coverage once in `### Framework Application`
-and move on. The subject families are:
-
-- Identity & Trust Establishment
-- Boundary Enforcement
-- Authorisation Decision
-- Input Validation & Type Safety
-- Data Protection
-- Output & Error Handling
-- Availability & Resource Limits
-- Audit & Non-Repudiation
-- Pipeline & Build Integrity
-- AI/Agentic Behaviour (where applicable)
+and move on — the ten control families are the checklist table in
+`agents/threat-model-subagent.md`; do not restate them per group.
 
 Follow the per-element and per-category prompts in the reference files rather than
 working from memory.
@@ -281,7 +258,7 @@ the finding scope:
 | Peers were not searched | Which peers were not searched and that the finding is a lower bound | `illustrative` |
 
 A finding that concedes it "may understate scope" without naming which peers were
-skipped cannot be prioritised (rule 6b).
+skipped cannot be prioritized (rule 6b).
 
 **Judge platform-enforced controls from Discovery's Deployment and Configuration
 Plane section.** A control that fails open on empty configuration whose effective
@@ -289,9 +266,9 @@ value is empty is *disabled* — a confirmed `A02:2025` finding, not an inferred
 A resource whose exposure property the repository never pins is a *drift* finding:
 say the repository does not pin it, and never assert the live value (rule 6c).
 
-**Entitlement and identity mismatches are authorisation findings** (rule 6d). An
+**Entitlement and identity mismatches are authorization findings** (rule 6d). An
 entitlement read from a header, body or query rather than a validated token is
-caller-controlled authorisation — `A01:2025`, usually Critical. Disabled issuer,
+caller-controlled authorization — `A01:2025`, usually Critical. Disabled issuer,
 audience, signature or lifetime validation is `A07:2025` with `T1078`. A token
 exchange returning a credential broader than the one presented is escalation by
 design; chain it with whatever that credential reaches.
@@ -301,7 +278,7 @@ authentication in front of a surface does not run, that surface is unauthenticat
 for scoring purposes. Say so in the likelihood rationale rather than scoring as
 though the control were effective.
 
-### 4. Score everything (OUT-7)
+### 4. Score everything
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
 `Critical` only for High × High. Impact claims must follow the data
@@ -319,7 +296,7 @@ line 95 with no binder." The **Impact** rationale must tie the loss to a data
 class, volume, and blast radius from Discovery — and, where the affected asset
 declares a `criticality`, name it and the business reason it moved the score.
 
-### 5. Write repo-state-aware mitigations (OUT-8)
+### 5. Write repo-state-aware mitigations
 
 Smallest change that closes the gap, building on an existing repository pattern —
 cite it. No architectural rewrites where an incremental fix exists. Flag
@@ -364,13 +341,13 @@ checks below instead of ordering rows.
 - **Deduplicate within this group.** Merge findings that describe the same defect
   in different members of the same component group into one exhaustive-scope
   finding with the full evidence list.
-- **Confirm subject-family coverage.** Every component should have been considered
-  against all ten subject families. Families with no finding are covered in the
+- **Confirm control-family coverage.** Every component should have been considered
+  against all ten control families. Families with no finding are covered in the
   `### Framework Application` matrix, not as "no issues" paragraphs.
 - **Every `description` reads as narrative, not a restated title.** It is
   rendered directly into the register's own `Narrative` column (`Finding` is
   the bare title) — there is no separate narrative section left for it to
-  summarise into.
+  summarize into.
 - **Write boilerplate once per group.** One Framework Application matrix, one
   Pinned Reference Versions list, one scoring-approach paragraph, and one Evidence
   Log list.
@@ -394,7 +371,7 @@ the findings JSON in your response.
 
 ### Guardrails
 
-- **Never invent IDs, file paths, line numbers, or framework IDs.** Emit only `SR-PENDING-<pending_id_suffix>-<8-char-random>`; the orchestrator's consolidation scripts (`aggregate_threat_groups.py` to collect, the threat-model QA subagent to consolidate, `findings_state.py` to assign stable IDs) compute final IDs. Use exact ATLAS/OWASP/STRIDE IDs from the bundled catalogue.
+- **Never invent IDs, file paths, line numbers, or framework IDs.** Emit only `SR-PENDING-<pending_id_suffix>-<8-char-random>`; the orchestrator's consolidation scripts (`aggregate_threat_groups.py` to collect, the threat-model QA subagent to consolidate, `findings_state.py` to assign stable IDs) compute final IDs. Use exact ATLAS/OWASP/STRIDE IDs from the bundled catalog.
 - **Every claim must be cited.** Use `path:line` or `path#config.key`. If the claim is inferred, prefix it with `Inferred, not confirmed:` and state the nearest evidence.
 - **A caller-controlled dispatch surface's reachability trace is the DFD job's, not yours to redo.** `discovery-subagent.md` Part 2 (`skills/discovery/SKILL.md` step D10) requires the discovery subagent to trace at least one representative downstream consumer for any generic controller, service locator, message-directory lookup, or reflection-based routing surface, and to add the corresponding graph edge — done once, by the step that sees the whole repository, not independently re-derived by every per-group subagent whose scope happens to touch the same dispatcher. Scoring a finding for such a surface (typically `unauthenticated-entry-point` or `type-resolution-from-input`), cite `dfd_summary_path`'s flow narrative and the representative consumer it names rather than re-opening that consumer's code yourself. If `dfd_summary_path` has no resolved trace for it (a "potentially reaching..." hedge or a stated coverage gap instead), do not invent one — score on what is confirmed and name the unresolved reachability question in your own `coverage_gaps`.
 - **No network access.** Where a bundled reference is insufficient or past its `review-by` date, state the gap in the affected finding's rationale — this is not a separate manifest field; nothing downstream reads one.

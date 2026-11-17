@@ -1,18 +1,9 @@
 ---
 name: report-qa
-version: "0.3.1"
+version: "0.5.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: >
-  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
-  v0.3.0 — No functional changes; version synchronised
-  with the plugin release.
-  v0.2.0 — Audit checklist extended: detection-guidance presence sweep and
-  sampled quality check on every register row's Mitigation cell, the
-  dependency-vulnerability scope disclosure, and the exec-call telemetry
-  disclosure in Coverage and Limitations.
-  v0.1.0 — Initial release.
 chains: []
 description: >
   Step 4 of the security architecture review — read-only QA audit of the assembled
@@ -29,8 +20,7 @@ allowed-tools:
   - glob
 ---
 
-Audit an assembled security architecture review report before it is finalised
-(OUT-17).
+Audit an assembled security architecture review report before it is finalized.
 
 ## Input
 
@@ -65,7 +55,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 
 | File | Purpose |
 |---|---|
-| `references/evidence-rules.md` | The citation and labelling standard you audit against |
+| `references/evidence-rules.md` | The citation and labeling standard you audit against |
 | `references/risk-matrix.md` | Scoring anchors and rationale requirements |
 | `references/report-template.md` | Section and column requirements |
 | `references/frameworks/README.md` | Pinned-version statements |
@@ -130,7 +120,7 @@ no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this
 pipeline has no advisory data source to verify one. And check the Appendix's
 Coverage and Limitations carries the dependency-vulnerability disclosure:
 assessment out of scope (the two deprecated dependency defect classes; no
-advisory feed, OUT-14), the package inventory captured in `arch-graph.json`,
+advisory feed), the package inventory captured in `arch-graph.json`,
 and the SBOM export plus a downstream scanner as the intended path — its
 absence is a defect to record, and `validate_report.py` already fails the
 structural gate on it, so spend the reading pass on whether the wording
@@ -174,7 +164,7 @@ facts (secret candidates with `likely_reference: false` and `confidence: high`,
 unpinned dependencies, IaC exposure keys, runtime security settings, API contracts,
 and high-risk code patterns) should either drive a finding, appear in a finding's
 evidence, or be dismissed with a reason in the Discovery/DFD coverage gaps.
-Also verify `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are
+Also verify `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` are
 documented or explicitly absent, that `## Threat Model` contains no
 `### Group:` headings, and that `## Findings Register` contains a
 `### Components Assessed — No Findings` subsection. Spot-check that `Finding`
@@ -190,7 +180,7 @@ classes get one remediation round, so a defect described vaguely cannot be
 fixed. **Citation-level defects** (a wrong or unresolvable `path:line`/`path#key`
 reference) are the exception and get a **second** round, since a citation fix
 is mechanical and cheap to redo — tag these `[citation]` in the DEFECTS list.
-This does not extend to substantive scoring or judgement disagreements; more
+This does not extend to substantive scoring or judgment disagreements; more
 rounds do not resolve those.
 
 ## Constraints

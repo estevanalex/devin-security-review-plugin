@@ -13,14 +13,23 @@ Usage
       [--frameworks-not-applicable <json-array>] \
       --out-findings <findings.json> \
       [--out-summary <threat-model-summary.md>] \
-      [--out-manifest <threat-model-manifest.json>]
+      [--out-manifest <threat-model-manifest.json>] \
+      [--repo <repo-path>]
+
+When `--repo` is given, the freshly written findings register is run through
+`validate_citations.py` before this script exits. Citation failures are
+reported in the JSON summary as `citation_errors` and the exit code is 1 —
+the QA subagent should fix the offending references via `qa-decisions.json`
+rewrites and re-run. The findings file itself is still written; downstream
+`repair_citations.py` and the report gate remain the backstop for anything
+the subagent cannot fix.
 
 Why this exists
 ---------------
 The `threat-model-qa-subagent` was producing an ad-hoc `write_outputs.py` helper
 that hardcoded finding drops, rewrites, and IDs. This script replaces that
 ad-hoc curation with a deterministic, testable consolidation step. The QA
-subagent is still responsible for the judgement calls (rejections, correlations,
+subagent is still responsible for the judgment calls (rejections, correlations,
 rewrites, attack-path confirmation), but it expresses them as a JSON
 `qa-decisions` file and this script applies them mechanically.
 
@@ -65,7 +74,7 @@ Input contracts
   }
 
 When `--qa-decisions` is absent, no findings are dropped or rewritten; the
-script only normalises pending IDs and ensures required fields are present.
+script only normalizes pending IDs and ensures required fields are present.
 
 Output contracts
 ----------------
@@ -81,12 +90,14 @@ Output contracts
 Exit codes
 ----------
 0   success
+1   outputs written, but `--repo` citation validation found broken references
 2   hard failure: missing/unreadable inputs, invalid decisions, or cannot write output
 """
 
 import argparse
 import json
 import re
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -111,7 +122,7 @@ _TITLE_STOP = {
 
 
 def _title_tokens(title) -> set:
-    """Normalised title word set -- mirrors aggregate_threat_groups.py."""
+    """Normalized title word set -- mirrors aggregate_threat_groups.py."""
     return {
         w for w in re.split(r"[^a-z0-9]+", str(title or "").lower())
         if w and w not in _TITLE_STOP
@@ -324,7 +335,7 @@ def _normalise_finding(finding: dict, index: int) -> tuple[str | None, dict]:
     finding.setdefault("effort", "M")
     finding.setdefault("status", "New")
     finding.setdefault("inferred", False)
-    # Normalise scope so a partially-written scope object cannot sneak through
+    # Normalize scope so a partially-written scope object cannot sneak through
     # with non-integer counts or a missing kind.
     scope = finding.get("scope") if isinstance(finding.get("scope"), dict) else {}
     if "kind" not in scope:
@@ -497,7 +508,8 @@ def _write_manifest(out_path: Path, findings: list, frameworks_applied: list, fr
     # the consolidated manifest keeps the candidates_* audit trail the QA
     # subagent would normally carry over.
     for key in ("candidates_processed", "candidates_confirmed",
-                "candidates_rejected", "candidates_unverified", "flows_used"):
+                "candidates_rejected", "candidates_unverified", "flows_used",
+                "rejected_candidates"):
         if isinstance(group_manifest, dict) and key in group_manifest:
             manifest[key] = group_manifest[key]
     out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -520,6 +532,10 @@ def main(argv: list[str] | None = None) -> int:
                          "candidates_*/flows_used counts are inherited into the "
                          "consolidated manifest (single-group fast path)")
     ap.add_argument("--out-manifest", help="optional handoff manifest file")
+    ap.add_argument("--repo",
+                    help="optional target repo path; when given, the written "
+                         "findings register is citation-validated against it "
+                         "and failures are reported as citation_errors")
     args = ap.parse_args(argv)
 
     work_dir = Path(args.work_dir).expanduser().resolve()
@@ -552,10 +568,10 @@ def main(argv: list[str] | None = None) -> int:
     # Remove non-dicts.
     findings = [f for f in findings if isinstance(f, dict)]
 
-    # Deterministic exact-duplicate merge: same normalised title tokens,
+    # Deterministic exact-duplicate merge: same normalized title tokens,
     # same defect_class AND the same evidence file set -- one defect that
     # two groups each reported. Anything less identical than that is a
-    # judgement call and stays for the QA subagent, which receives
+    # judgment call and stays for the QA subagent, which receives
     # aggregate's duplicate_clusters for adjudication — model-side dedup
     # alone misses near-identical findings.
     merged_findings, merged_exact = [], 0
@@ -611,7 +627,7 @@ def main(argv: list[str] | None = None) -> int:
         finding = _rewrite_finding(finding, rewrites, decisions)
         _fill_rationale_asset_id(finding, graph, file_index)
 
-        # Ensure normalisation again after rewrite.
+        # Ensure normalization again after rewrite.
         original_id, finding = _normalise_finding(finding, i)
 
         # Drop a rationale.asset_id that does not resolve to a graph asset --
@@ -712,15 +728,47 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         return _die(f"cannot write outputs: {exc}")
 
-    print(json.dumps({
-        "ok": True,
+    # Post-consolidation citation gate. Runs inside the QA subagent's own
+    # step so it can still repair references through qa-decisions rewrites;
+    # the driver's repair_citations/validate_citations steps remain the
+    # backstop for anything left over.
+    citation_errors: list[str] = []
+    if args.repo:
+        validator = Path(__file__).resolve().parent / "validate_citations.py"
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(validator),
+                 "--findings", str(out_findings_path), "--repo", args.repo],
+                capture_output=True, text=True)
+        except OSError as exc:
+            _err(f"could not run validate_citations.py: {exc}")
+        else:
+            if proc.returncode != 0:
+                try:
+                    payload = json.loads(proc.stdout)
+                    errs = payload.get("errors") if isinstance(payload, dict) else None
+                    citation_errors = [str(e) for e in errs] if errs else [
+                        (proc.stdout or proc.stderr).strip()
+                        or "citation validation failed"]
+                except json.JSONDecodeError:
+                    citation_errors = [
+                        (proc.stdout or proc.stderr).strip()
+                        or "citation validation failed"]
+                for e in citation_errors[:20]:
+                    _err(f"citation: {e}")
+
+    summary = {
+        "ok": not citation_errors,
         "findings_total": len(out_findings),
         "rejected_total": len(rejected_records),
         "correlated_total": len(correlated),
         "attack_paths_total": len(attack_paths),
         "exact_duplicates_merged": merged_exact,
-    }))
-    return 0
+    }
+    if citation_errors:
+        summary["citation_errors"] = citation_errors
+    print(json.dumps(summary))
+    return 1 if citation_errors else 0
 
 
 if __name__ == "__main__":

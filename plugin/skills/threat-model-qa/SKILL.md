@@ -1,17 +1,9 @@
 ---
 name: threat-model-qa
-version: "0.3.1"
+version: "0.5.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: >
-  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
-  v0.3.0 — No functional changes; version
-  synchronised with the plugin release.
-  v0.2.0 — Mitigation refinement carries detection guidance through merges
-  and rewrites; scoring rationale cites declared asset `criticality` where
-  it moved the Impact score.
-  v0.1.0 — Initial release.
 chains: []
 description: >
   Step 3b of the security architecture review — threat model consolidation and QA.
@@ -57,7 +49,7 @@ sole place where findings are merged, correlated or rewritten.
 | `previous_findings_path` | Previous `findings.json` or `null` |
 | `applicable_frameworks` | Framework files to load |
 | `arch_graph_path` | `arch-graph.json` (nodes, assets, edges, actors, controls) |
-| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — where you write your consolidation judgements; `qa_consolidate_findings.py` reads this file and produces `<output.findings_file>` |
+| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — where you write your consolidation judgments; `qa_consolidate_findings.py` reads this file and produces `<output.findings_file>` |
 | `output.section_file` | Where to write `threat-model-summary.md` |
 | `output.findings_file` | Where to write `findings.json` |
 | `output.manifest_file` | Where to write `threat-model-manifest.json` |
@@ -88,8 +80,8 @@ consolidated Threat Model section and findings register.
    the sequence is plausible given what the code evidences. Also judge
    whether the combination of a confirmed chain's steps genuinely elevates
    severity above any individual step's own rating
-   (`agents/threat-model-subagent.md` rule 8) — that judgement is yours.
-   This is real judgement work, which is why it runs on
+   (`agents/threat-model-subagent.md` rule 8) — that judgment is yours.
+   This is real judgment work, which is why it runs on
    `swe-2-max` rather than being fully mechanical. A chain you
    cannot confirm is dropped entirely — an unconfirmed chain is never
    published in any form. Use `terminal_data_class` (with
@@ -124,7 +116,8 @@ consolidated Threat Model section and findings register.
    chains, or an explicit "None identified"),
    `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
    and `Actor` columns, `Finding` rendered as the bare `**title**` and a
-   separate `Narrative` column carrying `description`. There is no `### Threat
+   separate `Narrative` column carrying `description`, followed by the actor
+   key the template specifies. There is no `### Threat
    Narrative by Component` — each finding's `description` is its narrative
    (see `agents/threat-model-qa-subagent.md` step 8). Use
    tables (affected-locations tables, cross-component pattern tables) to reduce
@@ -147,26 +140,34 @@ consolidated Threat Model section and findings register.
       --arch-graph "<arch_graph_path>" \
       --work-dir "<work_dir>" \
       --qa-decisions "<qa_decisions_path>" \
-      --out-findings "<output.findings_file>"
+      --out-findings "<output.findings_file>" \
+      --repo "<repo_path>"
     ```
     The script prints a JSON summary to stdout with `findings_total`,
-    `rejected_total`, `correlated_total`, and `attack_paths_total`.
+    `rejected_total`, `correlated_total`, and `attack_paths_total`. With
+    `--repo` it also citation-checks the register it just wrote: an exit of 1
+    plus `citation_errors` means evidence references do not resolve — repair
+    them through `qa-decisions.json` rewrites and re-run, or proceed if a
+    reference genuinely cannot be fixed (the downstream citation gate records
+    what remains).
 12. **Write `threat-model-manifest.json`** with the fields listed in
     `agents/threat-model-qa-subagent.md`, including `attack_paths_candidates`,
     `attack_paths_confirmed`, `controls_observed_count`, and
     `blast_radius_shared_components`. Also read every per-group
     `threat-model-manifest.json` named in `group_manifest_paths` and write
     `candidates_processed`/`candidates_confirmed`/`candidates_rejected`/
-    `candidates_unverified` as the **sum** across groups, and `flows_used` as
+    `candidates_unverified` as the **sum** across groups, `flows_used` as
     the **largest** single per-group value (not summed — a flow can feed
-    findings in more than one group). `scripts/validate_report.py`'s Step 6a
+    findings in more than one group), and `rejected_candidates` as the
+    bounded merge of every group's rejection records (class rollups kept,
+    `rejected_candidates_total` when trimmed). `scripts/validate_report.py`'s Step 6a
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.
 
 ## Output contract
 
-1. `qa_decisions_path` — your consolidation judgements (rejected findings, rewrites,
+1. `qa_decisions_path` — your consolidation judgments (rejected findings, rewrites,
    correlations, confirmed `attack_paths[]`, optional prose notes and counts).
 2. `output.findings_file` — produced by `qa_consolidate_findings.py`, not written
    directly.

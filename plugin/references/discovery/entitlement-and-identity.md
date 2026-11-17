@@ -5,7 +5,7 @@ Detection patterns for **who the system trusts, and how that trust is establishe
 
 Companion to `deployment-and-config-plane.md`. That file resolves whether a control
 is switched on; this one checks whether the identities and permissions the control
-depends on are coherent. Both are static reads of declarative artefacts: no SAST,
+depends on are coherent. Both are static reads of declarative artifacts: no SAST,
 no SCA, no DAST, no live environment access.
 
 ## Why the mismatch matters
@@ -112,7 +112,7 @@ miss: `ValidateIssuer = false`, `ValidateAudience = false`, `ValidateLifetime = 
 | Managed / workload identity, IRSA | Which resources it can reach, and whether it is user-assigned or system-assigned. A single identity shared across services collapses their blast radii |
 | Client secret or certificate | Where it comes from — vault, environment, literal. Cross-reference `secrets-patterns.md` |
 | Service-to-service credential | Whether it is per-caller or one shared credential. A shared credential removes attribution from every audit log |
-| Registry / artefact pull identity | Whether pull uses an identity or a stored credential |
+| Registry / artifact pull identity | Whether pull uses an identity or a stored credential |
 | Mutual TLS | Whether the client certificate is verified, and against what trust anchor |
 
 ### Token exchange and proxy endpoints
@@ -125,7 +125,7 @@ is a frequent source of privilege escalation. For each, record:
 3. **Where the resulting credential is stored or logged.** Cross-reference the data-classification secondary-location sweep.
 4. **Whether the caller can influence the audience, scope or target of the exchange.** Caller-chosen audience is the same defect class as caller-chosen role.
 
-**Detect these by behaviour, not by path string.** Testing these patterns against a
+**Detect these by behavior, not by path string.** Testing these patterns against a
 real repository found zero trust hinges while the repository contained one, because
 the route was composed from two attributes:
 
@@ -141,7 +141,7 @@ public sealed class AuthController(...)
 1. **Compose routes before matching paths.** Join the class-level prefix to the method-level segment — `[Route]` + `[HttpPost]`, `@RequestMapping` + `@PostMapping`, `app.use(prefix, router)` + `router.post`, blueprint prefixes in Flask, `APIRouter(prefix=)` in FastAPI. Never grep for a full path literal and conclude the endpoint does not exist.
 2. **Check attributes at class level as well as method level.** A class-level `[AllowAnonymous]`, `@PermitAll` or router-level middleware bypass applies to every action inside it, and per-method greps miss it entirely. This is also the cheapest way to find a whole controller of unauthenticated endpoints.
 
-Behavioural signals, which survive route composition:
+Behavioral signals, which survive route composition:
 
 | Signal | Indicates |
 |---|---|
@@ -169,7 +169,7 @@ the repository does not pin network isolation or ingress exposure, the answer is
 evidenced — report it as a drift finding per `deployment-and-config-plane.md` class 2,
 and note that the asserted identity is spoofable if the bypass exists.
 
-## Class 5 — exposure declared in prose artefacts
+## Class 5 — exposure declared in prose artifacts
 
 Runbooks, ADRs, design documents and README files are repository evidence. They do
 not enforce anything, but they state intent, and intent that contradicts the code is
@@ -187,7 +187,7 @@ Grep documentation for declared exposure and accepted risk:
 
 Three verdicts:
 
-- **Corroborated by code or config.** Cite both; the document is supporting evidence and the finding rests on the enforcement artefact.
+- **Corroborated by code or config.** Cite both; the document is supporting evidence and the finding rests on the enforcement artifact.
 - **Contradicted by code or config.** Architectural drift — log it. Code wins, but a runbook telling an operator the wrong thing is itself the risk.
 - **Neither corroborated nor contradicted.** A declared exposure the repository cannot verify. Report as a platform assumption with the question to ask, and quote the document. Do not upgrade it to a confirmed finding, and do not discard it — a runbook stating that a component is publicly reachable with anonymous access is the strongest signal available when the platform config is not in the repository.
 

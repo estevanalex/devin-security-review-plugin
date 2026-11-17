@@ -7,11 +7,11 @@ Usage
                     [--discovery-manifest <discovery-manifest.json>]
                     --out <review-plan.json> [--max-units N]
 
-Supersedes the "max 5 then chunk" behaviour of `group_components.py` for
+Supersedes the "max 5 then chunk" behavior of `group_components.py` for
 monorepo-scale reviews with explicit, ranked, budgeted planning:
 
 1. Shared libraries in the architecture graph (`kind: "shared_library"`) are
-   modelled once. Their fan-in (the number of distinct deployable units that
+   modeled once. Their fan-in (the number of distinct deployable units that
    import/depend on them) is computed from the graph's edges and recorded so
    later phases do not have to reconstruct blast radius from prose.
 

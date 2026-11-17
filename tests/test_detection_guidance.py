@@ -7,7 +7,7 @@ a finding whose `Mitigation` cell is empty cannot carry the required detection
 clause (a concrete detection signal, or an explicit "no detection surface
 applies" with justification -- see references/evidence-rules.md "Detection
 guidance"). Whether the clause that *is* present names a real, grounded signal
-is judgement work for report-qa-subagent, not a regex -- the same split
+is judgment work for report-qa-subagent, not a regex -- the same split
 Phase 9 drew for every other prose-quality rule.
 
 Asserts:
@@ -23,10 +23,12 @@ Usage
 """
 
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "plugin" / "scripts"))
 
+import finalize_report as fr
 import validate_report as vr
 
 
@@ -77,6 +79,60 @@ def main() -> int:
             "case 2: expected no 'Mitigation' warning for a populated cell, "
             f"got {mitigation_warnings}"
         )
+
+    # --- 3. schema detection field wins over prose; roll-up splits provenance ---
+    import json
+
+    def _finding(detection=None, mitigation_text="Add the tenant predicate"):
+        f = {"id": "SR-x", "mitigation": {"recommendation": mitigation_text}}
+        if detection is not None:
+            f["detection"] = detection
+        return f
+
+    findings_doc = {"findings": [
+        # schema-declared signal (prose would classify silent)
+        _finding({"status": "names-signal", "signal": "audit.ts:88 tenant_mismatch"},
+                 mitigation_text="Add the predicate"),
+        # schema-declared none (prose would classify names-signal)
+        _finding({"status": "declares-none-applicable",
+                  "justification": "build-time pin, no runtime observable"},
+                 mitigation_text="alert on the audit log when it fires"),
+        # no field: prose fallback -> names-signal
+        _finding(mitigation_text="The audit log alerts on cross-tenant reads"),
+        # no field: prose fallback -> declares-none
+        _finding(mitigation_text="No detection surface applies — build-time only"),
+        # no field: prose fallback -> silent
+        _finding(mitigation_text="Add the tenant predicate to the query"),
+    ]}
+    with tempfile.TemporaryDirectory() as td:
+        fp = Path(td) / "findings.json"
+        fp.write_text(json.dumps(findings_doc), encoding="utf-8")
+        rollup = fr._detection_rollup(fp)
+
+    expected = {
+        "total": 5, "schema_total": 2,
+        "schema_names_signal": 1, "schema_declares_none": 1,
+        "heur_total": 3,
+        "heur_names_signal": 1, "heur_declares_none": 1, "heur_silent": 1,
+    }
+    for key, want in expected.items():
+        if rollup.get(key) != want:
+            failures.append(f"case 3: rollup[{key}]={rollup.get(key)!r}, expected {want!r} (rollup={rollup})")
+            break
+
+    # --- 4. findings-schema.json declares the optional detection object ---
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "plugin" / "references" /
+         "findings-schema.json").read_text(encoding="utf-8"))
+    det = schema["properties"]["findings"]["items"]["properties"].get("detection")
+    if not isinstance(det, dict):
+        failures.append("case 4: findings-schema.json has no 'detection' property")
+    else:
+        statuses = det.get("properties", {}).get("status", {}).get("enum", [])
+        if sorted(statuses) != ["declares-none-applicable", "names-signal"]:
+            failures.append(f"case 4: detection.status enum wrong: {statuses}")
+        if "status" not in det.get("required", []):
+            failures.append("case 4: detection.status must be required inside the object")
 
     if failures:
         print("FAILURES:")

@@ -140,7 +140,7 @@ def sort_markdown(text: str) -> str:
 
         rows.sort(key=lambda x: x[1])
 
-        # Normalise the separator row to the header's column count: subagents
+        # Normalize the separator row to the header's column count: subagents
         # occasionally emit a delimiter with one cell too many or few, which
         # most renderers turn into a shifted/extra-column table.
         separator = "|" + "|".join("---" for _ in header_cells) + "|"

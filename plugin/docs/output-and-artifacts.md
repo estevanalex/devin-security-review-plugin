@@ -1,23 +1,23 @@
-# Output and artefacts
+# Output and artifacts
 
 ## Generated files
 
-| Artefact | Path | Notes |
+| Artifact | Path | Notes |
 |---|---|---|
-| Report | `<output-dir>/security-review-<YYYYMMDD>-<session_id>.md` | Final Markdown report, named with this run's `session_id` (OUT-1) so two runs on the same day never collide and a reader can quote the run back precisely |
+| Report | `<output-dir>/security-review-<YYYYMMDD>-<session_id>.md` | Final Markdown report, named with this run's `session_id` so two runs on the same day never collide and a reader can quote the run back precisely |
 | Findings register | `<output-dir>/findings.json` | Machine-readable register with stable, content-hash IDs. Fixed-path, reused across runs (see "Session identification" below); its `review` object carries `session_id`. Secret-shaped spans are masked to `<redacted:kind>` on the way out — values only, never paths/keys/IDs |
 | Work directory | `<output-dir>/.work/` | Section files, manifest JSONs, task files, `repo-index.json`, `repo-facts.json`, `history-secrets.json`, `hygiene-facts.json`, and deltas. Fixed-path, reused across runs |
 | Triage baseline (user-owned) | `<repo>/.devin/sec-review/baseline.json` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
 | DFD corrections (user-owned) | `<repo>/.devin/sec-review/dfd-corrections.md` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
-| Exec-call telemetry log | `~/.devin/sec-review/exec-calls.log` | Internal hook telemetry, not a report artefact: one JSON line (`{"ts": <iso8601>, "session": <sentinel session_id>, "program": <command basename>, "kind": <heuristic class>}`) per `exec` tool call observed while the sentinel is armed, truncated by `preflight.py` at each run's start and counted — with a kind/program breakdown — by `finalize_report.py` for the Coverage and Limitations disclosure. Command text is never recorded (it may carry secrets); the classifier is heuristic and errs toward under-flagging. Outside every write-guard root so subagents cannot forge it; line schema in `docs/guardrails.md` |
-| Guard probe receipts | `~/.devin/sec-review/receipts/<session_id>.jsonl` | Internal hook telemetry, not a report artefact: one JSON line per enforced `hook_guard.py` decision while the sentinel is armed — the evidence `sec_review.py`'s guard probe uses to prove the platform dispatched the hook. Line schema in `docs/guardrails.md`; removed by `cleanup_review.py` at session end |
+| Exec-call telemetry log | `~/.devin/sec-review/exec-calls.log` | Internal hook telemetry, not a report artifact: one JSON line (`{"ts": <iso8601>, "session": <sentinel session_id>, "program": <command basename>, "kind": <heuristic class>}`) per `exec` tool call observed while the sentinel is armed, truncated by `preflight.py` at each run's start and counted — with a kind/program breakdown — by `finalize_report.py` for the Coverage and Limitations disclosure. Command text is never recorded (it may carry secrets); the classifier is heuristic and errs toward under-flagging. Outside every write-guard root so subagents cannot forge it; line schema in `docs/guardrails.md` |
+| Guard probe receipts | `~/.devin/sec-review/receipts/<session_id>.jsonl` | Internal hook telemetry, not a report artifact: one JSON line per enforced `hook_guard.py` decision while the sentinel is armed — the evidence `sec_review.py`'s guard probe uses to prove the platform dispatched the hook. Line schema in `docs/guardrails.md`; removed by `cleanup_review.py` at session end |
 
 `<output-dir>` defaults to `<repo>/.devin/sec-review/`. Consider adding `.devin/sec-review/` to `.gitignore`; the plugin will remind you if it is not covered.
 
-## Session identification (OUT-1)
+## Session identification
 
 `.work/` and `findings.json` are deliberately fixed-path and reused across
-runs, because cross-run delta tracking, the Adjudication Tail, and
+runs, because cross-run delta tracking, the Candidates Not Fully Reviewed, and
 `scout_repo.py`'s own `arch-graph-previous.json` diffing all depend on that
 fixed path always holding the most recently completed run's state,
 discoverable without already knowing which run to look for. A re-run
@@ -29,23 +29,23 @@ characters) on every invocation — not derived from `commit_sha`, since two
 runs against the same commit is exactly the case that needs disambiguating.
 It names the report from creation (`security-review-<YYYYMMDD>-<session_id>.md`)
 and appears in the report's metadata header and in `findings.json`'s `review`
-object, so either artefact is traceable back to the exact run that produced
+object, so either artifact is traceable back to the exact run that produced
 it. `baseline.json` and `dfd-corrections.md` are deliberately **not**
 session-scoped: they are per-repository, cross-session, user-owned state
 keyed by stable finding IDs or DFD component names, and scoping them by
 session would orphan every existing decision the moment a new session began.
 
-## Orchestrator artefacts
+## Orchestrator artifacts
 
 Before any subagent runs, `scripts/scout_repo.py` writes `<output-dir>/.work/repo-index.json`
 and `<output-dir>/.work/repo-facts.json`. The index is the first thing the analysis
 subagents read, and the facts file gives them a starting set of security-relevant
 candidates so they do not have to discover the repository shape from scratch.
 
-| Artefact | Path | Purpose |
+| Artifact | Path | Purpose |
 |---|---|---|
-| Repository index | `<output-dir>/.work/repo-index.json` | Categorised, deterministic inventory of every tracked file |
-| Repository facts | `<output-dir>/.work/repo-facts.json` | Extracted security-relevant facts (secrets, credentials, unpinned deps, IaC exposure keys, MFE/runtime settings, API contracts, high-risk code patterns, large/binary files, `symlinks_skipped` — tracked symlinks content scans never follow, each with its repo-declared target). Internal artefact: secret candidates keep raw context for liveness classification; the public copies are masked (below) |
+| Repository index | `<output-dir>/.work/repo-index.json` | Categorized, deterministic inventory of every tracked file |
+| Repository facts | `<output-dir>/.work/repo-facts.json` | Extracted security-relevant facts (secrets, credentials, unpinned deps, IaC exposure keys, MFE/runtime settings, API contracts, high-risk code patterns, large/binary files, `symlinks_skipped` — tracked symlinks content scans never follow, each with its repo-declared target). Internal artifact: secret candidates keep raw context for liveness classification; the public copies are masked (below) |
 | Architecture graph | `<output-dir>/.work/arch-graph.json` | Nodes, assets, edges, actors and controls. Structurally seeded by `scout_repo.py` (Step 0), then enriched in place by `scripts/merge_dfd_graph_edges.py` (Step 2c) with the DFD subagent's `graph_additions` — real runtime edges (`http`/`rpc`/`queue`, one per flow boundary) and `trust_zone`/`internet_facing` refinements `scout_repo.py`'s coarse structural seed cannot produce alone. The shared basis for blast radius and the QA subagent's organic attack-path identification |
 | Architecture graph — previous run | `<output-dir>/.work/arch-graph-previous.json` | The prior run's fully-enriched `arch-graph.json`, preserved by `scout_repo.py` immediately before it is overwritten. Absent on a first run (nothing to preserve); present from the second run onward, since `work_dir` persists across runs |
 | Architecture graph — drift report | `<output-dir>/.work/arch-graph-diff.json` (and `.md`) | Produced by `scripts/diff_graph.py` at Step 2c, from `arch-graph-previous.json` vs. this run's `arch-graph.json`, whenever the former exists: nodes/edges added or removed, and security controls removed or weakened. Run after the DFD graph merge, not immediately after `scout_repo.py`, so both sides of the comparison are enriched to the same degree — otherwise every DFD-contributed edge would read as a spurious "removed" regression on the previous run's already-enriched graph. Absent on a first run. `has_regressions: true` is surfaced in the report's Executive Summary, not buried in a raw node/edge count |
@@ -54,16 +54,16 @@ candidates so they do not have to discover the repository shape from scratch.
 | Diff scope | `<output-dir>/.work/diff-scope.json` | `--since` runs only: the resolved diff basis (explicit ref or upstream merge-base, resolved SHA, changed-file set) and per-group exclusions, written by `preflight.py` and consumed by grouping, task preparation, findings state and the evaluation harness |
 | Business context | `<repo>/.devin/sec-review/context.json` (user-owned; stays in the repo even with `--out`) | Six-state business-context lifecycle (absent/fresh/stale-calendar/stale-drift/inferred/confirmed) produced and maintained by `context_state.py`. `fields.assets[]` entries may declare `criticality` (`crown-jewel`/`standard`/`low`), propagated by `identify_assets.py` onto `arch-graph.json` assets to inform Impact reasoning — prose only, never emitted into `findings.json` |
 | Component groups | `<output-dir>/.work/component-groups.json` | Mapping from group name to component names produced by `group_components.py` |
-| Per-group scoped facts | `<output-dir>/.work/threat-groups/<name>/repo-facts-scoped.json` | Each threat-model group's own slice of `repo-facts.json`'s `secret_candidates`/`high_risk_code_patterns` (the default `--categories`), produced by `scripts/scope_group_facts.py`; every other category is copied through unchanged, and candidates matching no modelled component are duplicated to every group rather than dropped. The script also supports ten further categories via an explicit `--categories` flag, not yet the default pending an `evaluation/` corpus run — see the script's own docstring and `decisions.md`. Optional — a cost optimisation for the per-group fan-out, not a required artefact |
+| Per-group scoped facts | `<output-dir>/.work/threat-groups/<name>/repo-facts-scoped.json` | Each threat-model group's own slice of `repo-facts.json`'s `secret_candidates`/`high_risk_code_patterns` (the default `--categories`), produced by `scripts/scope_group_facts.py`; every other category is copied through unchanged, and candidates matching no modeled component are duplicated to every group rather than dropped. The script also supports ten further categories via an explicit `--categories` flag, not yet the default pending an `evaluation/` corpus run — see the script's own docstring and `decisions.md`. Optional — a cost optimization for the per-group fan-out, not a required artifact |
 | History secrets | `<output-dir>/.work/history-secrets.json` | Secret candidates found in the repository's git history by `scan_history.py`. Includes `commits_total`, `commits_capped`, `max_commits_applied`, `time_capped`, `max_seconds_applied`, `elapsed_seconds`, `patterns_completed`, `patterns_not_started`, and `pattern_timeouts` so a capped or time-bound run is never confused with a clean one |
 | Hygiene facts | `<output-dir>/.work/hygiene-facts.json` | Deployment/config hygiene signals from `scan_hygiene.py` — CI/CD supply-chain posture, package-manager controls, env-example defaults and dead config, TLS-verify-off literals, framework hardening signals and bounded-state heuristics. Every fact carries `polarity` (`risk`/`control`) and `confidence` (`observed`/`candidate`): signals for discovery's deep sweep to confirm against source, never findings themselves. Real `.env` files, key material and tfstate are never read; secret-looking values are masked. Optional — absent output is a stated coverage gap, not a clean scan |
 | Aggregated findings (raw) | `<output-dir>/.work/findings-aggregated.json` | Non-destructive wrapper around all per-group `findings.json` files, produced by `aggregate_threat_groups.py`, with `source_group` metadata |
 | Anchored findings | `<output-dir>/.work/findings-anchored.json` | `findings-aggregated.json` after `scripts/anchor_findings.py` has mapped each finding's evidence to graph nodes/edges and filled `rationale.graph_node` / `rationale.graph_edge` |
 | QA decisions | `<output-dir>/.work/qa-decisions.json` | Subagent-driven QA consolidation decisions consumed by `qa_consolidate_findings.py` |
 | Section plan | `<output-dir>/.work/sections.json` | Canonical section files in report order, produced by `plan_sections.py` for `assemble_report.py` |
-| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run (OUT-11/OUT-21) |
+| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run |
 
-## Subagent artefacts
+## Subagent artifacts
 
 Each subagent writes its section file and a short manifest to the work directory. These manifests carry the machine-readable evidence that drives the rest of the pipeline.
 
@@ -74,7 +74,7 @@ Each subagent writes its section file and a short manifest to the work directory
 | Threat Model QA | `<output-dir>/.work/threat-model-summary.md` | `<output-dir>/.work/threat-model-manifest.json` | Consolidated findings count, ratings, `citations_verified`, `deduplicated_findings`, `correlated_findings`; findings use new `SR-PENDING-*` IDs |
 | Report QA | — | `<output-dir>/.work/report-qa-response.txt` (also returned inline) | `citations_verified`, `candidates_reconciled`, `flows_reconciled`, `summary_pointers_valid` |
 
-Threat modelling is always run per component group, and `scripts/group_components.py`
+Threat modeling is always run per component group, and `scripts/group_components.py`
 excludes test-only components before forming groups. Even single-component repositories
 produce one entry under `threat-groups/`. After all groups return,
 `scripts/verify_threat_groups.py` checks that each group produced
@@ -103,7 +103,7 @@ register before `scripts/list_assessed_without_findings.py` computes the
 component named in a surviving finding's `components[]`/`component` — a mechanical
 set-difference, not a per-component narrative), `scripts/residual_risk_rollup.py`
 computes the Executive Summary's residual-risk roll-up from `findings.json`
-(counts by current `risk_rating` vs expected `risk_after_mitigation` — OUT-10),
+(counts by current `risk_rating` vs expected `risk_after_mitigation`),
 and `assemble_report.py` concatenates everything into the report. There is no deterministic fallback path for consolidation:
 scripts/merge_threat_model.py was retired once mechanical narrative assembly made it
 redundant.
@@ -124,14 +124,14 @@ The Markdown report is produced in this fixed order:
 
 The subagents do not return section text; they write section files and return short manifests. Downstream steps start from verified evidence:
 
-- `repo-index.json` and `repo-facts.json` are produced by `scout_repo.py` and read first by every analysis subagent. The index gives a deterministic, categorised inventory of the repository; the facts file provides seed evidence for secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, runtime security settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files. Use the facts as a starting set and widen the search to confirm and discover related patterns.
+- `repo-index.json` and `repo-facts.json` are produced by `scout_repo.py` and read first by every analysis subagent. The index gives a deterministic, categorized inventory of the repository; the facts file provides seed evidence for secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, runtime security settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files. Use the facts as a starting set and widen the search to confirm and discover related patterns.
 - `component-groups.json` maps each threat-model group to its components. One group is still run for single-component repositories; the orchestrator never skips the per-group path.
-- `repo-facts-scoped.json` (per group, when `scope_group_facts.py` ran successfully) is what each `threat-model-subagent` invocation reads in place of the full `repo-facts.json` for `secret_candidates`/`high_risk_code_patterns` — the same evidence, partitioned by which modelled component's `root_path` contains each candidate, so N component groups are not each paying to read the whole repository's candidate list.
+- `repo-facts-scoped.json` (per group, when `scope_group_facts.py` ran successfully) is what each `threat-model-subagent` invocation reads in place of the full `repo-facts.json` for `secret_candidates`/`high_risk_code_patterns` — the same evidence, partitioned by which modeled component's `root_path` contains each candidate, so N component groups are not each paying to read the whole repository's candidate list.
 - `discovery-manifest.json` carries `security_finding_candidates[]` — each with `control_family`, `confidence`, `evidence[]`, and `question_to_verify` — and `summary_pointers` (Markdown headings to `grep` in `discovery-summary.md`).
 - `discovery-manifest.json` also carries the DFD fields — `flows[]` (source, destination, protocol, data class, boundary classes, `verified` flag, and `candidate_ids`) and `dfd_summary_pointers` for `dfd-summary.md`. There is no separate `dfd-manifest.json`.
 - `threat-model-manifest.json` reports `candidates_processed`, `candidates_confirmed`, `candidates_rejected`, `candidates_unverified`, and `flows_used`.
 - `scripts/verify_threat_groups.py` validates that every group produced the required files and section headings, that manifest counts match `findings.json`, and — once `aggregate_threat_groups.py` has run — that `findings-aggregated.json` contains every per-group finding without loss. With `--merged-section`, it also flags any finding whose `components[]` names a component absent from `component-groups.json`, since that would otherwise be silently invisible to the coverage computation below.
-- `scripts/check_adjudication_coverage.py` runs after `verify_threat_groups.py` and closes a gap that check cannot see: it compares each group's `candidates_processed` against the real `secret_candidates` + `high_risk_code_patterns` count in that group's own `repo-facts-scoped.json`, flagging a **starved group** (nonzero scoped candidates, zero processed) — a manifest can be internally consistent (`processed == confirmed + rejected + unverified`) while having done no work at all, and this is the only check that catches that. A starved group is retried once with its unchanged task file; if still starved, the orchestrator records that fact in the group's `coverage_gaps`, which reaches Scope and Context's Adjudication Tail through the existing aggregation path.
+- `scripts/check_adjudication_coverage.py` runs after `verify_threat_groups.py` and closes a gap that check cannot see: it compares each group's `candidates_processed` against the real `secret_candidates` + `high_risk_code_patterns` count in that group's own `repo-facts-scoped.json`, flagging a **group that processed zero candidates** (nonzero scoped candidates, zero processed) — a manifest can be internally consistent (`processed == confirmed + rejected + unverified`) while having done no work at all, and this is the only check that catches that. Such a group is retried once with its unchanged task file; if it still processes nothing, the orchestrator records that fact in the group's `coverage_gaps`, which reaches Scope and Context's Candidates Not Fully Reviewed through the existing aggregation path.
 - `scripts/aggregate_threat_groups.py` produces the input set for the `threat-model-qa-subagent`.
 - `scripts/findings_state.py` assigns stable IDs and computes delta; `scripts/remap_pending_ids.py` rewrites the Markdown; `scripts/sort_findings.py` sorts the final register; `scripts/list_assessed_without_findings.py` computes which assessed components carry no finding, all before report assembly. If `--previous` names a file that does not exist, `findings_state.py` sets `delta_summary.previous_missing: true` and warns, rather than silently producing a delta indistinguishable from a genuine first run; `scripts/validate_report.py`'s `--findings-delta` check requires the report to disclose this. `--preflight`'s `session_id` is carried into `review.session_id`, the same way `commit_sha`/`plugin_version` already are.
 

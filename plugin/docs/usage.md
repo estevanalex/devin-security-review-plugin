@@ -121,15 +121,15 @@ may carry an optional **`criticality`**:
   `standard` scores the same as no criticality but records that a human
   assessed the asset.
 - **Scope:** prose reasoning only. `criticality` is never emitted into
-  `findings.json`, and absent means current behaviour — existing
+  `findings.json`, and absent means current behavior — existing
   `context.json` files need no changes.
 - **Provenance:** only `context.json` assets may declare it; assets the
   plugin infers or Discovery proposes never carry the field.
 
 ## Exporting findings and inventories
 
-Bundled scripts turn a completed run's artefacts into files for a downstream
-pipeline. None of them touches the network (OUT-14): posting work items,
+Bundled scripts turn a completed run's artifacts into files for a downstream
+pipeline. None of them touches the network: posting work items,
 publishing SARIF or a roll-up, or scanning the SBOM is the consumer's job.
 
 Three consumers read `findings.json`:
@@ -179,7 +179,7 @@ CSAF-VEX output); Dependency-Track, Grype and friends read the same file.
 the `sec-review:usage`/`sec-review:reachable` properties carry the
 richer signal: `imports` (declaration sites) vs `refs` (post-import
 binding references — calls, member access, JSX, `crate::` paths), each
-split `prod`/`test`. That lets the scanner prioritise
+split `prod`/`test`. That lets the scanner prioritize
 vulnerable-and-referenced over vulnerable-and-imported-only over
 vulnerable-and-unseen. That is the intended path for
 dependency-vulnerability coverage, which the review deliberately does not
@@ -238,7 +238,7 @@ non-destructively aggregates, and then consolidates the per-group outputs.
 
 ✓ Preflight — guard self-test passed · 14 files · 3 services · 2 projects
 ▸ Scout — scout_repo.py
-✓ Scout — 14 files categorised · repo-index.json and repo-facts.json written
+✓ Scout — 14 files categorized · repo-index.json and repo-facts.json written
 ▸ Discovery + Data Flow — discovery-subagent (swe-2-max)
 ✓ Discovery + Data Flow — 14 components · 9 entry points · 5 boundaries · 3 secret candidates (1 live) · 11 flows · 4 diagrams · 18 crossings
 ▸ Threat Model — threat-model-subagent (swe-2-max)
@@ -264,4 +264,4 @@ The **orchestrator** — the session running the skill — is expected to be a S
 
 `/session-stats` (alias `/stats`) is the accurate source, and only you can run it. The CLI exposes no quota or usage API to a skill: there is no `devin usage` command, the session store records context tokens rather than cost, and the transcripts that do carry per-step ACU are not reliably written. The orchestrator is therefore **forbidden from stating or estimating any ACU, credit, or currency figure** — a plugin built on refusing unevidenced claims should not attach a guessed number to its own output. Reasoning in `decisions.md`.
 
-Every shipped profile uses a free SWE-2 family model: discovery, DFD, per-group threat modelling and threat-model QA consolidation run on `swe-2-max`; report QA and the `triage` skill run on `swe-2-flash-max`. No paid model is required. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.
+Every shipped profile uses a free SWE-2 family model: discovery, DFD, per-group threat modeling and threat-model QA consolidation run on `swe-2-max`; report QA and the `triage` skill run on `swe-2-flash-max`. No paid model is required. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.

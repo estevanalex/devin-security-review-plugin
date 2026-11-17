@@ -12,7 +12,7 @@ Covers:
   needed) and the never-follow read guards.
 - ``findings_state.in_diff_scope`` — component-level widening via
   ``changed_components`` with anchor-rule fallback.
-- ``finalize_report._detection_rollup`` — the labelled-heuristic
+- ``finalize_report._detection_rollup`` — the labeled-heuristic
   tri-state over ``mitigation.recommendation`` prose.
 - ``preflight._scan_target_agent_config`` — executable vs instruction
   config classification.
@@ -192,7 +192,7 @@ def test_in_diff_scope_fallback_without_components():
     f = _finding("Orders API", "src/sink.py")
     assert not findings_state.in_diff_scope(f, changed_files)
     assert not findings_state.in_diff_scope(f, changed_files, set())
-    # Malformed/empty component normalises to no match -> anchor rule.
+    # Malformed/empty component normalizes to no match -> anchor rule.
     f2 = _finding("", "src/sink.py")
     assert not findings_state.in_diff_scope(f2, changed_files, changed_components={"x"})
 
@@ -212,8 +212,34 @@ def test_detection_rollup_tri_state(tmp_path=None):
                 "Upgrade the dependency to the patched release."}},
         ]}), encoding="utf-8")
         r = finalize_report._detection_rollup(p)
-        assert r == {"total": 3, "names_signal": 1,
-                     "declares_none": 1, "silent": 1}, r
+        # No finding carries the schema detection field, so all three fall
+        # back to prose classification (heur_* provenance).
+        assert r == {"total": 3, "schema_total": 0,
+                     "schema_names_signal": 0, "schema_declares_none": 0,
+                     "heur_total": 3, "heur_names_signal": 1,
+                     "heur_declares_none": 1, "heur_silent": 1}, r
+
+
+def test_detection_rollup_schema_field_wins():
+    """A finding's detection.status is authoritative over its prose."""
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "findings.json"
+        p.write_text(json.dumps({"findings": [
+            # prose says nothing detectable; schema says names-signal
+            {"detection": {"status": "names-signal",
+                           "signal": "audit.ts:88 tenant_mismatch"},
+             "mitigation": {"recommendation": "Upgrade the dependency."}},
+            # prose names a signal; schema declares none applicable
+            {"detection": {"status": "declares-none-applicable",
+                           "justification": "build-time pin"},
+             "mitigation": {"recommendation":
+                 "Alert on the audit log when the event fires."}},
+        ]}), encoding="utf-8")
+        r = finalize_report._detection_rollup(p)
+        assert r["schema_total"] == 2, r
+        assert r["schema_names_signal"] == 1, r
+        assert r["schema_declares_none"] == 1, r
+        assert r["heur_total"] == 0, r
 
 
 def test_detection_rollup_unreadable():

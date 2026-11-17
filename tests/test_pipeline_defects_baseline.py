@@ -15,7 +15,7 @@ Asserts:
    heading -- a long register pushed the existing block past the window and
    the insert duplicated it on 3/5 baseline runs. The counter-case (block
    genuinely absent) must still insert, once, at the section end.
-3. verify_manifest.py --repair normalises double-encoded (cp1252) mojibake
+3. verify_manifest.py --repair normalizes double-encoded (cp1252) mojibake
    in manifest string values -- the discovery manifest's pointer strings
    emitted "\u00e2\u20ac\u201d" for an em dash on the agentic-langgraph run,
    so validate_report's pointer check could never match them.
@@ -186,7 +186,7 @@ def test_manifest_mojibake_repaired(tmp: Path) -> None:
     # discovery subagent emitted summary_pointers/dfd_summary_pointers with
     # double-encoded em dashes ("\u00e2\u20ac\u201d" instead of "—"), so the
     # headings never matched the report and validate_report warned. Under
-    # --repair the manifest must be normalised in place.
+    # --repair the manifest must be normalized in place.
     section = tmp / "discovery-summary.md"
     section.write_text("## Architecture Discovery\n", encoding="utf-8")
     manifest_path = tmp / "discovery-manifest.json"
@@ -235,7 +235,7 @@ def test_mnf_line_scoped_anchors(tmp: Path) -> None:
     assert evaluate._finding_matches_mnf(finding, {
         "defect_class": "sql-injection-sink",
         "anchor": "src/OrderRepository.cs:44"})
-    # File-level (unscoped) anchors keep their old behaviour.
+    # File-level (unscoped) anchors keep their old behavior.
     assert evaluate._finding_matches_mnf(finding, {
         "defect_class": "sql-injection-sink",
         "anchor": "src/OrderRepository.cs"})

@@ -174,7 +174,7 @@ def _is_separator(line: str) -> bool:
 
 
 def _normalise_report_tables(report_path: Path) -> int:
-    """Normalise every Markdown table's data rows to its header width.
+    """Normalize every Markdown table's data rows to its header width.
 
     Section authors regularly emit rows with a stray unescaped pipe (too many
     cells) or a truncated row (too few) -- validate_report.py then fails the
@@ -211,7 +211,7 @@ def _normalise_report_tables(report_path: Path) -> int:
         i = j
     if fixed:
         report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"[finalize_report] normalised {fixed} table row(s) to header "
+        print(f"[finalize_report] normalized {fixed} table row(s) to header "
               f"width in {report_path.name}")
     return fixed
 
@@ -350,10 +350,11 @@ def _insert_exec_telemetry(appendix_path: Path,
     return True
 
 
-# Detection-guidance roll-up (#27). The detection clause lives in
-# `mitigation.recommendation` prose (references/evidence-rules.md
-# "Detection guidance"); there is no schema field, so this classification
-# is a labelled heuristic over that prose, not a verified count.
+# Detection-guidance roll-up (#27, schema field added later). A finding's
+# optional `detection.status` (findings-schema.json) is authoritative when
+# present; findings without it fall back to classifying the detection
+# clause in `mitigation.recommendation` prose (references/evidence-rules.md
+# "Detection guidance") — a labeled heuristic, not a verified count.
 _DECLARES_NONE_RE = re.compile(
     r"(?i)\bno detection\b|\bnot applicable\b|"
     r"\bno\s+(?:detection\s+)?(?:surface|telemetry|logging|signal|observable)"
@@ -369,13 +370,17 @@ _NAMES_SIGNAL_RE = re.compile(
 
 
 def _detection_rollup(findings_path: Path) -> dict | None:
-    """Classify every finding's mitigation prose into the detection
-    tri-state: ``names-signal`` / ``declares-none-applicable`` / ``silent``.
+    """Classify every finding's detection guidance into the tri-state:
+    ``names-signal`` / ``declares-none-applicable`` / ``silent``.
 
-    Returns ``None`` when the findings file cannot be read — the caller
-    then omits the paragraph rather than fabricating counts. The
-    classification is explicitly heuristic (prose parsing is fragile);
-    the rendered paragraph says so.
+    A finding's schema-level ``detection.status`` wins when present and
+    valid; otherwise its ``mitigation.recommendation`` prose is classified
+    by the heuristic regexes below. Returns counts split by provenance —
+    ``schema_*`` for field-declared findings, ``heur_*`` for prose-classified
+    ones — so the rendered paragraph can say exactly what is verified and
+    what is heuristic. Returns ``None`` when the findings file cannot be
+    read — the caller then omits the paragraph rather than fabricating
+    counts.
     """
     try:
         data = json.loads(findings_path.read_text(encoding="utf-8"))
@@ -384,25 +389,37 @@ def _detection_rollup(findings_path: Path) -> dict | None:
     findings = data.get("findings")
     if not isinstance(findings, list):
         return None
-    counts = Counter()
+    schema_counts = Counter()
+    heur_counts = Counter()
+    total = 0
     for f in findings:
         if not isinstance(f, dict):
+            continue
+        total += 1
+        det = f.get("detection")
+        status = det.get("status") if isinstance(det, dict) else None
+        if status in ("names-signal", "declares-none-applicable"):
+            schema_counts[status] += 1
             continue
         mitigation = f.get("mitigation")
         text = ""
         if isinstance(mitigation, dict):
             text = str(mitigation.get("recommendation") or "")
         if _DECLARES_NONE_RE.search(text):
-            counts["declares-none-applicable"] += 1
+            heur_counts["declares-none-applicable"] += 1
         elif _NAMES_SIGNAL_RE.search(text):
-            counts["names-signal"] += 1
+            heur_counts["names-signal"] += 1
         else:
-            counts["silent"] += 1
+            heur_counts["silent"] += 1
     return {
-        "total": len([f for f in findings if isinstance(f, dict)]),
-        "names_signal": counts["names-signal"],
-        "declares_none": counts["declares-none-applicable"],
-        "silent": counts["silent"],
+        "total": total,
+        "schema_total": sum(schema_counts.values()),
+        "schema_names_signal": schema_counts["names-signal"],
+        "schema_declares_none": schema_counts["declares-none-applicable"],
+        "heur_total": sum(heur_counts.values()),
+        "heur_names_signal": heur_counts["names-signal"],
+        "heur_declares_none": heur_counts["declares-none-applicable"],
+        "heur_silent": heur_counts["silent"],
     }
 
 
@@ -467,19 +484,46 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     if rollup is not None:
         n = rollup["total"]
         noun = "finding" if n == 1 else "findings"
-        fragments.append(
-            "**Detection coverage (heuristic).** Of **" + str(n) + "** " + noun
-            + " in the register, **" + str(rollup["names_signal"]) + "** name "
-            "a concrete detection signal in their mitigation prose, **"
-            + str(rollup["declares_none"]) + "** explicitly declare that no "
-            "detection surface applies, and **" + str(rollup["silent"]) + "** "
-            "carry no detection clause at all. This roll-up is a heuristic "
-            "over `mitigation.recommendation` prose — it is fragile by "
-            "nature and is not a verified count; a schema-level detection "
-            "field is the tracked improvement. Cryptographic properties — "
-            "algorithm choice, key management, protocol strength — were "
-            "**not assessed** in this review."
-        )
+        schema_n = rollup["schema_total"]
+        crypto = (" Cryptographic properties — algorithm choice, key "
+                  "management, protocol strength — were **not assessed** in "
+                  "this review.")
+        if schema_n == n:
+            fragments.append(
+                "**Detection coverage (schema-verified).** All **" + str(n)
+                + "** " + noun + " declare detection guidance in the "
+                "`detection` schema field: **" + str(rollup["schema_names_signal"])
+                + "** name a concrete detection signal and **"
+                + str(rollup["schema_declares_none"])
+                + "** explicitly declare that no detection surface applies."
+                + crypto
+            )
+        elif schema_n:
+            heur_n = rollup["heur_total"]
+            fragments.append(
+                "**Detection coverage (mixed).** **" + str(schema_n) + "** of **"
+                + str(n) + "** " + noun + " carry the schema `detection` field "
+                "(verified counts); the remaining **" + str(heur_n)
+                + "** were classified heuristically from `mitigation.recommendation` "
+                "prose — **" + str(rollup["heur_names_signal"]) + "** name a signal, "
+                "**" + str(rollup["heur_declares_none"])
+                + "** declare none applicable, and **" + str(rollup["heur_silent"])
+                + "** carry no detection clause. The prose half is a heuristic "
+                "and is not a verified count." + crypto
+            )
+        else:
+            fragments.append(
+                "**Detection coverage (heuristic).** Of **" + str(n) + "** " + noun
+                + " in the register, **" + str(rollup["heur_names_signal"]) + "** name "
+                "a concrete detection signal in their mitigation prose, **"
+                + str(rollup["heur_declares_none"]) + "** explicitly declare that no "
+                "detection surface applies, and **" + str(rollup["heur_silent"]) + "** "
+                "carry no detection clause at all. This roll-up is a heuristic "
+                "over `mitigation.recommendation` prose — it is fragile by "
+                "nature and is not a verified count; only findings carrying "
+                "the `detection` schema field are counted deterministically."
+                + crypto
+            )
 
     facts = _coverage_facts(work_dir)
     fact_parts: list[str] = []
@@ -493,7 +537,7 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
         fact_parts.append(
             f"**{facts['symlink_count']}** tracked symlink(s) were skipped "
             "by content scans — links are never followed outside the "
-            "reviewed tree, so their targets were not analysed: "
+            "reviewed tree, so their targets were not analyzed: "
             + (shown + more if shown else "(paths withheld)")
             + "."
         )
@@ -522,10 +566,117 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     return True
 
 
+def _agent_models(plugin_root: Path) -> dict[str, str]:
+    """Map agent profile name -> declared `model:` frontmatter value."""
+    models: dict[str, str] = {}
+    agents_dir = plugin_root / "agents"
+    if not agents_dir.is_dir():
+        return models
+    for agent_md in agents_dir.glob("*.md"):
+        try:
+            head = agent_md.read_text(encoding="utf-8")[:2000]
+        except OSError:
+            continue
+        for line in head.splitlines():
+            if line.startswith("model:"):
+                value = line.split(":", 1)[1].strip().strip('"').strip("'")
+                if value:
+                    models[agent_md.stem] = value
+                break
+    return models
+
+
+def _stamp_model_used(work_dir: Path, out_dir: Path, plugin_root: Path) -> None:
+    """Backfill `model_used` on manifests whose subagent wrote 'unknown'.
+
+    Subagents cannot reliably name their own model; the profile frontmatter
+    declares it, so stamp the declared value where the field is missing or
+    'unknown'. Only files whose contract specifies model_used are touched.
+    """
+    models = _agent_models(plugin_root)
+    if not models:
+        return
+    targets: list[tuple[Path, str]] = [
+        (work_dir / "discovery-manifest.json", "discovery-subagent"),
+        (work_dir / "threat-model-manifest.json", "threat-model-qa-subagent"),
+        (out_dir / "threat-model-manifest.json", "threat-model-qa-subagent"),
+    ]
+    groups_dir = work_dir / "threat-groups"
+    if groups_dir.is_dir():
+        for manifest in sorted(groups_dir.glob("*/threat-model-manifest.json")):
+            targets.append((manifest, "threat-model-subagent"))
+    for path, profile in targets:
+        model = models.get(profile)
+        if not model or not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        current = data.get("model_used")
+        if current in (None, "", "unknown"):
+            data["model_used"] = model
+            try:
+                path.write_text(json.dumps(data, indent=2) + "\n",
+                                encoding="utf-8")
+            except OSError:
+                pass
+
+
+def _count_pipes(line: str) -> int:
+    return len(re.findall(r"(?<!\\)\|", line))
+
+
+def _is_delim_row(line: str) -> bool:
+    s = line.strip()
+    return (s.startswith("|") and s.endswith("|")
+            and set(s) <= set("|-: ") and "-" in s)
+
+
+def _masked_table_problems(report_path: Path) -> list[str]:
+    """Rows whose unescaped pipe count differs from their table's header.
+
+    Such a row renders as literal text, not a table. Runs immediately after
+    mask_text so a masking-induced break fails here with line numbers rather
+    than surfacing as an unexplained QA-gate defect later.
+    """
+    try:
+        lines = report_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    problems: list[str] = []
+    in_fence = False
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            i += 1
+            continue
+        if in_fence or not line.lstrip().startswith("|"):
+            i += 1
+            continue
+        if i + 1 >= len(lines) or not _is_delim_row(lines[i + 1]):
+            i += 1
+            continue
+        expected = _count_pipes(line)
+        j = i + 2
+        while j < len(lines) and lines[j].lstrip().startswith("|"):
+            if _count_pipes(lines[j]) != expected:
+                problems.append(
+                    f"line {j + 1}: pipe count differs from table header "
+                    f"({lines[j].strip()[:80]})")
+            j += 1
+        i = j
+    return problems[:5]
+
+
 def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
     """Copy the final register and related manifests to the output directory.
 
-    Every JSON artefact is passed through ``mask_jsonable`` on the way out:
+    Every JSON artifact is passed through ``mask_jsonable`` on the way out:
     ``repo-facts.json`` stays raw internal evidence (liveness
     classification needs the context), but the public copies — findings,
     threat-model manifest, QA decisions — never carry a reproduced secret
@@ -603,7 +754,7 @@ def main(argv: list[str] | None = None) -> int:
         if threat_model_path.is_file():
             _insert_components_without_findings(threat_model_path, components_without_findings)
 
-    # 4. Residual-risk roll-up into the Executive Summary (OUT-10).
+    # 4. Residual-risk roll-up into the Executive Summary.
     rollup_md = work_dir / "risk-rollup.md"
     rollup_cmd = [
         sys.executable, str(scripts / "residual_risk_rollup.py"),
@@ -623,11 +774,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4c. Coverage facts + detection roll-up into the same subsection —
     # symlink skips, scope notes, the heuristic detection tri-state and the
-    # cryptographic-properties sentence, all read from artefacts at
+    # cryptographic-properties sentence, all read from artifacts at
     # assembly time so re-assembly refreshes them.
     _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
 
-    # 5. Copy final artifacts to out_dir.
+    # 5. Stamp model_used on manifests, then copy final artifacts.
+    _stamp_model_used(work_dir, out_dir, plugin_root)
     _copy_artifacts(work_dir, out_dir, findings)
 
     # 6. Build sections.json.
@@ -650,11 +802,11 @@ def main(argv: list[str] | None = None) -> int:
     if _run(assemble_cmd, "assemble_report") != 0:
         return 1
 
-    # 7a. Normalise table row widths before the QA gate scores them.
+    # 7a. Normalize table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
 
     # 7a2. Secret-value masking on the assembled report — the public
-    # artefact never carries a reproduced secret value. Runs before the QA
+    # artifact never carries a reproduced secret value. Runs before the QA
     # gate so validate_report compares masked report prose against the
     # masked findings.json copy consistently.
     try:
@@ -666,6 +818,31 @@ def main(argv: list[str] | None = None) -> int:
         _err(f"could not mask report prose: {exc}")
         return 1
 
+    # 7a3. Post-mask table integrity — fail here with line numbers if
+    # masking broke a table row, before the QA gate runs.
+    table_problems = _masked_table_problems(report_path)
+    if table_problems:
+        _err("mask_text broke Markdown table structure:\n  "
+             + "\n  ".join(table_problems))
+        return 1
+
+    # 7a4. Post-mask citation gate on the shipped findings.json copy —
+    # mask_jsonable can alter evidence strings, so validate the masked
+    # artifact itself, not the work-dir original. qa_consolidate_findings.py
+    # already checked pre-mask; this is the last deterministic checkpoint
+    # before validate_report scores the report.
+    findings_out = out_dir / "findings.json"
+    if findings_out.is_file():
+        cite_cmd = [
+            sys.executable, str(scripts / "validate_citations.py"),
+            "--findings", str(findings_out), "--repo", str(repo),
+        ]
+        cite = subprocess.run(cite_cmd, capture_output=True, text=True)
+        if cite.returncode != 0:
+            _err("citation validation failed on the masked findings.json:\n"
+                 + (cite.stdout or cite.stderr).strip())
+            return 1
+
     # 7b. Normalize manifest count fields so model-emitted floats like 1.0 are
     # stored as integers before the QA gate checks them.
     threat_model_manifest = out_dir / "threat-model-manifest.json"
@@ -676,7 +853,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         _run(norm_cmd, "normalize_manifest_counts")
 
-    # 8. Run QA gate.  Pass every optional artefact that may exist; validate_report
+    # 8. Run QA gate.  Pass every optional artifact that may exist; validate_report
     # degrades each corresponding check to a warning when the file is absent.
     if not args.no_validate:
         validate_cmd = [
