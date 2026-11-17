@@ -4,15 +4,6 @@ version: "0.3.1"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: >
-  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
-  v0.3.0 — `targeted-sast-checklists.md` reference added
-  for candidate adjudication; `unbounded-state-growth` and
-  `unbounded-payload-size` join the defect-class vocabulary.
-  v0.2.0 — Mitigations must carry detection guidance; Impact reasoning
-  consumes declared asset `criticality`; `verification` hints may cite
-  pinned ASVS 5.0.0 requirement IDs.
-  v0.1.0 — Initial release.
 chains: []
 description: >
   Step 3 of the security architecture review — threat modeling and findings
@@ -44,7 +35,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `work_dir` | The only directory you may write to |
 | `repo_index_path` | `<work_dir>/repo-index.json` produced by `scout_repo.py` |
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts — the full, repo-wide file |
-| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`: it is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped), every other category unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimization did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimization, not a required input |
+| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`. It is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped); every other category is unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimization did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimization, not a required input |
 | `mode` | `"full"` or `"sampled"` |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `discovery_summary_path` | Step 1 output — the Architecture Discovery section |

@@ -4,14 +4,6 @@ version: "0.3.1"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
-changelog: >
-  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
-  v0.3.0 — No functional changes; version synchronised
-  with the plugin release.
-  v0.2.0 — `--sampled` flag for forced sampled mode; guard-presence probe
-  abort handling; the Appendix spec gains the dependency-vulnerability
-  and exec-call telemetry disclosures.
-  v0.1.0 — Initial release.
 chains: []
 description: >
   Run a static, design-time security architecture review and threat model against a
@@ -94,7 +86,7 @@ without `--force`.
 | `done` | The run is finished. Follow `tell_user` — it lists exactly what to report. |
 
 Never re-order, skip, or substitute actions. The driver detects missing
-artifacts, retries starved/missing groups once, recovers inline-returned
+artifacts, retries groups that processed zero candidates or are missing once, recovers inline-returned
 sections via `persist_subagent_output.py`, and records every degradation in
 `notes` (which it feeds back to you in the `write_files` action's
 `notes_for_appendix`). If a step genuinely cannot run, call `done` with the

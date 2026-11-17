@@ -58,7 +58,7 @@ the mode-specific subsections below. -->
 ### Deferred Units
 ### Platform Assumptions
 <!-- Copied verbatim by the orchestrator from Architecture Discovery's
-"Deployment and Configuration Plane" table 4 (agents/discovery-subagent.md) --
+"Deployment and Configuration Plane" section's platform-assumptions table (agents/discovery-subagent.md) --
 this is the one subsection of Scope and Context sourced from a subagent's own
 table rather than a manifest field, because platform assumptions have no
 structured manifest representation (only a scalar count does). Because it is

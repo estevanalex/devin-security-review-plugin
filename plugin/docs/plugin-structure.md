@@ -2,7 +2,7 @@
 
 ## How it works
 
-A thin orchestrator skill (`skills/review/SKILL.md`) drives the pipeline by executing typed actions emitted by `scripts/sec_review.py` — a deterministic state machine that owns step sequencing, task-file rendering, and failure recovery (missing subagent outputs, starved/missing groups, the QA consolidation fallback). The orchestrator chains three analysis subagents plus a read-only QA subagent — the discovery subagent owns both the Architecture Discovery and Data Flow Diagrams sections (one merged `discovery-manifest.json` carries both). Each analysis subagent writes its own section file and returns only a short manifest, so the orchestrator never holds full section text in context — this is what keeps large repositories tractable.
+A thin orchestrator skill (`skills/review/SKILL.md`) drives the pipeline by executing typed actions emitted by `scripts/sec_review.py` — a deterministic state machine that owns step sequencing, task-file rendering, and failure recovery (missing subagent outputs, groups that processed zero candidates, the QA consolidation fallback). The orchestrator chains three analysis subagents plus a read-only QA subagent — the discovery subagent owns both the Architecture Discovery and Data Flow Diagrams sections (one merged `discovery-manifest.json` carries both). Each analysis subagent writes its own section file and returns only a short manifest, so the orchestrator never holds full section text in context — this is what keeps large repositories tractable.
 
 The driver emits `call_subagent` actions carrying the `run_subagent` profile
 (`discovery-subagent`, `threat-model-subagent`, `threat-model-qa-subagent`, `report-qa-subagent`).
@@ -32,7 +32,7 @@ preflight (guard + exec-telemetry install, self-test, matcher coverage, scale tr
   -> merge_dfd_graph_edges.py -> identify_assets.py -> seed_controls_actors.py -> diff_graph.py (drift vs previous run)
   -> group_components.py -> scope_group_facts.py -> prepare_threat_tasks.py + scope_graph.py (per-group tasks/scoped graphs)
   -> Threat Model (per group, swe-2-max)
-  -> verify_threat_groups.py -> check_adjudication_coverage.py (starved-group retry)
+  -> verify_threat_groups.py -> check_adjudication_coverage.py (zero-candidate retry)
   -> merge_threat_graph_annotations.py -> aggregate_threat_groups.py -> anchor_findings.py
   -> Threat Model QA (consolidation, swe-2-max)
   -> repair_citations.py
@@ -75,7 +75,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/prepare_threat_tasks.py` | Write one `threat-model-task.json` per group, pointing at its scoped graph |
 | `scripts/group_components.py` | Split the discovery component inventory into per-group modeling sets and exclude test-only components |
 | `scripts/verify_threat_groups.py` | Validate that every group produced required outputs; reconcile manifest counts against findings; with `--merged-section`, flag findings naming components absent from `component-groups.json` |
-| `scripts/check_adjudication_coverage.py` | Detect starved groups (nonzero scoped candidates, zero processed) and retry once |
+| `scripts/check_adjudication_coverage.py` | Detect groups that processed zero candidates (nonzero scoped candidates, zero processed) and retry once |
 | `scripts/aggregate_threat_groups.py` | Non-destructively collect per-group `findings.json` and threat-model summaries |
 | `scripts/anchor_findings.py` | Map finding evidence to graph nodes/edges and fill `rationale.graph_node` / `rationale.graph_edge` |
 | `scripts/qa_consolidate_findings.py` | Apply `qa-decisions.json` to produce the final `findings.json` and summary |

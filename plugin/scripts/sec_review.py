@@ -36,7 +36,7 @@ Actions emitted:
 
 Failure recovery is driver-detected: a subagent step
 whose ``writes`` are missing after ``done`` triggers a persist_subagent_output
-recovery action; starved threat-model groups are re-invoked once then noted;
+recovery action; threat-model groups that processed zero candidates are re-invoked once then noted;
 a missing consolidated findings.json triggers the qa_consolidate fallback.
 None of this is described to the orchestrator -- it just executes actions.
 
@@ -1046,15 +1046,17 @@ def compute_action(state: dict) -> dict:
                           + len(scoped.get("high_risk_code_patterns") or []))
                 gaps = manifest.setdefault("coverage_gaps", [])
                 gaps.append(f"{n_cand} scoped candidates remain "
-                            "unadjudicated after one retry (starved group).")
+                            "unadjudicated after one retry; the group processed "
+                            "zero candidates.")
                 try:
                     mpath.write_text(json.dumps(manifest, indent=2) + "\n",
                                      encoding="utf-8")
                 except OSError as exc:
                     _note(state, f"could not record coverage_gaps for "
                                  f"{name}: {exc}")
-                _note(state, f"threat group '{name}' still starved after one "
-                             "retry — recorded in coverage_gaps")
+                _note(state, f"threat group '{name}' still processed zero "
+                             "candidates after one retry — recorded in "
+                             "coverage_gaps")
                 state["done"][f"{rkey}-noted"] = {"ts": _now()}
                 return compute_action(state)
             continue
@@ -1074,7 +1076,7 @@ def compute_action(state: dict) -> dict:
         batch = retry_pending[:SUBAGENT_BATCH]
         return {"action": "call_subagents", "id": "starved_retries",
                 "calls": batch,
-                "note": "starved-group retries — same task files, one "
+                "note": "zero-candidate retries — same task files, one "
                         "subagent each, once only"
                         + (f" ({len(retry_pending) - len(batch)} more queued"
                            " for the next batch)"
@@ -1389,7 +1391,7 @@ def compute_action(state: dict) -> dict:
                              "Limitations (not-present / declared-only / "
                              "sampled, each with method or n-of-N basis; plus "
                              "the dependency-vulnerability disclosure per "
-                             "references/report-template.md — dep-vuln "
+                             "references/report-template.md — dependency-vulnerability "
                              "classes out of scope, no advisory feed; "
                              "package inventory captured in arch-graph.json; "
                              "SBOM export + downstream scanner is the intended "

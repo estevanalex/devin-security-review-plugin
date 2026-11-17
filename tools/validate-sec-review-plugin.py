@@ -290,8 +290,6 @@ def validate_skills(plugin_version):
                     f"{rel}: version {version} differs from plugin.json {plugin_version} "
                     "-- intentional only if this skill did not change"
                 )
-        if not fm.get("changelog"):
-            warn(f"{rel}: no changelog entry")
 
     return versions
 

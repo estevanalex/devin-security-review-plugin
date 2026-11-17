@@ -10,7 +10,7 @@ Walks the non-interactive state machine end-to-end with synthetic artifacts
    declared writes are missing emits a ``persist_subagent_output`` recovery
    action, then degrades with a note instead of stalling.
 3. Starved-group handling: a group with scoped candidates and
-   ``candidates_processed: 0`` gets one re-invocation; if still starved, the
+   ``candidates_processed: 0`` gets one re-invocation; if it still processes zero candidates, the
    driver appends the ``coverage_gaps`` line itself and proceeds.
 4. ``init`` refuses to overwrite an existing driver state without --force.
 
@@ -350,7 +350,7 @@ def test_starved_group_retry_and_coverage_gap() -> None:
         manifest = json.loads(
             (gdir / "threat-model-manifest.json").read_text())
         assert manifest.get("coverage_gaps"), manifest
-        assert "starved" in manifest["coverage_gaps"][0]
+        assert "zero candidates" in manifest["coverage_gaps"][0]
 
 
 def test_single_group_fast_path() -> None:
