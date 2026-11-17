@@ -2,7 +2,7 @@
 
 | | | |
 |---|---|---|
-| Plugin | `security-architecture-review` | 0.3.1 |
+| Plugin | `security-architecture-review` | 0.4.0 |
 | Purpose | Static, design-time security architecture review and threat modeling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams, plus optional SARIF, CycloneDX SBOM, Azure Boards payloads and portfolio roll-up exports | |
 

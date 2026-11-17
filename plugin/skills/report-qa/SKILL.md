@@ -1,6 +1,6 @@
 ---
 name: report-qa
-version: "0.3.1"
+version: "0.4.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"

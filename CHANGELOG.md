@@ -1,5 +1,52 @@
 # Changelog
 
+## v0.4.0 — Language simplification: US English, plainer report contract, de-duplicated instructions
+
+A repo-wide readability pass over the shipped skill/agent prose and the
+report contract. No pipeline mechanism changed; `findings.json`,
+`arch-graph.json`, attack-path IDs and all machine-readable contracts are
+unchanged except where noted.
+
+**Report contract (OUT-10/OUT-16/OUT-17 surfaces updated in
+`security-architecture-review-plugin-requirements.md`):**
+
+- Cryptic subsection headings renamed to plain English:
+  Adjudication Tail → Candidates Not Fully Reviewed, Confirmation Age →
+  Business Context Age, Deferred Units → Deferred Work, Secrets and
+  Credential Material → Secrets and Credentials, and MFE / Shared
+  Runtime Flows → Micro-Frontend / Shared Runtime Flows.
+- Column headers clarified: the inventory's first column is `Component`
+  (was `Surface`); the tenancy table's result column is
+  `Tenant Isolation Result` (was `Negative Test Result`), and the test
+  itself is now called the "tenant isolation test" in prose. The
+  `tenancy_negative_test` manifest field is unchanged.
+- The Findings Register is followed by an actor key — one plain-English
+  line per canonical actor ID used, drawn from `threat-actors.md`.
+
+**Prose and instruction cleanup:**
+
+- All shipped prose is now US English ("artifacts", "authorization",
+  "behavior", "modeling", ...); code identifiers and schema enums are
+  unchanged. Agent profiles state the convention explicitly.
+- `OUT-*` requirement markers removed from all shipped files — they were
+  dangling pointers for installed-plugin readers; prose now says "the
+  contract". Dev-side files keep their markers.
+- De-duplication: "subject families" renamed to **control families**
+  (the taxonomy's own term) with the duplicated ten-name list removed;
+  the test-only marker rules now live once in
+  `references/test-scope.md` (enforcement: `group_components.py`); the
+  framework-by-component-type table is canonical in
+  `references/frameworks/README.md`; the identical "Untrusted content"
+  block in all four agent profiles is compressed; per-skill
+  `changelog:` frontmatter removed (it duplicated CHANGELOG.md).
+- Editorial fixes: "kill chain" → "attack path", "dep-vuln" →
+  "dependency-vulnerability", "starved group" → "group that processed
+  zero candidates" in prose (the `starved_groups` manifest field is
+  unchanged), positional "table 4" reference named, duplicated
+  requirement citations removed, worst long sentences split.
+
+See `decisions.md` §23–24 for rationale.
+
 ## v0.3.1 — Preflight hook-probe fix
 
 - **Preflight no longer fails every run.** `preflight.py`'s hook
