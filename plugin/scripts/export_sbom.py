@@ -49,16 +49,45 @@ Mapping
   `dependsOn` links. Edges from first-party nodes (manifests, components)
   cannot be expressed -- their target is not a component -- so they are
   dropped; directness still rides on `sec-review:direct`.
+* `dep_kind` -> `sec-review:dep-kind` property (`prod` / `dev` /
+  `optional` / `transitive`, verbatim), emitted only when the graph
+  carries it. `--exclude-dev` drops `dep_kind == "dev"` components and
+  any dependency edges that referenced them; transitive packages stay --
+  pruning dev-only transitives would need reachability analysis the
+  exporter deliberately does not attempt.
+* `hashes` -> CycloneDX `component.hashes`, passed through in the
+  `{alg, content}` shape arch-graph.json records (hex-encoded content).
+* `usage` -> `component.evidence.occurrences` (import-site file paths,
+  the standard CycloneDX field downstream tools like OWASP dep-scan
+  read to build their `direct_purls` set) plus a `sec-review:usage`
+  property carrying the full nested object harvested by
+  `scout_repo.py`: `imports` (declaration sites) and `refs`
+  (post-import binding references -- calls, member access, JSX), each
+  split into `prod`/`test` buckets by path convention, with bounded
+  `path:line` `sites` and `total` counts. Name-level and best-effort:
+  dynamic loading is invisible and Rust trait-method calls carry no
+  crate marker, so absence never proves non-use.
+* Reachability: every component with non-empty `usage` seeds a
+  forward walk over the `dependsOn` graph, so dependencies of used
+  packages are marked reachable too. Emitted as
+  `sec-review:reachable` = `"true"` only -- the property is never
+  `"false"`, because an incomplete dep graph cannot prove a package is
+  unused. This is the prioritisation signal downstream scanners
+  combine with advisory data ("vulnerable AND reachable" first);
+  dep-scan's slicers remain the authority on true call-graph
+  reachability.
 
 Output shape
 ------------
 CycloneDX 1.5 (`bomFormat`/`specVersion`/`version`), `metadata.component`
 names the reviewed repository (directory basename; `commit_sha` as its
-version when the graph carries one), `metadata.timestamp` copies the
-graph's `generated_at`. `components[]` and `dependencies[]` are sorted by
-`bom-ref`/`ref`, `dependsOn` lists are sorted, and every component bom-ref
-appears exactly once in `dependencies[]` -- so two runs over the same
-graph are byte-identical. The emitted profile is documented in
+version when the graph carries one). No wall-clock field is emitted --
+`metadata.timestamp` is deliberately absent so two runs over the same
+repository state produce byte-identical SBOMs even when the graphs'
+`generated_at` values differ (reproducible, not merely deterministic).
+`components[]` and `dependencies[]` are sorted by `bom-ref`/`ref`,
+`dependsOn` lists are sorted, and every component bom-ref appears exactly
+once in `dependencies[]`. The emitted profile is documented in
 `references/sbom-schema.json`; conformance to the full spec is defined by
 https://cyclonedx.org/schema/bom-1.5.schema.json (not vendored).
 
@@ -202,6 +231,12 @@ def _collect_packages(graph: dict) -> list:
             "version": str(coords.get("version") or ""),
             "direct": coords.get("direct") if isinstance(
                 coords.get("direct"), bool) else None,
+            "dep_kind": (
+                str(coords.get("dep_kind")).strip()
+                if coords.get("dep_kind") not in (None, "") else None
+            ),
+            "hashes": _clean_hashes(coords.get("hashes")),
+            "usage": _clean_usage(coords.get("usage")),
             "resolved_via": [
                 str(item) for item in resolved_via
                 if isinstance(item, (str, int, float))
@@ -220,8 +255,89 @@ def _repo_name(repo_path: str) -> str:
     return name or "reviewed-repository"
 
 
-def to_sbom(graph: dict) -> tuple:
+def _clean_hashes(raw) -> list:
+    """Pass through well-formed CycloneDX hash objects ({alg, content}
+    strings), sorted for canonical output. Anything else is dropped --
+    a malformed hash is worse than none for downstream verification."""
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        alg = item.get("alg")
+        content = item.get("content")
+        if isinstance(alg, str) and alg and isinstance(content, str) and content:
+            out.append({"alg": alg, "content": content})
+    return sorted(out, key=lambda h: (h["alg"], h["content"]))
+
+
+_USAGE_MAX_SITES = 50
+
+
+def _clean_usage(raw) -> dict:
+    """Validate the ``package_coordinates.usage`` shape:
+    ``{imports|refs: {prod|test: {sites: [str], total: int}, total:
+    int}}``. Malformed buckets are dropped; sites are deduplicated,
+    sorted and bounded so output stays deterministic and small."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict = {}
+    for kind in ("imports", "refs"):
+        kb = raw.get(kind)
+        if not isinstance(kb, dict):
+            continue
+        kind_obj: dict = {}
+        kind_total = 0
+        for bucket in ("prod", "test"):
+            slot = kb.get(bucket)
+            if not isinstance(slot, dict):
+                continue
+            total = slot.get("total")
+            if (not isinstance(total, int)
+                    or isinstance(total, bool) or total < 0):
+                total = 0
+            sites = slot.get("sites")
+            site_list = (
+                sorted({str(s) for s in sites if isinstance(s, str)})
+                [: _USAGE_MAX_SITES]
+                if isinstance(sites, list) else []
+            )
+            if total or site_list:
+                kind_obj[bucket] = {"sites": site_list, "total": total}
+                kind_total += total
+        if kind_obj:
+            kind_obj["total"] = kind_total
+            out[kind] = kind_obj
+    return out
+
+
+def _usage_locations(usage: dict) -> list:
+    """Distinct repo-relative file paths from a component's import
+    citations -- the `evidence.occurrences` locations downstream tools
+    (e.g. dep-scan `direct_purls`) consume. Refs are deliberately not
+    included: occurrences record where the component was *found*, and
+    import declarations are that canonical signal."""
+    paths = set()
+    imports = usage.get("imports")
+    if isinstance(imports, dict):
+        for bucket in ("prod", "test"):
+            slot = imports.get(bucket)
+            if not isinstance(slot, dict):
+                continue
+            for cite in slot.get("sites") or []:
+                if isinstance(cite, str) and ":" in cite:
+                    paths.add(cite.rsplit(":", 1)[0])
+    return sorted(paths)[:_USAGE_MAX_SITES]
+
+
+def to_sbom(graph: dict, exclude_dev: bool = False) -> tuple:
     entries = _collect_packages(graph)
+    excluded_dev = 0
+    if exclude_dev:
+        kept = [e for e in entries if e["dep_kind"] != "dev"]
+        excluded_dev = len(entries) - len(kept)
+        entries = kept
 
     # bom-ref: the purl when derivable, else the stable node id. Collision
     # suffixing is deterministic because entries are node-id sorted.
@@ -296,6 +412,22 @@ def to_sbom(graph: dict) -> tuple:
         if parent in depends_on and child in depends_on:
             depends_on[parent].add(child)
 
+    # Usage reachability: components with observed usage (import sites
+    # or post-import references) seed a forward walk over dependsOn
+    # edges, so a used package makes its resolved dependencies
+    # reachable too (express used -> body-parser -> qs all reachable).
+    # Positive-only by design: `sec-review:reachable` is emitted solely
+    # as "true" -- absence means "not observed reachable", never
+    # proven-unused, because the dep graph is best-effort and dynamic
+    # loading is invisible to the scan.
+    reachable_refs = {e["bom_ref"] for e in entries if e["usage"]}
+    stack = list(reachable_refs)
+    while stack:
+        for child in depends_on.get(stack.pop(), ()):
+            if child not in reachable_refs:
+                reachable_refs.add(child)
+                stack.append(child)
+
     components = []
     for entry in sorted(entries, key=lambda e: e["bom_ref"]):
         component = {
@@ -307,6 +439,16 @@ def to_sbom(graph: dict) -> tuple:
             component["version"] = entry["version"]
         if entry["purl"]:
             component["purl"] = entry["purl"]
+        if entry["hashes"]:
+            component["hashes"] = entry["hashes"]
+        if entry["usage"]:
+            locations = _usage_locations(entry["usage"])
+            if locations:
+                component["evidence"] = {
+                    "occurrences": [
+                        {"location": loc} for loc in locations
+                    ]
+                }
         properties = []
         if entry["ecosystem"]:
             properties.append({
@@ -317,6 +459,21 @@ def to_sbom(graph: dict) -> tuple:
             properties.append({
                 "name": "sec-review:direct",
                 "value": "true" if entry["direct"] else "false",
+            })
+        if entry["dep_kind"] is not None:
+            properties.append({
+                "name": "sec-review:dep-kind",
+                "value": entry["dep_kind"],
+            })
+        if entry["usage"]:
+            properties.append({
+                "name": "sec-review:usage",
+                "value": json.dumps(entry["usage"], sort_keys=True),
+            })
+        if entry["bom_ref"] in reachable_refs:
+            properties.append({
+                "name": "sec-review:reachable",
+                "value": "true",
             })
         if entry["resolved_via"]:
             properties.append({
@@ -337,17 +494,16 @@ def to_sbom(graph: dict) -> tuple:
         for ref in sorted(depends_on)
     ]
 
-    metadata = {}
-    generated_at = graph.get("generated_at")
-    if isinstance(generated_at, str) and generated_at:
-        metadata["timestamp"] = generated_at
-    metadata["tools"] = {
+    # No metadata.timestamp: a wall-clock value would break byte-identity
+    # across runs over unchanged input. Provenance rides on the subject's
+    # commit_sha instead.
+    metadata = {"tools": {
         "components": [{
             "type": "application",
             "name": "export_sbom.py",
             "group": "security-architecture-review",
         }]
-    }
+    }}
     subject = {
         "type": "application",
         "name": _repo_name(str(graph.get("repo_path") or "")),
@@ -390,6 +546,10 @@ def to_sbom(graph: dict) -> tuple:
             {e["ecosystem"] for e in entries if e["ecosystem"]}
         ),
         "dependency_edges": len(dep_pairs),
+        "with_hashes": sum(1 for e in entries if e["hashes"]),
+        "usage_packages": sum(1 for e in entries if e["usage"]),
+        "reachable_packages": len(reachable_refs),
+        "excluded_dev": excluded_dev,
     }
     return bom, summary
 
@@ -401,6 +561,9 @@ def main(argv: list[str] | None = None) -> int:
                          "(<out>/.work/arch-graph.json)")
     ap.add_argument("--out", required=True,
                     help="path to write the CycloneDX 1.5 JSON document")
+    ap.add_argument("--exclude-dev", action="store_true",
+                    help="omit components whose dep_kind is 'dev'; "
+                         "transitive packages are kept")
     args = ap.parse_args(argv)
 
     graph_path = Path(args.graph).expanduser()
@@ -410,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     if not isinstance(doc, dict) or not isinstance(doc.get("nodes"), list):
         die(f"{graph_path} must be a JSON object with a 'nodes' array")
 
-    bom, summary = to_sbom(doc)
+    bom, summary = to_sbom(doc, exclude_dev=args.exclude_dev)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     try:

@@ -434,7 +434,9 @@ or not any dependency finding exists: dependency-vulnerability assessment is
 `known-exploited-dependency` defect classes are deprecated because the plugin
 performs no advisory lookups (OUT-14). The third-party package inventory *is*
 captured — `arch-graph.json` `package` nodes carry `package_coordinates`
-(ecosystem, name, version, direct vs transitive, `resolved_via`) — and the
+(ecosystem, name, version, direct vs transitive, `dep_kind`, `resolved_via`,
+integrity `hashes`, observed `usage` import/reference sites split
+prod/test) — and the
 intended path is the SBOM export (`export_sbom.py`, CycloneDX JSON) consumed
 by a downstream vulnerability scanner. State plainly that the absence of
 dependency findings in this report must not be read as the absence of

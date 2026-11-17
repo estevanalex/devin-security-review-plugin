@@ -56,6 +56,8 @@ code from the target repository or access the network.
 """
 
 import argparse
+import base64
+import binascii
 import json
 import math
 import os
@@ -1585,12 +1587,242 @@ def _detect_python_workspace(repo: Path, files: list[str], categories: dict[str,
                 add_edge(root_id, mrel, "project_ref", [rel, mrel])
 
 
+# ---------------------------------------------------------------------------
+# package_coordinates helpers (dep_kind / hashes)
+# ---------------------------------------------------------------------------
+
+# dep_kind precedence when several manifests declare the same package:
+# a runtime declaration outranks an optional one, which outranks a
+# build/test-only one. "transitive" is never declared, so it never enters
+# the manifest-derived map -- callers emit it explicitly for undeclared
+# packages. Absent dep_kind means "the format cannot determine it".
+_DEP_KIND_PRECEDENCE = {"prod": 3, "optional": 2, "dev": 1}
+
+
+def _merge_dep_kind(current: str | None, new: str) -> str:
+    if current is None:
+        return new
+    if _DEP_KIND_PRECEDENCE.get(new, 0) > _DEP_KIND_PRECEDENCE.get(current, 0):
+        return new
+    return current
+
+
+# SRI algorithm prefix -> CycloneDX hashAlgorithm name. package_coordinates
+# .hashes entries use the CycloneDX hash-object shape {"alg", "content"}
+# (hex-encoded content) so export_sbom.py can pass them through unchanged.
+_SRI_ALG_MAP = {
+    "sha512": "SHA-512",
+    "sha384": "SHA-384",
+    "sha256": "SHA-256",
+    "sha1": "SHA-1",
+}
+
+
+def _sri_hash(integrity: object) -> dict | None:
+    """Convert an SRI integrity string (``sha512-<base64>``) into a
+    CycloneDX-shaped ``{"alg", "content"}`` hash, or None when the value is
+    absent or unparseable. Never emits a malformed hash."""
+    if not isinstance(integrity, str):
+        return None
+    token = integrity.strip().split()
+    if not token:
+        return None
+    alg, sep, b64 = token[0].partition("-")
+    cdx_alg = _SRI_ALG_MAP.get(alg.lower())
+    if not sep or cdx_alg is None or not b64:
+        return None
+    try:
+        content = base64.b64decode(b64, validate=True).hex()
+    except (binascii.Error, ValueError):
+        return None
+    return {"alg": cdx_alg, "content": content}
+
+
+# npm dependency blocks -> dep_kind. peerDependencies count as prod: they
+# are runtime-relevant declarations (the repo states a runtime requirement
+# its consumer must satisfy), not build/test-only deps.
+_NPM_DEP_BLOCKS = {
+    "dependencies": "prod",
+    "devDependencies": "dev",
+    "optionalDependencies": "optional",
+    "peerDependencies": "prod",
+}
+
+
+def _merge_pkg_dep_blocks(kinds: dict[str, str], data: dict) -> None:
+    for block, kind in _NPM_DEP_BLOCKS.items():
+        deps = data.get(block)
+        if not isinstance(deps, dict):
+            continue
+        for name in deps:
+            if isinstance(name, str) and name:
+                kinds[name] = _merge_dep_kind(kinds.get(name), kind)
+
+
+def _merge_manifest_dep_kinds(kinds: dict[str, str], repo: Path,
+                              manifests: list[str]) -> None:
+    """Merge dep_kind declarations from every package.json manifest."""
+    for rel in manifests:
+        data = read_json_safe(repo / rel)
+        if data:
+            _merge_pkg_dep_blocks(kinds, data)
+
+
+def _merge_lockfile_project_dep_kinds(kinds: dict[str, str],
+                                      packages: dict) -> None:
+    """Merge dep_kind declarations from a package-lock.json's project
+    entries -- the ``""`` root and workspace-member directory keys carry
+    their own dependencies/devDependencies blocks, so member manifests'
+    declarations are visible even without reading each package.json."""
+    for key, entry in packages.items():
+        if not isinstance(entry, dict):
+            continue
+        if key and "node_modules/" in key:
+            continue  # installed package entry, not a project declaration
+        _merge_pkg_dep_blocks(kinds, entry)
+
+
+def _split_node_modules_key(key: str) -> tuple[str, str, list[str]] | None:
+    """Split a package-lock ``packages`` key into ``(owner_dir, name,
+    ancestors)``.
+
+    Handles top-level ``node_modules/...`` keys and workspace-nested
+    ``<dir>/node_modules/...`` keys alike: ``owner_dir`` is the path
+    preceding the first ``node_modules/`` segment (``""`` for top-level),
+    ``name`` is the final package name (``@scope/name`` stays intact), and
+    ``ancestors`` are the enclosing package names for nested installs.
+    Returns None when the key carries no ``node_modules/`` segment.
+    """
+    m = re.search(r"(?:^|/)node_modules/", key)
+    if not m:
+        return None
+    owner = key[: m.start()].strip("/")
+    rest = key[m.end():]
+    if not rest:
+        return None
+    parts = rest.split("/node_modules/")
+    return owner, parts[-1], parts[:-1]
+
+
+def _npm_resolved_via(owner: str, ancestors: list[str],
+                      packages: dict) -> list[str]:
+    """Reconstruct the ``name@version`` ancestor chain for a nested
+    package-lock key, generalising the original top-level-only logic to
+    workspace-prefixed keys."""
+    resolved_via: list[str] = []
+    prefix = f"{owner}/" if owner else ""
+    for index, anc in enumerate(ancestors):
+        anc_key = (prefix + "node_modules/"
+                   + "/node_modules/".join(ancestors[: index + 1]))
+        anc_entry = packages.get(anc_key)
+        anc_version = (anc_entry.get("version")
+                       if isinstance(anc_entry, dict) else None)
+        resolved_via.append(f"{anc}@{anc_version}" if anc_version else anc)
+    return resolved_via
+
+
+_PNPM_DEP_GROUPS = ("dependencies", "devDependencies", "optionalDependencies")
+
+
+def _pnpm_dep_kind(dep_group: str | None) -> str:
+    return {"dependencies": "prod", "devDependencies": "dev",
+            "optionalDependencies": "optional"}.get(dep_group or "", "prod")
+
+
+_CARGO_DEP_HEADER_RE = re.compile(r"^\[([^\]]+)\]")
+# Matches the dep-name suffix of a sub-table header: "dependencies.foo",
+# "dev-dependencies.foo", "target.<t>.dependencies.foo" -- the captured
+# header text never contains the surrounding brackets.
+_CARGO_SUB_TABLE_RE = re.compile(
+    r"(?:^|[.\-])dependencies\.([A-Za-z0-9_\-]+)$")
+_CARGO_DEP_LINE_RE = re.compile(
+    r"^\s*([A-Za-z0-9_\-]+)\s*(?:\.\s*version)?\s*=")
+# Keys that may appear inside a dependency specification but are never a
+# dependency name themselves.
+_CARGO_SPEC_KEYS = {
+    "version", "optional", "package", "path", "git", "features",
+    "default-features", "workspace", "registry", "artifact", "lib",
+    "branch", "tag", "rev",
+}
+
+
+def _cargo_manifest_dep_kinds(repo: Path, manifests: list[str]) -> dict[str, str]:
+    """Map Cargo dependency name -> dep_kind across every Cargo.toml.
+
+    Line-scans ``[dependencies]``-family sections (``[dev-dependencies]``
+    and ``[build-dependencies]`` map to ``dev``; ``[workspace.dependencies]``
+    and ``[target.*.dependencies]`` map to ``prod``). ``optional = true``
+    inside a prod declaration yields ``optional``. ``package = "real"``
+    renames resolve to the real crate name, matching Cargo.lock entries.
+    """
+    kinds: dict[str, str] = {}
+    for rel in manifests:
+        text = _read_text_safe(repo, rel, max_bytes=300_000)
+        if text is None:
+            continue
+        kind: str | None = None
+        stmt_name: str | None = None
+        stmt_lines: list[str] = []
+
+        def flush() -> None:
+            nonlocal stmt_name, stmt_lines
+            if stmt_name is not None and kind is not None:
+                body = "\n".join(stmt_lines)
+                real = stmt_name
+                pm = re.search(r'package\s*=\s*"([^"]+)"', body)
+                if pm:
+                    real = pm.group(1)
+                if kind == "prod" and re.search(
+                        r"optional\s*=\s*true", body, re.IGNORECASE):
+                    eff = "optional"
+                else:
+                    eff = kind
+                kinds[real] = _merge_dep_kind(kinds.get(real), eff)
+            stmt_name = None
+            stmt_lines = []
+
+        for raw in text.splitlines():
+            line = raw.strip()
+            hm = _CARGO_DEP_HEADER_RE.match(line)
+            if hm:
+                flush()
+                header = hm.group(1)
+                low = header.lower()
+                if "dependencies" not in low:
+                    kind = None
+                elif "dev-dependencies" in low or "build-dependencies" in low:
+                    kind = "dev"
+                else:
+                    kind = "prod"
+                stm = _CARGO_SUB_TABLE_RE.search(header)
+                if stm and kind is not None:
+                    # [dependencies.foo] / [target.*.dev-dependencies.foo]
+                    # sub-table form: the dep name lives in the header.
+                    stmt_name = stm.group(1)
+                    stmt_lines = []
+                continue
+            if kind is None:
+                continue
+            dm = _CARGO_DEP_LINE_RE.match(raw)
+            if dm and dm.group(1) not in _CARGO_SPEC_KEYS:
+                flush()
+                stmt_name = dm.group(1)
+                stmt_lines = [raw]
+            elif stmt_name is not None:
+                stmt_lines.append(raw)
+        flush()
+    return kinds
+
+
 def _detect_npm_lockfile_deps(repo: Path, categories: dict[str, list[str]], add_node, add_edge) -> None:
     """Seed `package` nodes and `depends_on` edges from `package-lock.json` (v2/v3).
 
     Best-effort: `resolved_via` is derived from the nested `node_modules/`
     key structure where present; flat v3 layouts without nesting leave it
     empty rather than attempting an expensive full dependency-graph resolve.
+    Workspace-nested keys (``<dir>/node_modules/...``) are covered: the
+    package is recorded with dep_kind resolved against every manifest's
+    declaration blocks, repo-wide.
     """
     for rel in categories.get("lockfiles", []):
         if Path(rel).name != "package-lock.json":
@@ -1606,17 +1838,6 @@ def _detect_npm_lockfile_deps(repo: Path, categories: dict[str, list[str]], add_
         root_dir = "" if root_dir == "." else root_dir
         root_pkg_path = f"{root_dir}/package.json" if root_dir else "package.json"
         root_data = read_json_safe(repo / root_pkg_path) or {}
-        root_deps: set[str] = set()
-        for key in ("dependencies", "devDependencies"):
-            d = root_data.get(key)
-            if isinstance(d, dict):
-                root_deps.update(d.keys())
-        root_entry = packages.get("", {})
-        if isinstance(root_entry, dict):
-            for key in ("dependencies", "devDependencies"):
-                d = root_entry.get(key)
-                if isinstance(d, dict):
-                    root_deps.update(d.keys())
         root_id = root_pkg_path if (repo / root_pkg_path).is_file() else rel
 
         # Ensure a node exists for root_id before adding any edge from it.
@@ -1634,34 +1855,58 @@ def _detect_npm_lockfile_deps(repo: Path, categories: dict[str, list[str]], add_
         root_name = root_data.get("name") or (root_dir or repo.name)
         add_node(root_id, "component", root_name, [rel])
 
+        # dep_kind is resolved repo-wide: every package.json manifest plus
+        # every project entry in this lockfile ("" root and workspace-member
+        # directory keys carry their own dependency blocks) contributes its
+        # declarations. A package declared anywhere is `direct`; undeclared
+        # packages are `transitive`.
+        dep_kinds: dict[str, str] = {}
+        _merge_manifest_dep_kinds(
+            dep_kinds, repo, categories.get("node_package_manifests", []))
+        _merge_lockfile_project_dep_kinds(dep_kinds, packages)
+
+        parsed = []
         for key, entry in packages.items():
             if key == "" or not isinstance(entry, dict):
                 continue
-            if not key.startswith("node_modules/"):
+            split = _split_node_modules_key(key)
+            if split is None:
                 continue
+            owner, name, ancestors = split
+            if not name:
+                continue
+            parsed.append((owner, name, ancestors, entry))
+        # Shallow entries first (stable sort keeps lockfile order within a
+        # depth): when the same pkg_id appears both at top level and nested,
+        # the direct coordinates are written before the transitive ones so
+        # add_node's first-writer merge keeps the accurate flags.
+        parsed.sort(key=lambda item: len(item[2]))
+
+        for owner, name, ancestors, entry in parsed:
             version = entry.get("version")
             if not version:
                 continue
-            inner = key[len("node_modules/"):]
-            segments = inner.split("/node_modules/")
-            name = segments[-1]
-            ancestors = segments[:-1]
-            resolved_via: list[str] = []
-            cum = "node_modules/"
-            for anc in ancestors:
-                cum += anc
-                anc_entry = packages.get(cum, {})
-                anc_version = anc_entry.get("version") if isinstance(anc_entry, dict) else None
-                resolved_via.append(f"{anc}@{anc_version}" if anc_version else anc)
-                cum += "/node_modules/"
-            direct = name in root_deps and not ancestors
+            resolved_via = _npm_resolved_via(owner, ancestors, packages)
+            kind = dep_kinds.get(name)
+            # A nested install is never the manifest-declared resolution --
+            # npm nests precisely when the required version differs from
+            # the hoisted one -- so ancestor-carrying entries are transitive
+            # even when the bare name is declared somewhere.
+            is_declared = kind is not None and not ancestors
+            direct = is_declared
+            dep_kind = kind if is_declared else "transitive"
+            coords = {
+                "ecosystem": "npm", "name": name, "version": version,
+                "direct": direct, "dep_kind": dep_kind,
+                "resolved_via": resolved_via,
+            }
+            integrity_hash = _sri_hash(entry.get("integrity"))
+            if integrity_hash:
+                coords["hashes"] = [integrity_hash]
             pkg_id = f"pkg:npm:{name}@{version}"
             add_node(
                 pkg_id, "package", name, [rel],
-                package_coordinates={
-                    "ecosystem": "npm", "name": name, "version": version,
-                    "direct": direct, "resolved_via": resolved_via,
-                },
+                package_coordinates=coords,
             )
             add_edge(root_id, pkg_id, "depends_on", [rel])
 
@@ -1669,6 +1914,60 @@ def _detect_npm_lockfile_deps(repo: Path, categories: dict[str, list[str]], add_
     # packages.lock.json/uv.lock/gradle.lockfile/composer.lock/Gemfile.lock
     # dependency-graph parsing deferred -- these require a real YAML/lock
     # parser to do safely and are out of scope for this pass.
+
+
+def _pnpm_resolved_packages(text: str) -> dict[str, dict]:
+    """Collect ``packages:``/``snapshots:`` entries into
+    ``{pkg_id: {name, version, integrity?}}``.
+
+    Runs as a pre-pass so importer-declared deps (emitted during the main
+    scan, before these sections are reached) can still pick up
+    ``resolution.integrity`` hashes. ``packages:`` precedes ``snapshots:``
+    in the file, so the first writer (carrying the integrity) wins. Keys
+    are ``name@version`` (v6+, peer-suffixed) or ``/name/version`` /
+    ``/@scope/name/version`` (v5); non-registry specs are skipped by
+    ``_pnpm_pkg_id``.
+    """
+    resolved: dict[str, dict] = {}
+    section = None
+    cur_pkg_id = None
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip())
+        stripped = raw.strip()
+        if indent == 0:
+            key = stripped.rstrip(":").strip("'\"")
+            section = key if key in ("packages", "snapshots") else None
+            cur_pkg_id = None
+            continue
+        if section not in ("packages", "snapshots"):
+            continue
+        if indent <= 2:
+            cur_pkg_id = None
+            key = stripped.split(":")[0].strip().strip("'\"").lstrip("/")
+            key = key.split("(", 1)[0]
+            if "@" in key:
+                name, _, version = key.rpartition("@")
+            else:
+                # v5 layout: /name/version or /@scope/name/version.
+                segs = [s for s in key.split("/") if s]
+                if len(segs) < 2:
+                    continue
+                name, version = "/".join(segs[:-1]), segs[-1]
+                version = version.split("_", 1)[0]  # v5 peer suffix
+            if not name or not version:
+                continue
+            pkg_id = _pnpm_pkg_id(name, version)
+            if pkg_id and pkg_id not in resolved:
+                resolved[pkg_id] = {"name": name, "version": version}
+                cur_pkg_id = pkg_id
+        elif cur_pkg_id is not None:
+            im = re.search(
+                r"\bintegrity\s*:\s*[\"']?([^\"'\s,}]+)", stripped)
+            if im and "integrity" not in resolved[cur_pkg_id]:
+                resolved[cur_pkg_id]["integrity"] = im.group(1)
+    return resolved
 
 
 def _pnpm_pkg_id(name: str, version: str) -> str | None:
@@ -1687,16 +1986,22 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
                                files_set: set, add_node, add_edge) -> None:
     """Seed `package` nodes/`depends_on` edges from `pnpm-lock.yaml` (v5-v9).
 
-    Line-scan, stdlib-only -- no YAML parser. Two shapes are handled:
+    Line-scan, stdlib-only -- no YAML parser. Three shapes are handled:
 
     * ``importers:`` -- each workspace member's ``dependencies:`` /
-      ``devDependencies:`` carry ``specifier:``+``version:`` pairs (v6+) or
-      an inline ``name: version`` (v5). These are *direct* deps and get a
-      ``depends_on`` edge from the member's package.json.
-    * ``packages:`` / ``snapshots:`` -- flat resolved-package keys. These
-      get nodes only (``direct: False``, no edge): pnpm's content-addressed
-      store records no per-importer parent information that a line scan can
-      reconstruct honestly, and a false edge is worse than none.
+      ``devDependencies:`` / ``optionalDependencies:`` carry
+      ``specifier:``+``version:`` pairs (v6+) or an inline ``name: version``
+      (v5). These are *direct* deps and get a ``depends_on`` edge from the
+      member's package.json.
+    * top-level ``dependencies:``/``devDependencies:``/``optionalDependencies:``
+      (v5 lockfiles, which have no ``importers:`` section) -- same treatment
+      against the root manifest.
+    * ``packages:`` / ``snapshots:`` -- flat resolved-package keys collected
+      and emitted after the scan so importer-declared nodes always win the
+      merge. These get ``dep_kind: "transitive"`` and no edge: pnpm's
+      content-addressed store records no per-importer parent information
+      that a line scan can reconstruct honestly, and a false edge is worse
+      than none. ``resolution.integrity`` values become ``hashes``.
 
     Key format for both sections is ``name@version`` (optionally ``/name@ver``
     in v6, quoted, and peer-suffixed ``(peer@x)`` in v9+).
@@ -1710,9 +2015,16 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
         root_dir = str(Path(rel).parent).replace("\\", "/")
         root_dir = "" if root_dir == "." else root_dir
 
-        section = None        # importers | packages | snapshots | None
+        # Pre-pass: packages:/snapshots: resolved entries with their
+        # integrity hashes, so importer-declared deps emitted during the
+        # scan below can carry hashes too (add_node keeps first-writer
+        # coordinates, and importers: precedes packages: in the file).
+        resolved = _pnpm_resolved_packages(text)
+
+        section = None        # importers | v5deps | None (packages/snapshots
+                              # are handled by the pre-pass above)
         importer = None       # current importer dir under importers:
-        dep_group = None      # dependencies | devDependencies under importer
+        dep_group = None      # dependencies | devDependencies | optionalDependencies
         pending_dep = None    # dep name awaiting its version: line
         for raw in text.splitlines():
             if not raw.strip() or raw.lstrip().startswith("#"):
@@ -1722,8 +2034,17 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
 
             if indent == 0:
                 key = stripped.rstrip(":").strip("'\"")
-                section = key if key in ("importers", "packages", "snapshots") else None
-                importer = dep_group = pending_dep = None
+                if key == "importers":
+                    section = key
+                    dep_group = None
+                elif key in _PNPM_DEP_GROUPS:
+                    # pnpm-lock v5: top-level dep sections, no importers:.
+                    section = "v5deps"
+                    dep_group = key
+                else:
+                    section = None
+                    dep_group = None
+                importer = pending_dep = None
                 continue
 
             if section == "importers":
@@ -1733,7 +2054,7 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
                 elif indent == 4 and stripped.endswith(":"):
                     dep_group = stripped[:-1]
                     pending_dep = None
-                elif indent == 6 and dep_group in ("dependencies", "devDependencies"):
+                elif indent == 6 and dep_group in _PNPM_DEP_GROUPS:
                     if stripped.endswith(":"):
                         pending_dep = stripped[:-1].strip("'\"")
                     elif ":" in stripped:
@@ -1743,7 +2064,8 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
                         if pkg_id:
                             _pnpm_link_dep(repo, rel, root_dir, importer,
                                            dep_group, pkg_id, name.strip("'\""),
-                                           version, files_set, add_node, add_edge)
+                                           version, resolved, files_set,
+                                           add_node, add_edge)
                 elif indent == 8 and pending_dep:
                     if stripped.startswith("version:"):
                         version = stripped.split(":", 1)[1].strip().strip("'\"")
@@ -1751,40 +2073,62 @@ def _detect_pnpm_lockfile_deps(repo: Path, categories: dict[str, list[str]],
                         if pkg_id:
                             _pnpm_link_dep(repo, rel, root_dir, importer,
                                            dep_group, pkg_id, pending_dep,
-                                           version, files_set, add_node, add_edge)
+                                           version, resolved, files_set,
+                                           add_node, add_edge)
                         pending_dep = None
                     elif not stripped.startswith("specifier:"):
                         # specifier: precedes version: in the lockfile; any
                         # other key means the dep entry ended without one.
                         pending_dep = None
 
-            elif section in ("packages", "snapshots") and indent == 2:
-                key = stripped.split(":")[0].strip().strip("'\"").lstrip("/")
-                key = key.split("(", 1)[0]
-                name, _, version = key.rpartition("@")
-                if not name or not version:
-                    continue
-                pkg_id = _pnpm_pkg_id(name, version)
-                if pkg_id:
-                    add_node(pkg_id, "package", name, [rel],
-                             package_coordinates={
-                                 "ecosystem": "npm", "name": name,
-                                 "version": version, "direct": False,
-                                 "resolved_via": []})
+            elif section == "v5deps":
+                if indent == 2 and stripped.endswith(":"):
+                    pending_dep = stripped[:-1].strip("'\"")
+                elif indent == 4 and pending_dep:
+                    if stripped.startswith("version:"):
+                        version = stripped.split(":", 1)[1].strip().strip("'\"")
+                        pkg_id = _pnpm_pkg_id(pending_dep, version)
+                        if pkg_id:
+                            _pnpm_link_dep(repo, rel, root_dir, None,
+                                           dep_group, pkg_id, pending_dep,
+                                           version, resolved, files_set,
+                                           add_node, add_edge)
+                        pending_dep = None
+                    elif not stripped.startswith("specifier:"):
+                        pending_dep = None
+
+        # Emit resolved packages only after the whole file is scanned, so
+        # importer-declared nodes (written during the scan above) always win
+        # the add_node merge for packages that are both direct and resolved.
+        for pkg_id, entry in resolved.items():
+            coords = {
+                "ecosystem": "npm", "name": entry["name"],
+                "version": entry["version"], "direct": False,
+                "dep_kind": "transitive", "resolved_via": []}
+            integrity_hash = _sri_hash(entry.get("integrity"))
+            if integrity_hash:
+                coords["hashes"] = [integrity_hash]
+            add_node(pkg_id, "package", entry["name"], [rel],
+                     package_coordinates=coords)
 
 
 def _pnpm_link_dep(repo: Path, rel: str, root_dir: str, importer: str | None,
                    dep_group: str, pkg_id: str, name: str, version: str,
-                   files_set: set, add_node, add_edge) -> None:
+                   resolved: dict, files_set: set, add_node, add_edge) -> None:
     """Add a direct-dependency package node plus a depends_on edge from the
     importing workspace member's manifest (only when that manifest is a
     tracked file -- a phantom source would be a dangling edge)."""
     version = version.split("(", 1)[0].strip()
+    coords = {
+        "ecosystem": "npm", "name": name, "version": version,
+        "direct": True, "dep_kind": _pnpm_dep_kind(dep_group),
+        "resolved_via": []}
+    entry = resolved.get(pkg_id)
+    integrity_hash = _sri_hash(entry.get("integrity") if entry else None)
+    if integrity_hash:
+        coords["hashes"] = [integrity_hash]
     add_node(pkg_id, "package", name, [rel],
-             package_coordinates={
-                 "ecosystem": "npm", "name": name, "version": version,
-                 "direct": dep_group == "dependencies",
-                 "resolved_via": []})
+             package_coordinates=coords)
     member_dir = (
         f"{root_dir}/{importer}" if root_dir else importer
     ) if importer and importer != "." else root_dir
@@ -1853,13 +2197,13 @@ def _detect_cargo_lockfile_deps(repo: Path, categories: dict[str, list[str]], ad
         root_dir = str(Path(rel).parent).replace("\\", "/")
         root_dir = "" if root_dir == "." else root_dir
         root_toml = f"{root_dir}/Cargo.toml" if root_dir else "Cargo.toml"
-        root_direct_names: set[str] = set()
-        root_text = _read_text_safe(repo, root_toml)
-        if root_text:
-            dm = re.search(r"\[dependencies\](.*?)(\n\[|\Z)", root_text, re.DOTALL)
-            if dm:
-                root_direct_names.update(re.findall(r"(?m)^\s*([A-Za-z0-9_\-]+)\s*[=\.]", dm.group(1)))
         root_id = root_toml if (repo / root_toml).is_file() else rel
+
+        # dep_kind is resolved repo-wide across every Cargo.toml: prod/dev/
+        # build declarations, workspace.dependencies, target-specific tables,
+        # optional = true and `package = "real"` renames are all honoured.
+        dep_kinds = _cargo_manifest_dep_kinds(
+            repo, categories.get("rust_cargo", []))
 
         def pkg_id(name: str, version: str) -> str:
             return f"pkg:crates.io:{name}@{version}"
@@ -1868,12 +2212,14 @@ def _detect_cargo_lockfile_deps(repo: Path, categories: dict[str, list[str]], ad
             if not p["name"] or not p["version"]:
                 continue
             nid = pkg_id(p["name"], p["version"])
-            direct = p["name"] in root_direct_names
+            kind = dep_kinds.get(p["name"])
+            direct = kind is not None
+            dep_kind = kind if kind else "transitive"
             add_node(
                 nid, "package", p["name"], [rel],
                 package_coordinates={
                     "ecosystem": "crates.io", "name": p["name"], "version": p["version"],
-                    "direct": direct, "resolved_via": [],
+                    "direct": direct, "dep_kind": dep_kind, "resolved_via": [],
                 },
             )
             if direct:
@@ -1891,6 +2237,318 @@ def _detect_cargo_lockfile_deps(repo: Path, categories: dict[str, list[str]], ad
                 if target is None:
                     continue
                 add_edge(nid, pkg_id(target["name"], target["version"]), "depends_on", [rel])
+
+
+# ---------------------------------------------------------------------------
+# Package usage scan -- static import sites + binding references
+# ---------------------------------------------------------------------------
+
+_JS_SPEC_RES = (
+    re.compile(r"\bfrom\s*['\"]([^'\"]+)['\"]"),
+    re.compile(r"\bimport\s*['\"]([^'\"]+)['\"]"),
+    re.compile(r"\bimport\s*\(\s*['\"]([^'\"]+)['\"]"),
+    re.compile(r"\brequire\s*\(\s*['\"]([^'\"]+)['\"]"),
+)
+_JS_USAGE_EXTS = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}
+_RUST_USE_RE = re.compile(r"^\s*use\s+([A-Za-z_][A-Za-z0-9_]*)")
+_RUST_EXTERN_RE = re.compile(r"^\s*extern\s+crate\s+([A-Za-z_][A-Za-z0-9_]*)")
+_RUST_PATH_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)::")
+_RUST_SKIP_IDENTS = {"crate", "self", "super"}
+_RUST_IMPORT_LINE_RE = re.compile(r"^\s*(pub\s+)?(use|extern\s+crate)\b")
+_JS_IDENT = r"[A-Za-z_$][\w$]*"
+_JS_IMPORT_CLAUSE_RE = re.compile(
+    r"\bimport\s+(?:type\s+)?(.+?)\s+from\s*['\"]([^'\"]+)['\"]")
+_JS_REQUIRE_RE = re.compile(
+    r"\b(?:const|let|var)\s+(.+?)\s*=\s*require\s*\(\s*['\"]([^'\"]+)['\"]")
+_JS_BRACE_RE = re.compile(r"\{([^}]*)\}")
+# Path conventions mirroring the test_and_fixture_files taxonomy plus
+# common per-language test naming (test_foo.py, foo_test.go).
+_TEST_PATH_RE = re.compile(
+    r"(?i)(^|/)(tests?|__tests__|spec|e2e|fixtures?|mocks?)(/|$)"
+    r"|\.(test|spec|mock|fixture)\.[^/]+$"
+    r"|(^|/)test_[^/]*\.[^/]+$"
+    r"|_test\.[^/]+$")
+_USAGE_MAX_CITATIONS = 50
+_USAGE_MAX_BINDINGS = 300
+
+
+def _npm_spec_root(spec: str) -> str | None:
+    """Root package name for an npm import/require specifier, or None for
+    relative, internal-alias or otherwise non-registry specifiers."""
+    if not spec or spec[0] in "./#":
+        return None
+    parts = spec.split("/")
+    if spec.startswith("@"):
+        # Scoped name is the first TWO segments; '@/'-style path aliases
+        # and bare '@scope' fragments are not registry packages.
+        if len(parts) < 2 or len(parts[0]) <= 1 or not parts[1]:
+            return None
+        return f"{parts[0]}/{parts[1]}"
+    return parts[0] or None
+
+
+def _is_test_path(rel: str) -> bool:
+    """True when a repo-relative path looks like test/spec code by
+    directory or filename convention. Convention-based only -- a
+    production file under a test-looking directory is misclassified, and
+    inline test modules (e.g. Rust ``#[cfg(test)]``) are not detected."""
+    return bool(_TEST_PATH_RE.search(rel))
+
+
+def _js_clause_bindings(clause: str) -> list[str]:
+    """Local binding names introduced by an ES import clause body or a
+    ``require()`` destructuring pattern.
+
+    Handles ``NAME``, ``NAME, { a, b as c }``, ``* as ns``, ``{ a, b: c }``
+    and skips ``type``-only specifiers. Named-import collisions with
+    unrelated same-named identifiers are an accepted best-effort limit.
+    """
+    names: list[str] = []
+    clause = clause.strip()
+    if clause.startswith("type "):
+        clause = clause[5:].lstrip()
+    head = ""
+    if not clause.startswith(("{", "*")):
+        m = re.match(rf"({_JS_IDENT})", clause)
+        if m:
+            head = m.group(1)
+            rest = clause[m.end():].lstrip()
+            clause = rest[1:].lstrip() if rest.startswith(",") else ""
+    m = re.match(rf"\*\s+as\s+({_JS_IDENT})", clause)
+    if m:
+        names.append(m.group(1))
+        clause = ""
+    bm = _JS_BRACE_RE.search(clause)
+    if bm:
+        for item in bm.group(1).split(","):
+            item = item.strip()
+            if not item or item.startswith("type "):
+                continue
+            local = item.rsplit(" as ", 1)[-1] if " as " in item else item
+            if ":" in local:
+                local = local.rsplit(":", 1)[-1]
+            nm = re.match(rf"({_JS_IDENT})", local.strip())
+            if nm:
+                names.append(nm.group(1))
+    if head:
+        names.append(head)
+    return names
+
+
+def _js_file_bindings(line: str) -> list[tuple[str, str]]:
+    """(local_binding, specifier) pairs declared by one source line:
+    ES ``import`` clauses and ``const/let/var ... = require()`` forms."""
+    out: list[tuple[str, str]] = []
+    for m in _JS_IMPORT_CLAUSE_RE.finditer(line):
+        for binding in _js_clause_bindings(m.group(1)):
+            out.append((binding, m.group(2)))
+    for m in _JS_REQUIRE_RE.finditer(line):
+        lhs = m.group(1).strip()
+        bm = _JS_BRACE_RE.search(lhs)
+        bindings = (_js_clause_bindings(lhs) if bm
+                    else [m2.group(1) for m2 in
+                          [re.match(rf"({_JS_IDENT})", lhs)] if m2])
+        for binding in bindings:
+            out.append((binding, m.group(2)))
+    return out
+
+
+def _binding_ref_res(names: list[str]) -> tuple[re.Pattern, re.Pattern]:
+    """Compiled reference detectors for a file's local bindings.
+
+    ``call_rx`` matches a binding followed by ``.``, ``(`` or ``[`` --
+    member access, calls, indexing, and ``<Name`` JSX handled by
+    ``jsx_rx``. String literals and comments may still produce a rare
+    false reference; that is an accepted best-effort limit.
+    """
+    alt = "|".join(sorted((re.escape(n) for n in names),
+                         key=len, reverse=True))
+    call_rx = re.compile(rf"(?<![.\w$])({alt})\s*[.(\[]")
+    jsx_rx = re.compile(rf"(?<=<)\s*({alt})(?=[\s/>.])")
+    return call_rx, jsx_rx
+
+
+def _annotate_package_usage(repo: Path, files: list[str],
+                            category_map: dict[str, str],
+                            nodes: dict[str, dict]) -> None:
+    """Record observed package usage on package nodes' coordinates.
+
+    Populates ``package_coordinates.usage`` with two evidence tiers for
+    ecosystems with deterministic import syntax -- npm-family JS/TS
+    specifiers and Cargo ``use``/``extern crate``:
+
+    - ``imports``: lines declaring an import/require of the package
+      name, split into ``prod``/``test`` citation buckets by path
+      convention.
+    - ``refs``: lines referencing an import *binding* beyond its
+      declaration (JS default/namespace/named imports and ``require()``
+      bindings followed by ``.``, ``(``, ``[`` or JSX ``<Name``; Rust
+      ``crate_name::`` qualified paths). This is a stronger "the code
+      actually touches this package" signal than a bare import, but it
+      is still name-level and cannot prove execution -- true
+      call-graph reachability stays with downstream slicers.
+
+    Each bucket carries bounded sorted ``path:line`` ``sites`` plus a
+    ``total`` count. This is *observed* usage evidence for downstream
+    SBOM prioritisation: it credits every installed version of an
+    imported name, is blind to dynamic/string-based loading, misses
+    Rust trait-method calls (``x.serialize()`` carries no crate marker)
+    and JS bare-value passing, and is absent entirely for ecosystems
+    without a lockfile parser -- so missing usage never proves
+    non-use. Best-effort: any failure leaves coordinates untouched.
+    """
+    try:
+        pkg_nodes = [
+            n for n in nodes.values()
+            if n.get("kind") == "package"
+            and isinstance(n.get("package_coordinates"), dict)
+        ]
+        if not pkg_nodes:
+            return
+        # ecosystem -> {lookup_name(lower): [node_ids]}
+        indexes: dict[str, dict[str, list[str]]] = {}
+        for node in pkg_nodes:
+            coords = node["package_coordinates"]
+            eco = str(coords.get("ecosystem") or "").strip().lower()
+            name = coords.get("name")
+            if not eco or not isinstance(name, str) or not name:
+                continue
+            idx = indexes.setdefault(eco, {})
+            idx.setdefault(name.lower(), []).append(node["id"])
+            if eco in ("crates.io", "cargo", "crates"):
+                # Rust `use` paths spell hyphens as underscores.
+                idx.setdefault(
+                    name.lower().replace("-", "_"), []).append(node["id"])
+
+        js_index = indexes.get("npm", {})
+        rust_index: dict[str, list[str]] = {}
+        for eco in ("crates.io", "cargo", "crates"):
+            for key, ids in indexes.get(eco, {}).items():
+                rust_index.setdefault(key, []).extend(ids)
+        need_js, need_rust = bool(js_index), bool(rust_index)
+        if not (need_js or need_rust):
+            return
+
+        # usage[nid][kind][bucket] = {"sites": [...], "total": int}
+        usage: dict[str, dict[str, dict[str, dict]]] = {}
+        seen: set[tuple[str, str, str, str]] = set()
+
+        def record(node_ids: list[str], kind: str, bucket: str,
+                   rel: str, lineno: int) -> None:
+            cite = f"{rel}:{lineno}"
+            for nid in node_ids:
+                key = (nid, kind, bucket, cite)
+                if key in seen:
+                    continue
+                seen.add(key)
+                slot = usage.setdefault(nid, {}).setdefault(
+                    kind, {}).setdefault(
+                    bucket, {"sites": [], "total": 0})
+                slot["total"] += 1
+                if len(slot["sites"]) < _USAGE_MAX_CITATIONS:
+                    slot["sites"].append(cite)
+
+        for rel in files:
+            suffix = Path(rel).suffix.lower()
+            if need_js and suffix in _JS_USAGE_EXTS:
+                mode = "js"
+            elif need_rust and suffix == ".rs":
+                mode = "rust"
+            else:
+                continue
+            if should_skip_content_scan(rel, category_map.get(rel)):
+                continue
+            lines = read_text_lines(repo / rel, max_bytes=300_000)
+            if not lines:
+                continue
+            bucket = "test" if _is_test_path(rel) else "prod"
+
+            if mode == "js":
+                # Pass 1: bindings declared anywhere in the file are
+                # visible file-wide, so collect before scanning refs.
+                file_bindings: dict[str, str] = {}
+                for line in lines:
+                    for binding, spec in _js_file_bindings(line):
+                        root = _npm_spec_root(spec)
+                        if root and len(file_bindings) < _USAGE_MAX_BINDINGS:
+                            file_bindings[binding] = root
+                call_rx = jsx_rx = None
+                if file_bindings:
+                    call_rx, jsx_rx = _binding_ref_res(
+                        list(file_bindings))
+                for lineno, line in enumerate(lines, start=1):
+                    stripped = line.strip()
+                    if stripped.startswith(("//", "/*", "*")):
+                        continue  # full-line comments can't hold live code
+                    for rx in _JS_SPEC_RES:
+                        for m in rx.finditer(line):
+                            root = _npm_spec_root(m.group(1))
+                            if root:
+                                record(js_index.get(root.lower(), ()),
+                                       "imports", bucket, rel, lineno)
+                    if call_rx is None:
+                        continue
+                    for m in call_rx.finditer(line):
+                        root = file_bindings.get(m.group(1))
+                        if root:
+                            record(js_index.get(root.lower(), ()),
+                                   "refs", bucket, rel, lineno)
+                    for m in jsx_rx.finditer(line):
+                        root = file_bindings.get(m.group(1))
+                        if root:
+                            record(js_index.get(root.lower(), ()),
+                                   "refs", bucket, rel, lineno)
+            else:
+                for lineno, line in enumerate(lines, start=1):
+                    stripped = line.strip()
+                    if stripped.startswith(("//", "/*", "*")):
+                        continue  # comments can't hold live code
+                    # A `use`/`extern crate` line's own qualified path is
+                    # the import itself, not a beyond-import reference.
+                    if not _RUST_IMPORT_LINE_RE.match(line):
+                        for m in _RUST_PATH_RE.finditer(line):
+                            ident = m.group(1)
+                            if ident in _RUST_SKIP_IDENTS:
+                                continue
+                            record(rust_index.get(ident, ()),
+                                   "refs", bucket, rel, lineno)
+                    for rx in (_RUST_USE_RE, _RUST_EXTERN_RE):
+                        m = rx.match(line)
+                        if m and m.group(1) not in _RUST_SKIP_IDENTS:
+                            record(rust_index.get(m.group(1), ()),
+                                   "imports", bucket, rel, lineno)
+                            break
+
+        for node in pkg_nodes:
+            nid = node["id"]
+            node_usage = usage.get(nid)
+            if not node_usage:
+                continue
+            obj: dict[str, dict] = {}
+            for kind in ("imports", "refs"):
+                kind_buckets = node_usage.get(kind)
+                if not kind_buckets:
+                    continue
+                kind_obj: dict[str, dict] = {}
+                kind_total = 0
+                for b in ("prod", "test"):
+                    slot = kind_buckets.get(b)
+                    if not slot:
+                        continue
+                    kind_obj[b] = {
+                        "sites": sorted(slot["sites"]),
+                        "total": slot["total"],
+                    }
+                    kind_total += slot["total"]
+                if kind_total:
+                    kind_obj["total"] = kind_total
+                    obj[kind] = kind_obj
+            if obj:
+                node["package_coordinates"]["usage"] = obj
+    except Exception:
+        # Usage annotation is evidence enrichment, not a control: a
+        # malformed file must never abort the graph build.
+        return
 
 
 DATASTORE_ENV_PATTERN = re.compile(
@@ -2044,6 +2702,10 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
             # Best-effort seeding, not a security control: never let one
             # malformed manifest abort the rest of scout_repo.py.
             continue
+
+    # After all package nodes exist: annotate observed import/require
+    # usage onto their coordinates for the SBOM's reachability signal.
+    _annotate_package_usage(repo, files, category_map, nodes)
 
     # Default `trust_zone` for any component/deployable a detector above did
     # not already place in one -- see the "trust_zone is seeded

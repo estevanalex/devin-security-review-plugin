@@ -669,6 +669,120 @@ issues #20 (remainder), #22–#24 and #26–#27:
   Coverage. Prose parsing is fragile — disclosed as such; a schema
   field stays parked.
 
+### 19. SBOM reproducibility + dependency-classification accuracy; dep-scan as downstream SCA consumer
+
+Review of the SBOM pipeline (`scout_repo.py` lockfile detectors →
+`arch-graph.json` `package_coordinates` → `export_sbom.py` → CycloneDX
+1.5) found the export byte-deterministic per identical input but not
+reproducible across runs (`metadata.timestamp` copied the graph's
+`generated_at`), and the package coordinates lossy: `direct` was
+implemented three different ways across the npm/pnpm/Cargo detectors
+(dev deps counted as direct in npm, as transitive in pnpm, invisible in
+Cargo), integrity hashes were discarded at parse time, and npm
+workspace-member manifests were invisible to directness.
+
+Settled scope (grilling + domain-modeling pass): export-side accuracy
+only — OWASP dep-scan
+(<https://github.com/owasp-dep-scan/dep-scan>) is the documented
+downstream SCA/reachability consumer rather than embedding advisory
+correlation or nine further lockfile parsers in the plugin. OUT-14 is
+unchanged: no network, no target-code execution, no language toolchains.
+dep-scan can analyse the exported BOM directly or re-derive a richer one
+from the repo; either way it runs outside the review.
+
+- **`metadata.timestamp` removed** — two runs over unchanged input now
+  produce byte-identical SBOMs; provenance rides on
+  `metadata.component.version` (commit SHA). `sbom-schema.json` records
+  the field as never-emitted.
+- **`package_coordinates.dep_kind`** — additive
+  `prod | dev | optional | transitive`, absent when the format cannot
+  determine it. `direct` keeps its documented meaning ("declared
+  directly in a manifest") and is now truthful everywhere: dev and
+  optional declarations are still direct. npm `peerDependencies` count
+  as prod (runtime-relevant declarations); Cargo `[build-dependencies]`
+  map to dev (build-time only, never shipped).
+- **`package_coordinates.hashes`** — CycloneDX `{alg, content}` shape,
+  populated only from genuine artifact integrity values (npm `integrity`,
+  pnpm `resolution.integrity` SRI converted to hex). Cache keys and
+  directory hashes (yarn Berry `checksum`, go.sum `h1:`) are never
+  promoted to this field — those parsers remain deferred.
+- **Detector fixes.** npm: dep_kind resolved repo-wide across every
+  package.json plus lockfile project entries (root `""` and
+  workspace-member keys), workspace-nested `node_modules/` keys covered,
+  nested installs stay transitive even when the bare name is declared
+  (npm nests precisely on version conflict), and shallow-before-deep
+  ordering keeps direct coordinates when `add_node` merges same-id
+  nodes. pnpm: dev deps are direct again (they were `direct: false`),
+  v5 top-level dep sections and `/name/version` package keys handled,
+  and `resolution.integrity` reaches importer-declared nodes via a
+  pre-pass (importers precede `packages:` in the file, and `add_node`
+  keeps first-writer coordinates). Cargo: dev/build/optional/
+  workspace/target-table declarations resolved repo-wide across every
+  Cargo.toml, `package = "..."` renames honoured, `[dependencies.foo]`
+  sub-table form parsed.
+- **`export_sbom.py --exclude-dev`** — drops `dep_kind == "dev"`
+  components and their dependency edges; transitive packages stay
+  (dev-only transitives are NOT pruned — that needs reachability
+  analysis the exporter deliberately does not attempt; documented as a
+  limitation in `sbom-schema.json`). Default output still includes
+  everything.
+- **dep-scan documented as the downstream consumer** — `ci.md` and
+  `usage.md` name OWASP dep-scan for vulnerability correlation,
+  reachability and VDR/CSAF-VEX; the plugin still performs no advisory
+  lookups.
+
+### 20. SBOM usage/reachability signal — deterministic usage scan, positive-only reachable
+
+Follow-up to §19: the SBOM now carries *which packages the code actually
+uses*, the prioritisation input downstream scanners need to rank
+"vulnerable AND reachable" above "vulnerable but dormant". The plugin
+still cannot identify vulnerable libraries itself (no advisory data,
+OUT-14) — it marks usage, never vulnerability.
+
+Mechanism over AI-request, deliberately: usage detection is a
+regex-shaped fact (`import 'express'` → `express`, `express.listen(` →
+reference), not a judgement call — a deterministic scan is
+reproducible, cheap, and carries `path:line` citations an LLM pass
+cannot match. True call-graph reachability stays with dep-scan's
+slicers downstream; static analysis cannot prove it either way.
+
+- **`scout_repo.py` usage pass** — after the lockfile detectors,
+  `_annotate_package_usage` scans JS/TS specifiers (`from`, bare
+  `import`, dynamic `import()`, `require()`) for `npm`-ecosystem
+  packages and Rust `use`/`extern crate` idents (hyphen/underscore
+  normalised) for `crates.io` packages, recording a nested
+  `package_coordinates.usage` object with two tiers, each split
+  `prod`/`test` by path convention (bounded, sorted `path:line`
+  `sites` + `total`):
+  - `imports` — declaration sites (dep-scan's `direct_purls` tier);
+  - `refs` — post-import binding references: JS default/namespace/
+    named imports and `require()` bindings followed by `.`, `(`, `[`
+    or JSX `<Name`; Rust `crate_name::` qualified paths (`use` lines
+    are imports, not refs). Named-import collisions and Rust
+    trait-method calls (`x.serialize()` carries no crate marker) are
+    accepted best-effort limits — `refs` means "binding referenced",
+    never "executed".
+  Name-level evidence: every installed version of an imported name is
+  credited. Best-effort and honestly bounded — full-line comments
+  skipped, relative/alias specifiers rejected, dynamic string-loading
+  invisible, `#[cfg(test)]` inline modules not path-detectable,
+  ecosystems without a lockfile parser unscanned.
+- **`export_sbom.py` emission** — `usage.imports` site paths become
+  standard CycloneDX `component.evidence.occurrences` (the field
+  dep-scan reads for `direct_purls`); the full object rides on
+  `sec-review:usage` (JSON, sorted keys). Every component with
+  non-empty `usage` seeds a forward walk over the `dependsOn` graph so
+  dependencies of used packages are marked too, emitted as
+  `sec-review:reachable` = `"true"` **only**. The property is never
+  `"false"`: an incomplete best-effort dep graph cannot prove a
+  package unused, and a false "unreachable" label would mislead
+  prioritisation. Absence means "not observed reachable".
+- **Coverage is honest about its edges**: pnpm records no
+  package→package edges, and flat npm lockfiles only carry
+  `resolved_via` for nested installs — so transitive closure reaches
+  what the graph can prove, and everything else stays unmarked rather
+  than wrongly cleared.
+
 ## Open Items
 
 None.

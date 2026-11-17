@@ -157,19 +157,35 @@ python plugin/scripts/portfolio_rollup.py --out portfolio.json \
 
 A fourth consumer reads the run's `.work/arch-graph.json` instead — the
 reviewed package inventory — and emits a CycloneDX 1.5 SBOM covering
-third-party packages only (purl-identified components, direct vs transitive,
-the dependency graph):
+third-party packages only (purl-identified components, `sec-review:direct`
+plus `sec-review:dep-kind` classification, integrity `hashes` where the
+lockfile recorded them, `evidence.occurrences` + `sec-review:usage`
+import/reference evidence split prod/test, `sec-review:reachable`
+dependency-closure marking, and the dependency graph):
 
 ```bash
 python plugin/scripts/export_sbom.py \
     --graph .devin/sec-review/.work/arch-graph.json --out sbom.cdx.json
+# Optional: drop dev-dependency components (transitive packages are kept)
+python plugin/scripts/export_sbom.py \
+    --graph .devin/sec-review/.work/arch-graph.json \
+    --out sbom.cdx.json --exclude-dev
 ```
 
-Feed the SBOM to whatever vulnerability scanner your pipeline uses — that is
-the intended path for dependency-vulnerability coverage, which the review
-deliberately does not perform itself (see the report's Coverage and
-Limitations disclosure). The output profile is documented in
-`references/sbom-schema.json`.
+Feed the SBOM to a downstream SCA scanner — OWASP dep-scan is the
+recommended consumer (it also adds code-level reachability and VDR /
+CSAF-VEX output); Dependency-Track, Grype and friends read the same file.
+`evidence.occurrences` feeds dep-scan's `direct_purls` set natively, and
+the `sec-review:usage`/`sec-review:reachable` properties carry the
+richer signal: `imports` (declaration sites) vs `refs` (post-import
+binding references — calls, member access, JSX, `crate::` paths), each
+split `prod`/`test`. That lets the scanner prioritise
+vulnerable-and-referenced over vulnerable-and-imported-only over
+vulnerable-and-unseen. That is the intended path for
+dependency-vulnerability coverage, which the review deliberately does not
+perform itself (see the report's Coverage and Limitations disclosure).
+Two runs over unchanged input produce byte-identical output. The output
+profile is documented in `references/sbom-schema.json`.
 
 For the work-item export specifically: by default `Resolved` and `Accepted`
 findings are excluded — they are already triaged. Each payload tags the work
