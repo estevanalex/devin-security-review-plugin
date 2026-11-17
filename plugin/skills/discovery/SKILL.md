@@ -46,6 +46,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts |
 | `arch_graph_diagram_path` | `<work_dir>/arch-graph-diagram.md` — deterministic Mermaid rendering of `arch-graph.json`, collapsed to one node per `deployable_unit` with test/package nodes excluded, or `null`/absent if `render_dfd.py` did not run. Read its node/edge counts and caption for the prose in Step 4; do not embed its Mermaid block |
 | `history_secrets_path` | `<work_dir>/history-secrets.json` — git-history secret scan, or `null`/absent if `scan_history.py` did not run. Additional seed evidence for Step 2 when present |
+| `hygiene_facts_path` | `<work_dir>/hygiene-facts.json` — deterministic deployment/config hygiene signals from `scan_hygiene.py`, or `null`/absent if it did not run. Seed evidence for Step 7's deep sweep when present; its absence is a coverage gap to record, not a clean result |
 | `arch_graph_path` | `<work_dir>/arch-graph.json` — the raw graph, for its node `id`s. Part 2 reads it to propose `graph_additions` |
 | `corrections_path` | Persisted DFD corrections manifest, or `null` (Part 2) |
 | `previous_dfd_summary_path` | Existing `dfd-summary.md` to correct, or `null` (Part 2 interactive re-run only) |
@@ -92,6 +93,7 @@ matches the step that needs it.
 | `references/discovery/tenancy-isolation-patterns.md` | Tenancy model and negative test (OUT-10) | Step 5 |
 | `references/discovery/data-classification.md` | Classification mapping (OUT-10) | Step 6 |
 | `references/discovery/security-control-taxonomy.md` | Stack-agnostic control families and anti-patterns for the deep sweep | Step 7 |
+| `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists for auth flows, SSRF egress, secret handling, state bounds, deploy/config plane, CI/CD supply chain, framework registration hardening | Step 7 |
 | `references/dfd/flow-categories.md` | Category definitions, coverage checklist, and per-flow annotation (OUT-10, OUT-10, OUT-10) | Part 2 |
 | `references/dfd/flow-extraction-patterns.md` | Stack-agnostic method for tracing a flow from entry point to destination | Part 2 |
 | `references/dfd/cicd-trust-boundary.md` | Pipeline analysis (OUT-10) | Part 2 |
@@ -367,6 +369,24 @@ Use `repo-facts.json` and `references/discovery/security-control-taxonomy.md` to
 guide what to look for, but let the repository content determine what is actually
 present. The taxonomy is a lens, not a checklist; do not stop once the listed
 examples are checked.
+
+Two further inputs sharpen the sweep:
+
+- `hygiene_facts_path` — when present, read `hygiene-facts.json` and treat every
+  `polarity: "risk"` fact as a seed: `read` the cited source before promoting it
+  to a `security_finding_candidates` entry (`confidence: "candidate"` facts most
+  of all — the control may live in shared middleware or the edge layer). Treat
+  `polarity: "control"` facts as coverage evidence for mitigations, never as
+  proof of safety. When the file is absent, record the gap in `coverage_gaps` —
+  do not silently proceed as if the hygiene scan ran clean.
+- `references/discovery/targeted-sast-checklists.md` — apply the per-bug-class
+  checklists to the file classes they name (auth/session/token flows, egress and
+  SSRF surfaces, secret-handling paths, state/lifecycle bounds, deployment and
+  config plane, CI/CD supply chain, framework registration hardening). Each
+  checklist item produces a candidate only after `read` confirms the mechanism;
+  searched-and-cleared items still count as coverage — record the search method.
+  Peer modules get the same sweep when a pattern repeats, and unassessed peers
+  are declared as lower-bound scope.
 
 For each family in the taxonomy, and for each relevant component in your inventory:
 

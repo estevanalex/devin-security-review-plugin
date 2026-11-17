@@ -783,6 +783,59 @@ slicers downstream; static analysis cannot prove it either way.
   what the graph can prove, and everything else stays unmarked rather
   than wrongly cleared.
 
+### 21. Deterministic hygiene-facts scanner + targeted SAST checklists; two new availability defect classes
+
+An independent SCA+SAST comparison against a real review showed the
+pipeline's taxonomy lenses already covered most missed classes, but two
+systematic gaps remained: (a) mechanically-checkable deployment/config
+signals (mutable CI refs, `env_file:` secret inheritance, weak env
+defaults, unpinned base images, missing framework registration options)
+that a reasoning sweep handles worst and a deterministic scan handles
+best, and (b) per-bug-class checklist depth inside the deep sweep —
+generic "request-size limits" guidance did not force inspection of
+`@fastify/websocket`'s `maxPayload` default or an auth state-store's
+abandonment lifecycle.
+
+- **`scan_hygiene.py`** — new stdlib-only script emitting
+  `<work_dir>/hygiene-facts.json` (schema:
+  `references/hygiene-facts-schema.json`). Detectors cover CI/CD
+  supply-chain posture, package-manager controls, env-example defaults
+  and dead config, TLS-verify-off literals, framework hardening signals
+  and bounded-state heuristics. Every fact carries `polarity`
+  (`risk`/`control`) and `confidence` (`observed`/`candidate`): the
+  scanner reports *signals*, never findings — discovery confirms risk
+  facts against cited source and threat-model assigns
+  defect_class/ratings as before. Safety boundaries preserved: real
+  `.env` files, key/cert material and tfstate are never read (only
+  `*.env.example`-style templates are parsed); secret-looking values
+  pass through `secret_mask` before output; bounded facts with
+  truncation disclosed in `coverage`.
+- **Orchestration** — `sec_review.py` runs the scan after
+  `scan_history.py` with `on_fail="note"` (fail-soft, additive
+  evidence); `hygiene_facts_path` joins the discovery task file as a
+  conditional input alongside `history_secrets_path`. Missing output is
+  a stated `coverage_gaps` entry, not silent cleanliness.
+- **`references/discovery/targeted-sast-checklists.md`** — new
+  per-bug-class checklists (auth/session/token flows incl. state
+  abandonment lifecycle, egress/SSRF, secret-handling paths,
+  state/lifecycle bounds, deploy/config plane, CI/CD supply chain,
+  framework registration hardening) consumed by both the discovery
+  deep sweep and threat-model adjudication; skill/agent pairs updated
+  in sync per the maintenance rules.
+- **New defect classes** — `unbounded-state-growth` and
+  `unbounded-payload-size` join Family 7 (Availability & Resource
+  Limits, CWE-770, ASVS 15.2.2): the first names the
+  keyed-in-memory-state-without-TTL class (stateStore-no-expiry), the
+  second the unset-registration-option class (ws `maxPayload`, body
+  limits). `findings-schema.json`'s closed `defect_class` enum updated
+  to match; `defect-classes.md` remains the parsed source of truth for
+  `findings_state.py`.
+- **Explicitly out of scope** — live CVE/advisory matching stays
+  downstream (dep-scan via the SBOM, per §19); the scanner asserts no
+  vulnerability claims, only locally-checkable properties; no
+  interprocedural taint engine — AI sweeps remain best-effort with
+  confidence labels.
+
 ## Open Items
 
 None.

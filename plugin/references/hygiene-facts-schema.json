@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:hygiene-facts-schema.json",
+  "title": "Hygiene Facts",
+  "description": "Deterministic deployment/config hygiene signals written to <work_dir>/hygiene-facts.json by scripts/scan_hygiene.py. Complements repo-facts.json: mechanically-checkable facts about CI/CD supply-chain posture, package-manager controls, env-example defaults and dead config, framework hardening signals, TLS-disable literals, and bounded-state heuristics. Facts are signals, not findings -- discovery confirms risk facts against source and threat-model assigns defect_class/ratings. Real .env files, key/cert material and tfstate are never read; only *.env.example-style templates are parsed, and secret-looking values are masked before output.",
+  "type": "object",
+  "required": ["schema_version", "repo_path", "generated_at", "facts", "coverage"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0" },
+    "repo_path": { "type": "string" },
+    "generated_at": { "type": "string", "description": "UTC timestamp of the scan (wall-clock; unlike the SBOM this artefact is not required to be byte-reproducible)." },
+    "commit_sha": { "type": ["string", "null"], "description": "git rev-parse HEAD at scan time; null when the repo is not a git worktree." },
+    "facts": {
+      "type": "array",
+      "description": "Sorted by (category, signal, path, line, detail). Bounded: at most 800 facts total and 100 per (detector, signal) pair; truncation is disclosed in coverage.per_detector.",
+      "items": {
+        "type": "object",
+        "required": ["id", "category", "signal", "polarity", "confidence", "path", "line", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^HF-[0-9a-f]{10}$", "description": "Deterministic id: sha1(category|signal|path|line|detail)[:10] -- stable across runs over unchanged input." },
+          "category": {
+            "type": "string",
+            "enum": ["ci_supply_chain", "container_build", "compose_config", "package_manager", "env_hygiene", "data_protection", "framework_hardening", "bounded_state"]
+          },
+          "signal": {
+            "type": "string",
+            "description": "Kebab-case detector signal, e.g. mutable-action-ref, missing-workflow-permissions, secrets-inherit, privileged-trigger, unpinned-install-command, audit-command-in-ci, workflow-permissions-block, actions-sha-pinned, mutable-base-image, container-user-root, non-root-container-user, secret-in-image-env, secret-file-copied-into-image, compose-env-file, compose-secret-env-value, manifest-without-lockfile, lockfile-present, only-built-dependencies, dependency-overrides, npmrc-ignore-scripts, weak-default-secret, insecure-mode-default, dead-env-var, tls-verification-disabled, websocket-without-maxpayload, websocket-maxpayload-configured, body-parser-without-limit, body-limit-configured, security-headers-observed, security-headers-not-observed, permissive-cors, auth-route-without-rate-limit, rate-limit-on-auth-route, unbounded-state-store."
+          },
+          "polarity": {
+            "type": "string",
+            "enum": ["risk", "control"],
+            "description": "risk = something looks wrong (candidate for security_finding_candidates after source confirmation); control = a mitigating control was observed (coverage evidence, not a pass/fail gate)."
+          },
+          "confidence": {
+            "type": "string",
+            "enum": ["observed", "candidate"],
+            "description": "observed = the cited line mechanically contains the pattern; candidate = heuristic (e.g. 'no rate-limit keyword in this file' cannot see a limiter registered in shared middleware)."
+          },
+          "path": { "type": "string", "description": "Repo-relative path of the file containing the signal." },
+          "line": { "type": "integer", "minimum": 1, "description": "1-based line number; 1 when the signal is file-level rather than line-level." },
+          "detail": { "type": "string", "description": "Human-readable explanation of what was observed and why it matters." },
+          "match": { "type": "string", "description": "Optional masked snippet of the matched line (<=200 chars, secret_mask applied); absent or empty for file-level signals." }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": ["files_considered", "files_scanned", "files_skipped_unreadable_or_sensitive", "facts_total", "facts_truncated", "per_detector"],
+      "additionalProperties": false,
+      "properties": {
+        "files_considered": { "type": "integer" },
+        "files_scanned": { "type": "integer", "description": "Text files actually read (<= max-file-bytes, non-binary, non-skipped)." },
+        "files_skipped_unreadable_or_sensitive": { "type": "integer", "description": "Files never opened: binary, oversized, symlinked, or secret-bearing names (.env non-example, keys, certs, tfstate)." },
+        "facts_total": { "type": "integer" },
+        "facts_truncated": { "type": "boolean", "description": "True when the global or per-signal fact cap was hit -- a stated coverage gap, not silent loss." },
+        "per_detector": {
+          "type": "object",
+          "description": "Detector name -> {files examined, facts emitted, truncated flag}.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["files", "facts", "truncated"],
+            "additionalProperties": false,
+            "properties": {
+              "files": { "type": "integer" },
+              "facts": { "type": "integer" },
+              "truncated": { "type": "boolean" }
+            }
+          }
+        },
+        "env_example_vars_declared": { "type": "integer" },
+        "env_vars_referenced": { "type": "integer" },
+        "env_vars_assigned": { "type": "integer" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

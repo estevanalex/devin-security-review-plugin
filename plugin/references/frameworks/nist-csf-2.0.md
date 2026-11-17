@@ -128,6 +128,8 @@ of scope for this file.
 | `unbounded-pagination` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
 | `missing-timeout` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
 | `unbounded-recursion-or-fanout` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
+| `unbounded-state-growth` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
+| `unbounded-payload-size` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
 | `availability-other` | PR.IR-04 | Adequate resource capacity to ensure availability is maintained |
 
 ## Family 8 — Audit & Non-Repudiation

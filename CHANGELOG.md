@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Deterministic hygiene-facts scanner + targeted SAST checklists.**
+  New `scan_hygiene.py` emits `<work_dir>/hygiene-facts.json` —
+  mechanically-checkable deployment/config signals (CI/CD supply-chain
+  posture, package-manager controls, env-example defaults and dead
+  config, TLS-verify-off literals, framework hardening signals,
+  bounded-state heuristics) with `polarity`/`confidence` labels so
+  discovery can seed its deep sweep without the scanner ever asserting
+  findings. Real `.env` files, key material and tfstate are never read;
+  secret-looking values are masked. New
+  `references/discovery/targeted-sast-checklists.md` gives discovery
+  and threat-model per-bug-class checklists (auth flows incl. state
+  abandonment, SSRF egress, secret handling, state bounds, deploy
+  plane, CI/CD, framework registration options). Two new Family-7
+  defect classes — `unbounded-state-growth`, `unbounded-payload-size`
+  — cover the stateStore-no-expiry and unset-`maxPayload` classes the
+  vocabulary previously lacked. Recorded in `decisions.md` §21.
 - **SBOM usage/reachability signal.** `scout_repo.py` now runs a
   best-effort static usage scan after the lockfile detectors, recording
   a nested `usage` object on `package_coordinates` with two evidence

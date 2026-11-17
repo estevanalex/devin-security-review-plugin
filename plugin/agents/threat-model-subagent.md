@@ -198,6 +198,7 @@ cite a framework ID you cannot find in the bundled catalogue.
 | `references/defect-classes.md` | **Always.** The closed vocabulary every finding's `defect_class` must come from. `findings-schema.json`'s enum gives the bare valid strings; this file gives their definitions, which is what you actually need to classify against rather than guess a plausible-looking slug. `findings_state.py` (Step 3f, after every group and the QA consolidation have already run) hard-fails the whole run on a `defect_class` outside this vocabulary — reading this file now is far cheaper than that failure |
 | `references/threat-actors.md` | **Always.** The canonical eight actors every finding's `reachable_by[]` must be drawn from (`risk-matrix.md`'s likelihood anchors are keyed to this same set); rule 5, "no actor means no finding," and "record every actor that can reach it, not only the worst," both live here |
 | `references/discovery/security-control-taxonomy.md` | Always — mapping from control families to likely framework categories |
+| `references/discovery/targeted-sast-checklists.md` | Always — per-bug-class checklists behind discovery candidates; use when adjudicating whether a candidate's mechanism is confirmed or only superficially matched |
 | `references/frameworks/stride-per-element.md` | Every review — STRIDE applies to all component types |
 | `references/frameworks/owasp-web-top10.md` | Any web or browser-facing surface |
 | `references/frameworks/owasp-api-top10.md` | Any API surface |
