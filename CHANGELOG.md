@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.3.1 — Preflight hook-probe fix
+
+- **Preflight no longer fails every run.** `preflight.py`'s hook
+  self-check still expected `ALLOW` for the `baseline` and
+  `dfd_corrections` probe paths, but the write guard's user-owned-state
+  protection (v0.2.0 hardening) correctly returns `BLOCK` for
+  `baseline.json`, `context.json` and `dfd-corrections.md` under
+  `ns_dir` — owning scripts mutate them via exec, never through the
+  write tools. The probe table now expects `BLOCK` for all three
+  user-owned files (a `context` probe was added for coverage) and is
+  extracted to `_hook_probe_cases()` so
+  `tests/test_hook_probe_expectations.py` can replay every case through
+  `hook_guard.check_write` and catch future drift. Recorded in
+  `decisions.md` §22.
+
 ## v0.3.0 — SBOM usage signal, hygiene-facts scan and targeted SAST checklists
 
 - **Deterministic hygiene-facts scanner + targeted SAST checklists.**

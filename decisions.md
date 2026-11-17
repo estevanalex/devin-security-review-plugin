@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.3.0`.
+- **Current version:** `0.3.1`.
 
 ## Decisions Taken
 
@@ -835,6 +835,26 @@ abandonment lifecycle.
   vulnerability claims, only locally-checkable properties; no
   interprocedural taint engine — AI sweeps remain best-effort with
   confidence labels.
+
+### 22. Preflight hook-probe expectations aligned with user-owned-state blocks (v0.3.1)
+
+v0.3.0 shipped a self-contradiction: `hook_guard.py`'s user-owned-state
+protection (§17) blocks write-tool access to `baseline.json`,
+`context.json` and `dfd-corrections.md` under `ns_dir` — correct,
+since owning scripts mutate them via exec — while `preflight.py`'s
+hook self-check still expected `ALLOW` for the `baseline` and
+`dfd_corrections` probes, a leftover from before the protection
+existed. Every run failed preflight on any repository.
+
+- The probe table now expects `BLOCK` for all three user-owned files
+  and gains a `context` case for full coverage of
+  `USER_OWNED_FILES`.
+- The table is extracted to `_hook_probe_cases()` and
+  `tests/test_hook_probe_expectations.py` replays every case through
+  `hook_guard.check_write` — expectation drift between the table and
+  the guard is now a test failure, not a field report.
+- No contract change: this restores intended behaviour; the guard
+  itself was never wrong.
 
 ## Open Items
 
