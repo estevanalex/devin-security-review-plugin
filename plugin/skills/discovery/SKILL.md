@@ -89,6 +89,7 @@ matches the step that needs it.
 | `references/discovery/tenancy-isolation-patterns.md` | Tenancy model and negative test | Step 5 |
 | `references/discovery/data-classification.md` | Classification mapping | Step 6 |
 | `references/discovery/security-control-taxonomy.md` | Stack-agnostic control families and anti-patterns for the deep sweep | Step 7 |
+| `references/test-scope.md` | Test-only marker rules — inventory rows and flow tracing | Steps 1, D2 |
 | `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists for auth flows, SSRF egress, secret handling, state bounds, deploy/config plane, CI/CD supply chain, framework registration hardening | Step 7 |
 | `references/dfd/flow-categories.md` | Category definitions, coverage checklist, and per-flow annotation | Part 2 |
 | `references/dfd/flow-extraction-patterns.md` | Stack-agnostic method for tracing a flow from entry point to destination | Part 2 |
@@ -461,8 +462,8 @@ silently picking a side.
 
 For each category in `references/dfd/flow-categories.md`:
 
-1. Skip test-only components and files — the same `test_only`/marker rules as
-   Part 1. Do not trace, draw or list test-only flows. Still evaluate any
+1. Skip test-only components and files — the test-only rules in
+   `references/test-scope.md`. Do not trace, draw or list test-only flows. Still evaluate any
    `security_finding_candidate` from test code and reject it unless it reveals a
    production defect.
 2. Use `grep` to find candidate entry points, then `read` the route/handler and

@@ -880,6 +880,47 @@ untouched: spelling convention governs prose, not API names.
 - Historical `evaluation/` records are untouched: they are dated
   artifacts of past runs, not living documentation.
 
+### 24. Report-template comment convention; Batch 2 de-duplication
+
+`references/report-template.md`'s HTML comments are spec annotations the
+orchestrator reads at assembly time, not dev-history — review found them
+mostly operative (fixed column orders, omit-on-non-diff rules, "never
+omit" clauses), so the diet was deliberately light: pure rationale moved
+here, every MUST/Never/operative clause retained in place. Two rationale
+items relocated:
+
+- Why `advisory_snapshot_date` is reported separately from the graph diff
+  and findings delta: a refreshed advisory database producing a different
+  verdict is not the same as the code having changed, and conflating the
+  two misleads a reader comparing two reports.
+- Why the platform-assumptions table (not a manifest field) feeds the
+  Platform Assumptions subsection: platform assumptions have no structured
+  manifest representation — only a scalar count does.
+
+Batch 2 de-duplication, same change set:
+
+- "Subject families" renamed to **control families** everywhere — the
+  taxonomy file's own term (`security-control-taxonomy.md` "Control
+  families"). The ten-name list that appeared twice in
+  `skills/threat-model/SKILL.md` now appears once; the per-group procedure
+  points at the checklist table in `agents/threat-model-subagent.md`.
+  `defect-classes.md`'s `## Family N` headings are a different axis (the
+  `defect_class` filing scheme) and carry a disambiguation note; names
+  overlap by coincidence.
+- The test-only marker list existed verbatim in two files; it now lives
+  once in `references/test-scope.md`, with `group_components.py`'s
+  `_TEST_MARKERS`/`_is_test_component()` named as enforcement. Prose lists
+  were approximations of the code (which also handles `integration_test`,
+  `unit_test`, `testing`, and camelCase splitting) — the reference defers
+  exact matching to the code.
+- The framework-by-component-type table existed in both
+  `skills/threat-model/SKILL.md` and `agents/threat-model-subagent.md`
+  with drifting wording; the canonical table now lives in
+  `references/frameworks/README.md` and both point at it. The deleted
+  copies' trailing rules ("complementary, not substitutes"; state AI
+  non-applicability once) were preserved in the pointer text.
+
+
 ## Open Items
 
 None.

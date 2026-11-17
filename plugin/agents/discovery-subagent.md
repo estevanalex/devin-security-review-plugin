@@ -273,6 +273,7 @@ not something a "load on demand" framing would have you expect to trim.
 | `references/discovery/tenancy-isolation-patterns.md` | Step 5, always — tenancy model **and the mandatory negative test** |
 | `references/discovery/data-classification.md` | Step 6, always — data classification and handling; also every DFD flow's data classification (DFD rule 2) |
 | `references/discovery/security-control-taxonomy.md` | Step 7, always — stack-agnostic control families and anti-patterns for the deep sweep |
+| `references/test-scope.md` | Steps 1 and D2 — which components and flows are test-only |
 | `references/discovery/targeted-sast-checklists.md` | Step 7, always — per-bug-class checklists (auth flows, SSRF egress, secret handling, state bounds, deploy/config plane, CI/CD supply chain, framework registration hardening) applied to the file classes they name |
 | `references/dfd/flow-categories.md` | DFD, always — flow detection and per-category annotation |
 | `references/dfd/flow-extraction-patterns.md` | DFD, always — stack-agnostic method for tracing a flow from entry point to destination |
@@ -358,7 +359,7 @@ D4. **CI/CD is a trust boundary, not documentation.** Answer explicitly: what ca
 
 D5. **Consolidated trust-boundary assessment is required.** In addition to per-flow `**Trust boundaries crossed:**` tables, `dfd-summary.md` must contain a `### Trust-boundary Assessment` section aggregating the boundary work: counts by class (enforced, unpinned, disabled, absent), boundaries without an identified control, platform boundaries with their bypass questions, and any unauthenticated entry points or unverified webhooks. This is what the threat model and the reader use to see the overall trust posture at a glance.
 
-D6. **Ignore test-only flows.** Do not trace, draw, or model flows that exist only to serve test code (same test-marker set as rule 13). If a `security_finding_candidate` originates in test code, still evaluate it: reject it unless it reveals a production defect, and record rejected test candidates in `coverage_gaps`.
+D6. **Ignore test-only flows.** Do not trace, draw, or model flows that exist only to serve test code (the test-only rules in `references/test-scope.md`). If a `security_finding_candidate` originates in test code, still evaluate it: reject it unless it reveals a production defect, and record rejected test candidates in `coverage_gaps`.
 
 D7. **Propose graph additions for every flow, with the same evidence discipline as everything else you write.** For each flow's source and destination, resolve them to real `arch_graph_path` node `id`s where they already exist. Where an entity has no node — an external IdP, API gateway, message broker, or third-party SaaS named only in code or prose — propose a new node; where an existing node's `trust_zone`/`internet_facing` is more precisely known from your tracing than `scout_repo.py`'s coarse default, propose an update. Propose one edge per boundary in the flow's `boundaries[]` sequence, carrying that boundary's `class` as `boundary_class` and its control/evidence as the edge's `control`/`evidence`. For flows that persist, process, or transmit a clearly identifiable data asset, also propose a `graph_additions.assets` entry with `stored_in` set to the node `id`s where the data lives or transits.
 

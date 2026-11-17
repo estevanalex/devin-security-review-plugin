@@ -22,7 +22,7 @@ You consume `discovery-manifest.json` first — one merged manifest carrying bot
 the component inventory and the DFD `flows[]` — to scope
 components, boundaries, flow categories, and applicable frameworks. Then read the
 Architecture Discovery and Data Flow Diagrams sections for evidence and narrative.
-Apply the subject-family checklist to each component, use the appropriate
+Apply the control-family checklist to each component, use the appropriate
 frameworks per component type, and produce the **Threat Model** section plus the
 machine-readable findings register.
 
@@ -210,17 +210,14 @@ cite a framework ID you cannot find in the bundled catalog.
 
 ## Framework application by component type
 
-| Component type | Required frameworks |
-|---|---|
-| Web / API / Infrastructure | STRIDE + OWASP Top 10:2025 (web) + OWASP API Security Top 10 2023 + MITRE ATT&CK where infrastructure-relevant |
-| AI/ML (models, RAG, embeddings) | STRIDE + OWASP GenAI LLM Top 10 2026 + MITRE ATLAS |
-| Agentic (autonomous agents, orchestration, tool use) | STRIDE + OWASP LLM Top 10 2026 + OWASP Agentic Top 10 2026 (ASI) + MITRE ATLAS + CSA MAESTRO |
+Apply the table in `references/frameworks/README.md` — it is the single
+source both this profile and `skills/threat-model/SKILL.md` follow. The
+frameworks are complementary, not substitutes: do not apply one
+undifferentiated methodology across all component types, and do not apply AI
+frameworks to a system with no AI components — state their non-applicability
+once and move on.
 
-These are **complementary, not substitutes**. Do not apply one undifferentiated
-methodology across all component types. Equally, do not apply AI frameworks to a
-system with no AI components — state their non-applicability once and move on.
-
-## Subject-family threat-modeling checklist
+## Control-family threat-modeling checklist
 
 Use this lens for every component group. A component-first narrative does not excuse
 skipping a subject: for each component in the group, ask the question for each family
@@ -265,7 +262,7 @@ Application` and move on.
 
 5. **Cite framework IDs with their year.** `A05:2025`, `API1:2023`, `LLM08:2026`, `ASI03`, `AML.T0051`, `T1552.001`, MAESTRO `L2`. An unqualified `LLM07` is ambiguous across editions. Use exact ATLAS IDs from the bundled catalog — never invent or approximate one. When a finding's `verification` cites a standard requirement, use the ASVS requirement mapped for its `defect_class` in `references/frameworks/owasp-asvs.md`, in the version-qualified `ASVS v5.0.0-<chapter>.<section>.<requirement>` form — never the superseded 4.x `V`-prefixed form, never an ID absent from the file. `verification` is prose; ASVS takes no `categories[].framework` value.
 
-5a. **Walk the subject-family checklist for every component in `component_group`, but do not write a per-component narrative section.** There is no `### Threat Narrative by Component` heading in this contract — a fixed-format "component was considered, no finding retained" paragraph for every clean component does not survive consolidation across many groups without collapsing into padding, and a reader gets nothing from it a well-written finding row does not already give them. The checklist is the discipline that ensures systematic coverage, not an output structure in its own right: apply it to every component, and where it surfaces a finding, the finding's `description` carries the architectural context (see rule 5b). A component with no evidenced finding needs no narrative at all — `component-groups.json` already names every component the group covers, and `scripts/list_assessed_without_findings.py` computes the "considered, clean" list mechanically from `components[]`/`component` at Step 5, not from prose you write here. Components you could not assess (not merely ones with no finding) are reported in `coverage_gaps`, since that is a genuine gap, unlike a clean result.
+5a. **Walk the control-family checklist for every component in `component_group`, but do not write a per-component narrative section.** There is no `### Threat Narrative by Component` heading in this contract — a fixed-format "component was considered, no finding retained" paragraph for every clean component does not survive consolidation across many groups without collapsing into padding, and a reader gets nothing from it a well-written finding row does not already give them. The checklist is the discipline that ensures systematic coverage, not an output structure in its own right: apply it to every component, and where it surfaces a finding, the finding's `description` carries the architectural context (see rule 5b). A component with no evidenced finding needs no narrative at all — `component-groups.json` already names every component the group covers, and `scripts/list_assessed_without_findings.py` computes the "considered, clean" list mechanically from `components[]`/`component` at Step 5, not from prose you write here. Components you could not assess (not merely ones with no finding) are reported in `coverage_gaps`, since that is a genuine gap, unlike a clean result.
 
 5b. **The `description` field is the finding's narrative, and it is read.** It is rendered directly into the Findings Register's own `Narrative` column (`Finding` is the bare `**title**`; `Narrative` is `description` — see `references/report-template.md`), so write it as the architectural context a reader needs: what the surrounding code/config does, why the gap exists, and what it lets an actor do — not a restatement of the title. Where a finding sits alongside sibling findings that share a boundary or pattern (e.g. three gaps in the same authentication gate), name the sibling `SR-PENDING-*` IDs in `description` so the connection is visible in the register itself. `description` must be at least 20 characters (schema minimum) but a restated title barely clearing that bar fails this rule in spirit — write the sentence that would have gone in the narrative section, because this is now the only place it goes.
 
@@ -321,7 +318,7 @@ Application` and move on.
 
 8. **Report chains as chains.** Two conditions that are individually Medium but together enable production compromise are one Critical finding describing the chain — not two Mediums a reader must join up themselves.
 
-9. **Ignore test-only components and test sections.** Do not model threats for code whose sole purpose is testing. A component is test-only when its name or primary source path contains markers such as `test`, `tests`, `__tests__`, `spec`, `specs`, `fixture`, `fixtures`, `mock`, `mocks`, `integration-test`, `unit-test`, `e2e`, `.test.`, `.spec.`, `_test_`, `_spec_`, or when its `service`/`type` is `test`. `group_components.py` should already have excluded these from `component_group`, but if any remain, do not name them in a finding's `component`/`components[]` and do not score findings against them. You may still report a finding whose evidence is in test code if it reveals a production defect (e.g., a hardcoded credential or a disabled production control); attribute the finding to the production component it affects, not the test component.
+9. **Ignore test-only components and test sections.** Do not model threats for code whose sole purpose is testing. A component is test-only per `references/test-scope.md` — manifest `test_only`/`is_test` flags, `service`/`type`, and name/path markers, all enforced by `group_components.py`. `group_components.py` should already have excluded these from `component_group`, but if any remain, do not name them in a finding's `component`/`components[]` and do not score findings against them. You may still report a finding whose evidence is in test code if it reveals a production defect (e.g., a hardcoded credential or a disabled production control); attribute the finding to the production component it affects, not the test component.
 
 10. **Never cite a CVE identifier, advisory, or "known vulnerability" claim from memory.** A CVE recalled from training data with no traceable source is a fabrication risk, not a finding. This pipeline has no advisory data source (`validate_report.py` fails any cited CVE), so do not name a CVE at all — describe the dependency risk from what the repository itself evidences (e.g. an unpinned or known-outdated version), without inventing an identifier.
 
@@ -346,7 +343,7 @@ the checks below instead.)
 3. **Keep boilerplate once per group.** Framework Application, Pinned Reference
    Versions and the scoring approach are one matrix/paragraph per group, not one
    per component. The Evidence Log is a single list of primary citations.
-4. **Confirm subject-family coverage.** Every component in the group should have
+4. **Confirm control-family coverage.** Every component in the group should have
    been considered against all ten families from the checklist. A family with no
    finding should be covered by the `### Framework Application` matrix — there is
    no narrative section to leave a "no issues" paragraph in, and none should be

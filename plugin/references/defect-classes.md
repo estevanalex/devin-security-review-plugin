@@ -53,6 +53,13 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 
 ---
 
+The `## Family N` headings below are a filing scheme for the `defect_class`
+vocabulary — not the ten control families of
+`references/discovery/security-control-taxonomy.md` that the threat-model
+checklist walks. Names overlap by coincidence (for example, "Identity & Trust
+Establishment" appears in both); a defect class is the machine-readable value,
+a control family is an assessment lens.
+
 ## Family 1 — Identity & Trust Establishment
 
 | ID | Definition | Typical framework IDs | CWE |

@@ -24,6 +24,20 @@ bundled corpus is the sole authority, and any shortfall is reported as a
 
 `owasp-agentic-top10.md`'s own pin is unchanged at 2026 (still current — see the row above), but one of its ATLAS technique cross-references (`AML.T0104`, in the ASI04 entry) was stale after the ATLAS refresh below and has been corrected alongside it.
 
+## Framework application by component type
+
+The `threat-model` skill and the `threat-model-subagent` profile both apply this
+table; it lives here so the two cannot drift:
+
+| Component type | Required frameworks |
+|---|---|
+| Web / API / Infrastructure | STRIDE + OWASP Top 10:2025 (web) + OWASP API Security Top 10 2023 + MITRE ATT&CK where infrastructure-relevant |
+| AI/ML (models, RAG, embeddings) | STRIDE + OWASP GenAI LLM Top 10 2026 + MITRE ATLAS |
+| Agentic (autonomous agents, orchestration, tool use) | STRIDE + OWASP GenAI LLM Top 10 2026 + OWASP Agentic Top 10 2026 (ASI) + MITRE ATLAS + CSA MAESTRO |
+
+Where a component spans rows, apply the union; where none applies, say so once in
+`### Framework Application` rather than inventing a mapping.
+
 ## Upstream version drift notes
 
 Two of the versions pinned had been superseded upstream by the time
@@ -53,7 +67,7 @@ Top 10s, STRIDE, CSA MAESTRO).
 
 | File | Was | Now | What changed |
 |---|---|---|---|
-| `mitre-attack-subset.md` | v18-era | **v19.2** | ATT&CK v19 retired the "Defense Evasion" tactic, splitting it into **Stealth** (inherits `TA0005`) and the new **Defense Impairment** (`TA0112`). `T1562` (Impair Defenses) and `T1562.008` are revoked, superseded by `T1685` (Disable or Modify Tools) and `T1685.002`. Citations updated in this file, `agents/threat-model-subagent.md`'s subject-family table, and `references/discovery/security-control-taxonomy.md`. Added `T1027.018` (Invisible Unicode), a new sub-technique directly evidenceable in source/config/prompt-template content. |
+| `mitre-attack-subset.md` | v18-era | **v19.2** | ATT&CK v19 retired the "Defense Evasion" tactic, splitting it into **Stealth** (inherits `TA0005`) and the new **Defense Impairment** (`TA0112`). `T1562` (Impair Defenses) and `T1562.008` are revoked, superseded by `T1685` (Disable or Modify Tools) and `T1685.002`. Citations updated in this file, `agents/threat-model-subagent.md`'s control-family table, and `references/discovery/security-control-taxonomy.md`. Added `T1027.018` (Invisible Unicode), a new sub-technique directly evidenceable in source/config/prompt-template content. |
 | `mitre-atlas-techniques.md` | ATLAS-2026.05 | **ATLAS-2026.07** | Three retired techniques — `AML.T0019` (Publish Poisoned Datasets), `AML.T0058` (Publish Poisoned Models), `AML.T0104` (Publish Poisoned AI Agent Tool) — were consolidated into a new parent, `AML.T0115` (Publish Poisoned AI Artifacts). ATLAS's own 2026.07 changelog does not clearly disambiguate the three variants' sub-technique suffixes (all three link to the same `.000` in the published changelog), so this corpus cites the parent ID rather than guessing — see the file's own "Usage rules". Also added: `AML.T0110.000/.001/.002` (AI Agent Tool Poisoning sub-techniques: Definition and Instructions, Implementation, Runtime Response) and `AML.T0018.003` (Manipulate AI Model: Modify Prompt Construction Logic). The stale `AML.T0104` cross-reference in `owasp-agentic-top10.md`'s ASI04 entry was corrected to `AML.T0115`. |
 
 Confirmed unchanged (spot-checked against upstream, not merely assumed current):

@@ -88,6 +88,7 @@ repository.
 | `references/frameworks/stride-per-element.md` | STRIDE per element type | Always |
 | `references/discovery/security-control-taxonomy.md` | Mapping from discovery control families to likely framework categories | Always |
 | `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists behind discovery candidates — use when adjudicating whether a candidate's mechanism is confirmed or only superficially matched | Always |
+| `references/test-scope.md` | What counts as test-only — markers, flags, enforcement, production-defect exception | Always |
 | `references/frameworks/owasp-web-top10.md` | OWASP Top 10:2025 | Any web or browser-facing surface |
 | `references/frameworks/owasp-api-top10.md` | OWASP API Security Top 10 2023 | Any API surface |
 | `references/frameworks/owasp-llm-top10.md` | OWASP GenAI LLM Top 10 2026 | Any LLM/GenAI component |
@@ -97,18 +98,14 @@ repository.
 | `references/frameworks/mitre-attack-subset.md` | ATT&CK subset for infrastructure | Infrastructure, credential, or CI/CD findings |
 ## Framework application by component type
 
-| Component type | Required frameworks |
-|---|---|
-| Web / API / Infrastructure | STRIDE + OWASP Top 10:2025 + OWASP API Top 10 2023 + MITRE ATT&CK where infrastructure-relevant |
-| AI/ML (models, RAG, embeddings) | STRIDE + OWASP LLM Top 10 2026 + MITRE ATLAS |
-| Agentic (autonomous agents, orchestration, tool use) | STRIDE + OWASP LLM Top 10 2026 + OWASP Agentic Top 10 2026 + MITRE ATLAS + CSA MAESTRO |
+Apply the table in `references/frameworks/README.md` — it is the single
+source both this skill and `agents/threat-model-subagent.md` follow. The
+frameworks are complementary, not substitutes: apply the AI rows only where
+AI components were actually found in Discovery.
 
-Complementary, not substitutes. Apply the AI frameworks only where AI components
-were actually found in Discovery.
+## Control-family lens
 
-## Subject-family lens
-
-Within each component group, the threat model must walk through the ten subject
+Within each component group, the threat model must walk through the ten control
 families from `references/discovery/security-control-taxonomy.md` plus a dedicated
 AI/Agentic family. The full checklist, with STRIDE/OWASP/MITRE/ATLAS/MAESTRO
 mappings and discovery/DFD signals, is in `agents/threat-model-subagent.md`.
@@ -178,7 +175,7 @@ the search when a pattern repeats or deviates. Both sections' `notable_for_threa
 pointers tell you where to concentrate.
 
 `component_group` is a list of component names to model in this call. Walk the
-subject-family checklist for every component in the list — that is the coverage
+control-family checklist for every component in the list — that is the coverage
 discipline, not an output structure: there is no `### Threat Narrative by
 Component` section or `#### <Component name>` heading to produce. Where the
 checklist surfaces a finding, its `description` carries the architectural
@@ -188,15 +185,13 @@ proves it was covered mechanically at Step 5, from `component-groups.json`
 against `findings.json`'s `components[]`. Components you could not assess at
 all (a genuine gap, unlike a clean result) are reported in `coverage_gaps`.
 
-Test-only components are out of scope. A component is test-only when its name or
-primary source path contains markers such as `test`, `tests`, `__tests__`, `spec`,
-`specs`, `fixture`, `fixtures`, `mock`, `mocks`, `integration-test`, `unit-test`,
-`e2e`, `.test.`, `.spec.`, `_test_`, `_spec_`, or when its `service`/`type` is `test`.
-`group_components.py` excludes these from `component_group`, but if any remain or
-appear in `security_finding_candidates`, do not name them in a finding's
-`component`/`components[]` and do not score findings against them. You may still
-report a finding whose evidence is in test code if it reveals a production defect;
-attribute it to the production component it affects.
+Test-only components are out of scope — the marker list, the `test_only`/`is_test`
+flags, and the production-defect exception are defined once in
+`references/test-scope.md`; `group_components.py` enforces them when building
+`component-groups.json`. If any remain or appear in `security_finding_candidates`,
+do not name them in a finding's `component`/`components[]` and do not score
+findings against them; a test-evidence finding that reveals a production defect is
+attributed to the production component, per `references/test-scope.md`.
 
 Where `previous_findings_path` is available, use it to carry forward prior
 analysis for unchanged components rather than re-deriving it.
@@ -239,23 +234,13 @@ This step separates verification (what is true) from scoring (how important it i
 ### 3. Apply frameworks per component
 
 For each component in `component_group`, apply the frameworks its type requires and
-use the subject-family checklist in `agents/threat-model-subagent.md` to ensure
+use the control-family checklist in `agents/threat-model-subagent.md` to ensure
 systematic coverage. There is no per-component section to structure — a family
 with an evidenced observation becomes a finding whose `description` states the
 architectural pattern; a family with no evidenced finding needs nothing written
 at all: record overall framework coverage once in `### Framework Application`
-and move on. The subject families are:
-
-- Identity & Trust Establishment
-- Boundary Enforcement
-- Authorization Decision
-- Input Validation & Type Safety
-- Data Protection
-- Output & Error Handling
-- Availability & Resource Limits
-- Audit & Non-Repudiation
-- Pipeline & Build Integrity
-- AI/Agentic Behavior (where applicable)
+and move on — the ten control families are the checklist table in
+`agents/threat-model-subagent.md`; do not restate them per group.
 
 Follow the per-element and per-category prompts in the reference files rather than
 working from memory.
@@ -355,8 +340,8 @@ checks below instead of ordering rows.
 - **Deduplicate within this group.** Merge findings that describe the same defect
   in different members of the same component group into one exhaustive-scope
   finding with the full evidence list.
-- **Confirm subject-family coverage.** Every component should have been considered
-  against all ten subject families. Families with no finding are covered in the
+- **Confirm control-family coverage.** Every component should have been considered
+  against all ten control families. Families with no finding are covered in the
   `### Framework Application` matrix, not as "no issues" paragraphs.
 - **Every `description` reads as narrative, not a restated title.** It is
   rendered directly into the register's own `Narrative` column (`Finding` is

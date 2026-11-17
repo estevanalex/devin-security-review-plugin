@@ -20,9 +20,7 @@ Headings must match exactly — the validator matches on them.
 
 <!-- On a re-run, state the architecture graph diff (`scripts/diff_graph.py`'s
 output: nodes/edges/controls changed) alongside the findings delta, and state any
-`advisory_snapshot_date` change SEPARATELY from both. A refreshed advisory
-database producing a different verdict is not the same as the code having
-changed, and conflating the two misleads a reader comparing two reports. -->
+`advisory_snapshot_date` change SEPARATELY from both. -->
 
 ## Executive Summary
 
@@ -60,8 +58,8 @@ the mode-specific subsections below. -->
 <!-- Copied verbatim by the orchestrator from Architecture Discovery's
 "Deployment and Configuration Plane" section's platform-assumptions table (agents/discovery-subagent.md) --
 this is the one subsection of Scope and Context sourced from a subagent's own
-table rather than a manifest field, because platform assumptions have no
-structured manifest representation (only a scalar count does). Because it is
+table rather than a manifest field (platform assumptions have no structured
+manifest representation — only a scalar count does). Because it is
 promoted here, the Deployment and Configuration Plane section itself carries
 only a one-line cross-reference to this subsection in the final assembled
 report, not a second copy of the table -- see skills/review/SKILL.md's
@@ -96,10 +94,9 @@ instance for downstream steps. -->
 ### High-level Component and Trust-boundary Diagram
 <!-- One diagram: the supplementary trust-boundary diagram (zones, boundary
 crossings, and the control enforcing each one, or its absence). The
-mechanically rendered structural graph is not embedded here — it has no
-enforcement detail to show a reader, so its node/edge and omitted/collapsed
-counts are folded into a sentence of prose instead. See
-agents/discovery-subagent.md rule 12. -->
+mechanically rendered structural graph is not embedded here — it carries no
+enforcement detail — so its node/edge and omitted/collapsed counts are folded
+into a sentence of prose instead. See agents/discovery-subagent.md rule 12. -->
 ### Layered Technology and Dependency Architecture
 <!-- One row per layer (Backend, Frontend, Middleware if present, Data,
 Infrastructure, CI/CD, AI/ML if present). Fixed column order:
@@ -320,7 +317,7 @@ minus every component named in a surviving finding's `components[]`/`component`:
 ```
 
 No third "Coverage basis" column: the prose sentence above the table already
-states the method once ("each was walked against the subject-family checklist
+states the method once ("each was walked against the control-family checklist
 using its group's static-analysis evidence"), and a column repeating that
 same sentence on every row, varying only by the group-type word the Group
 column's own `<slug>__<type>` suffix already carries, adds width with no new

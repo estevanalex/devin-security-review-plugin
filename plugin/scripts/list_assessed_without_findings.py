@@ -125,13 +125,13 @@ def render_markdown(result: dict, title: str) -> str:
     else:
         lines.append(
             f"{result['without_findings_total']} of {result['assessed_total']} assessed component(s) "
-            "carry no surviving finding. Each was walked against the subject-family checklist using "
+            "carry no surviving finding. Each was walked against the control-family checklist using "
             "its group's static-analysis evidence; the absence of a row above means no finding met "
             "the actor/scoring bar, not that the component was skipped."
         )
         lines.append("")
         # No "Coverage basis" column: an earlier version rendered a third
-        # column repeating "Subject-family checklist walked against grouped
+        # column repeating "Control-family checklist walked against grouped
         # static-analysis evidence (<type>); no finding met the actor/scoring
         # bar" on every row -- identical prose for all of them except the
         # <type> word, which the Group column's own `<slug>__<type>` suffix

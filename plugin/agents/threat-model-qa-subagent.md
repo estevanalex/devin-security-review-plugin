@@ -142,6 +142,7 @@ target repository.
 | `references/defect-classes.md` | **Always.** The closed vocabulary `Defect Class`/`defect_class` must come from — you merge per-group findings and decide which consolidated `defect_class` survives, so you need the classes' definitions, not just the schema enum's bare strings. `findings_state.py` hard-fails the entire run on an out-of-vocabulary value |
 | `references/threat-actors.md` | **Always.** The canonical eight actors `Actor`/`reachable_by[]` must be drawn from, and step 4's attack-path confirmation depends on this file directly |
 | `references/discovery/security-control-taxonomy.md` | Always — mapping from control families to likely framework categories |
+| `references/test-scope.md` | Definition of test-only for rejection checks | Always |
 | `references/frameworks/stride-per-element.md` | Every review |
 | `references/frameworks/owasp-web-top10.md` | Any web or browser-facing surface |
 | `references/frameworks/owasp-api-top10.md` | Any API surface |
