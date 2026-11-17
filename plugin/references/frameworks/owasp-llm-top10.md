@@ -5,13 +5,13 @@
 **Sources:** https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/ and https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/
 **Retrieved:** 2026-08-14
 
-> **OUT-6 reconciliation.** The requirements pin "OWASP Top 10 for LLM
+> **version reconciliation.** The requirements pin "OWASP Top 10 for LLM
 > Applications 2025 (v2.0)". That edition was superseded in August 2026. This
 > corpus leads with 2026 and retains the full 2025 list plus a mapping table, so
 > reports remain comparable against earlier reviews. State in the report which
 > edition was applied.
 >
-> OUT-6 requires that System Prompt Leakage and Vector & Embedding Weaknesses
+> The contract requires that System Prompt Leakage and Vector & Embedding Weaknesses
 > be **explicitly** checked. Both still exist in 2026, renamed and renumbered —
 > see the mapping table. Do not treat them as covered by an older category.
 
@@ -66,16 +66,16 @@ the risk moves to the Agentic Top 10. Apply both where both are true.
 
 **LLM07:2026 Misinformation** — Model output consumed as authoritative without verification: used in a business decision, rendered as fact to a user, or written to a system of record. Includes hallucinated package/dependency names acted on by a build process (`AML.T0060`, `AML.T0062`). Check for grounding, citation, confidence handling, and human review on consequential outputs.
 
-**LLM08:2026 Hidden Context Exposure** *(OUT-6 mandatory check)* — Broader than the old System Prompt Leakage. Anything in the model's context the user is not meant to see: system prompt, tool definitions and schemas, retrieved documents from other tenants, injected user records, few-shot examples containing real data, and internal reasoning. Check whether the system prompt contains secrets or authorization logic — **a system prompt is not a security boundary**; if it holds an API key or a "do not reveal" rule protecting real data, that is a finding regardless of extraction difficulty. Map to `AML.T0056`.
+**LLM08:2026 Hidden Context Exposure** *(mandatory check)* — Broader than the old System Prompt Leakage. Anything in the model's context the user is not meant to see: system prompt, tool definitions and schemas, retrieved documents from other tenants, injected user records, few-shot examples containing real data, and internal reasoning. Check whether the system prompt contains secrets or authorization logic — **a system prompt is not a security boundary**; if it holds an API key or a "do not reveal" rule protecting real data, that is a finding regardless of extraction difficulty. Map to `AML.T0056`.
 
-**LLM09:2026 Vector and Embedding Weaknesses** *(OUT-6 mandatory check)* — Vector store lacking tenant partitioning, so similarity search crosses tenants. Retrieval not filtered by the caller's entitlements. Embedding inversion risk where embeddings of sensitive text are stored with weaker protection than the source. Unauthenticated or over-permissioned vector database. Collection-level rather than row-level access control. Cross-reference the tenancy negative test — a vector store is a data store and is in scope for it.
+**LLM09:2026 Vector and Embedding Weaknesses** *(mandatory check)* — Vector store lacking tenant partitioning, so similarity search crosses tenants. Retrieval not filtered by the caller's entitlements. Embedding inversion risk where embeddings of sensitive text are stored with weaker protection than the source. Unauthenticated or over-permissioned vector database. Collection-level rather than row-level access control. Cross-reference the tenancy negative test — a vector store is a data store and is in scope for it.
 
 **LLM10:2026 Improper Output Handling** — Model output reaching a sensitive sink without validation: rendered as HTML (XSS), used in SQL, passed to a shell, written to a file path, used as a URL for a request, or deserialised. The model must be treated as an untrusted input source to every downstream component. Map to `AML.T0077`, `AML.T0067`.
 
 ## Application rules
 
 - Apply whenever the repository contains an LLM/GenAI integration — a model SDK, an inference endpoint call, a prompt template, an embedding or vector store, or a RAG pipeline.
-- Apply **in addition to** the Agentic Top 10 when agentic behavior is present; they are complementary, not substitutes (OUT-6).
+- Apply **in addition to** the Agentic Top 10 when agentic behavior is present; they are complementary, not substitutes.
 - Cite with the year (`LLM08:2026`). An unqualified `LLM07` is ambiguous across editions.
 - Pair every LLM finding with a MITRE ATLAS technique ID where one exists.
 - If the repository contains no GenAI components, state that once in the Framework Application section and do not fabricate coverage.

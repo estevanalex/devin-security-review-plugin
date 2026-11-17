@@ -15,7 +15,7 @@ Agentic means at least one of:
 - MCP servers, agent frameworks, or orchestration layers
 
 This list is applied **in addition to** the LLM Top 10 and STRIDE, and alongside
-CSA MAESTRO for layer-specific analysis (OUT-6).
+CSA MAESTRO for layer-specific analysis.
 
 ## Categories
 

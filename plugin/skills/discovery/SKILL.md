@@ -57,7 +57,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `corrections_path` | Persisted DFD corrections manifest, or `null` (Part 2) |
 | `previous_dfd_summary_path` | Existing `dfd-summary.md` to correct, or `null` (Part 2 interactive re-run only) |
 | `feedback` | Corrections from the current interactive session, or `null` |
-| `mode` | `"full"` or `"sampled"` (OUT-16) |
+| `mode` | `"full"` or `"sampled"` |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `plugin_root` | Plugin root, for resolving `references/` paths |
 
@@ -91,23 +91,23 @@ matches the step that needs it.
 | File | Purpose | Needed by |
 |---|---|---|
 | `references/evidence-rules.md` | Citation grammar, claim types, banned phrasing | Always, first |
-| `references/discovery/technology-fingerprints.md` | Manifest-first stack identification, the framework-agnostic method for locating routes/auth/data-access, and illustrative (non-exhaustive) framework patterns (OUT-10, OUT-10) | Step 1 |
-| `references/discovery/secrets-patterns.md` | Secrets patterns and liveness triage (OUT-10) | Step 2 |
+| `references/discovery/technology-fingerprints.md` | Manifest-first stack identification, the framework-agnostic method for locating routes/auth/data-access, and illustrative (non-exhaustive) framework patterns | Step 1 |
+| `references/discovery/secrets-patterns.md` | Secrets patterns and liveness triage | Step 2 |
 | `references/discovery/deployment-and-config-plane.md` | Controls declared in the repo but enforced by the platform | Step 3 |
 | `references/discovery/entitlement-and-identity.md` | Entitlement reconciliation, token validation, identity wiring, declared exposure in docs | Step 3 |
-| `references/dfd/mermaid-conventions.md` | Diagram syntax (OUT-10) | Step 4 |
-| `references/discovery/tenancy-isolation-patterns.md` | Tenancy model and negative test (OUT-10) | Step 5 |
-| `references/discovery/data-classification.md` | Classification mapping (OUT-10) | Step 6 |
+| `references/dfd/mermaid-conventions.md` | Diagram syntax | Step 4 |
+| `references/discovery/tenancy-isolation-patterns.md` | Tenancy model and negative test | Step 5 |
+| `references/discovery/data-classification.md` | Classification mapping | Step 6 |
 | `references/discovery/security-control-taxonomy.md` | Stack-agnostic control families and anti-patterns for the deep sweep | Step 7 |
 | `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists for auth flows, SSRF egress, secret handling, state bounds, deploy/config plane, CI/CD supply chain, framework registration hardening | Step 7 |
-| `references/dfd/flow-categories.md` | Category definitions, coverage checklist, and per-flow annotation (OUT-10, OUT-10, OUT-10) | Part 2 |
+| `references/dfd/flow-categories.md` | Category definitions, coverage checklist, and per-flow annotation | Part 2 |
 | `references/dfd/flow-extraction-patterns.md` | Stack-agnostic method for tracing a flow from entry point to destination | Part 2 |
-| `references/dfd/cicd-trust-boundary.md` | Pipeline analysis (OUT-10) | Part 2 |
+| `references/dfd/cicd-trust-boundary.md` | Pipeline analysis | Part 2 |
 | `references/arch-graph-schema.json` | Exact `kind`/`boundary_class` enums before proposing `graph_additions` | Part 2 |
 
 ## Procedure
 
-### 1. Component and technology inventory (OUT-10, OUT-10)
+### 1. Component and technology inventory
 
 Read `<repo_index_path>` and `<repo_facts_path>` before opening the repository.
 If either is missing, run
@@ -133,8 +133,7 @@ in `coverage_gaps` with the count and score range skipped. This mirrors the
 same exhaustive-top/sampled-tail budget `threat-model-subagent.md` already
 uses, so the two steps' read discipline is consistent.
 
-**Component and Technology Inventory is a table, not free-text paragraphs
-(OUT-10).** One row per distinct component — every entry in the
+**Component and Technology Inventory is a table, not free-text paragraphs.** One row per distinct component — every entry in the
 `components` array you are also building for the manifest (services, bounded
 contexts, shared libraries, frontend shells, standalone tools, data stores,
 infrastructure, CI/CD). Fixed columns:
@@ -167,8 +166,7 @@ Produce, as rows in that table:
   separate route table below the main inventory table if the count is large;
   do not collapse it into prose)
 
-**Layered Technology and Dependency Architecture is a table, not a bullet
-(OUT-10).** One row per layer — Backend, Frontend, Middleware (if present),
+**Layered Technology and Dependency Architecture is a table, not a bullet.** One row per layer — Backend, Frontend, Middleware (if present),
 Data, Infrastructure, CI/CD, and AI/ML (if present) — fixed columns:
 
 `| Layer | Components and Dependencies | Security Observation |`
@@ -229,7 +227,7 @@ This is a narrower, language/extraction-specific case of the coverage-honesty
 principle — see your subagent profile's output contract for the exact
 `language_coverage[]` JSON shape.
 
-### 2. Secrets and credential material (OUT-10)
+### 2. Secrets and credential material
 
 Follow `secrets-patterns.md`. For each candidate record file/line, what it
 authenticates to, and a liveness classification (live / live-unknown / dead /
@@ -292,7 +290,7 @@ that is coverage, not a finding.
 If the repository has no deployment artifacts, state that and give the globs you
 searched — an absence claim needs its method.
 
-### 4. Trust-boundary diagram (OUT-10)
+### 4. Trust-boundary diagram
 
 If `arch_graph_diagram_path` is present, read it for its node/edge counts and
 its caption's omitted/collapsed counts and reasons — it is mechanically
@@ -314,7 +312,7 @@ internet-facing controller from an internal-only one); every data store,
 queue, object store, external API, or IdP this repository's evidence
 establishes; and the boundary crossings between them with their enforcing
 controls (or the absence of one), per the "Trust boundaries" convention in
-`mermaid-conventions.md`. This is the diagram OUT-10 is actually asking
+`mermaid-conventions.md`. This is the diagram the contract is actually asking
 for. If `arch_graph_diagram_path` is absent or unreadable, hand-draw this
 diagram from evidence exactly the same way: entry points, exit points,
 runtime components, and every trust boundary as a `subgraph` whose title
@@ -325,7 +323,7 @@ Then a boundary table listing, per boundary, the specific technical control and
 its citation — e.g. "API Gateway JWT validation, `middleware/auth.ts:42`". A
 boundary with no identifiable control is a finding; record it as one.
 
-### 5. Tenancy model and negative test (OUT-10)
+### 5. Tenancy model and negative test
 
 Follow `tenancy-isolation-patterns.md` in full. Identify the model, then run the
 **mandatory negative test** across all seven categories: unscoped queries,
@@ -347,7 +345,7 @@ mechanically for any row you flag `unscoped_found: true` in the manifest's new
 entry by `data_store` name, which must equal the row's `Data Store` cell
 verbatim — never write a guessed ID yourself.
 
-### 6. Data classification and handling (OUT-10)
+### 6. Data classification and handling
 
 Follow `data-classification.md`. Produce the class → storage → encryption →
 retention table, then the secondary-location sweep (logs, caches, message
@@ -368,7 +366,7 @@ and `name`. Default source is `declared_only`. Never set `criticality` on a
 proposed asset — it is human-declared via `context.json` only, not something
 Discovery infers.
 
-### 7. Security-control deep sweep (OUT-10 enrichment)
+### 7. Security-control deep sweep (enrichment)
 
 After the inventory and configuration plane, perform a broad, reasoning-driven sweep.
 Use `repo-facts.json` and `references/discovery/security-control-taxonomy.md` to
@@ -503,7 +501,7 @@ In `sampled` mode or under a non-empty `file_scope`, trace only the flows in
 scope. State what you did not trace in `coverage_gaps`. An inferred flow is fine
 if labeled `Inferred, not confirmed` and `verified: false`.
 
-### D3. Categorized flows (OUT-10)
+### D3. Categorized flows
 
 Document one flow per **category**, not per occurrence, using the detection
 questions in `flow-categories.md`:
@@ -552,7 +550,7 @@ identities are asserted by something outside the code, and which entitlements ha
 no matching grant. A boundary whose control is disabled or unpinned must not be
 drawn as if it holds.
 
-### D5. Tenant lifecycle flows (OUT-10)
+### D5. Tenant lifecycle flows
 
 If Part 1 found a multi-tenant model, diagram provisioning, deprovisioning, and
 suspension, showing **every store touched**. The value is in making visible which
@@ -561,7 +559,7 @@ vector stores, backups, and logs.
 
 If the model is single-tenant, state that and skip.
 
-### D6. Operational and pipeline flows (OUT-10)
+### D6. Operational and pipeline flows
 
 Follow `references/dfd/cicd-trust-boundary.md` in full. Treat CI/CD as its own
 trust boundary and answer explicitly, with citations:
@@ -578,7 +576,7 @@ Where the pipeline reaches production secrets **and** untrusted input can
 influence a privileged job, record that as a single chained finding — the chain
 is the risk, and splitting it into two observations hides it.
 
-### D7. Third-party and SaaS outbound flows (OUT-10)
+### D7. Third-party and SaaS outbound flows
 
 Distinct from inbound webhooks. Per destination: purpose, **data classification
 crossing the boundary**, authentication, TLS verification, timeout, retry.

@@ -190,4 +190,4 @@ Grouped by what you are likely to find evidence for in source code and config.
 - Name the tactic when it aids the narrative — a technique's position in the chain matters for likelihood.
 - Do not cite a technique with no repository evidence. ATLAS coverage is not a checklist to fill; it is a vocabulary for what you found.
 - If an AI/ML finding maps to no ATLAS technique, say so explicitly rather than forcing a poor match.
-- When ATLAS's own source material does not clearly distinguish a sub-technique's exact ID (as with `AML.T0115`'s three variants above), cite the parent technique rather than guessing a suffix. A wrong sub-technique ID is worse than an unqualified parent ID — OUT-6's "never invent a framework ID" applies to sub-technique suffixes as much as to the base ID.
+- When ATLAS's own source material does not clearly distinguish a sub-technique's exact ID (as with `AML.T0115`'s three variants above), cite the parent technique rather than guessing a suffix. A wrong sub-technique ID is worse than an unqualified parent ID — the contract's "never invent a framework ID" applies to sub-technique suffixes as much as to the base ID.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compute the Executive Summary's residual-risk roll-up (OUT-10).
+"""Compute the Executive Summary's residual-risk roll-up.
 
 Usage
 -----

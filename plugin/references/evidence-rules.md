@@ -1,6 +1,6 @@
 # Evidence and Citation Rules
 
-Implements OUT-5. This is the strictest rule in the plugin: the report informs
+This is the strictest rule in the plugin: the report informs
 real risk decisions, so an ungrounded claim is worse than a missing one. A reader
 must be able to verify any statement by opening the cited location.
 
@@ -158,7 +158,7 @@ The log is a list, not prose:
 
 ## Scope honesty
 
-State what was **not** covered, in the Appendix. Sampled mode (OUT-16)
+State what was **not** covered, in the Appendix. Sampled mode
 narrows coverage, and a reader who assumes full coverage will over-trust
 the report.
 
@@ -170,8 +170,7 @@ Required statements when applicable:
 - Any analysis blocked by unreadable, generated, or binary content.
 - Dependency-vulnerability scope (**every run**): the deprecated
   `reachable-vulnerable-dependency` and `known-exploited-dependency` defect
-  classes are out of scope — the plugin performs no advisory lookups
-  (OUT-14). The third-party package inventory is captured in
+  classes are out of scope — the plugin performs no advisory lookups. The third-party package inventory is captured in
   `arch-graph.json`, and the SBOM export plus a downstream vulnerability
   scanner is the intended path; the absence of dependency findings must
   never read as the absence of vulnerable dependencies.

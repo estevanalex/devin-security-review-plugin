@@ -1,6 +1,6 @@
 # Risk Scoring — Likelihood × Impact Matrix
 
-**Method:** 3 × 3 Likelihood × Impact (OUT-7). No CVSS.
+**Method:** 3 × 3 Likelihood × Impact. No CVSS.
 
 Every finding must be scored. An unscored finding fails the QA gate. Scores must
 be reproducible: two reviewers applying these anchors to the same evidence should
@@ -99,7 +99,7 @@ depends on what it authenticates to and whether it is live. Apply this floor:
 | `live-unknown` (cannot tell) | Medium | Real-format value, scope and rotation state unverifiable |
 | `dead` / `placeholder` (evidenced) | Low | Decommissioned-system credential; documentation-example values (`AKIAIOSFODNN7EXAMPLE`, `sk_test_...EXAMPLE`, `changeme`) |
 
-State which liveness applies and cite the evidence per OUT-6. The floor is a
+State which liveness applies and cite the evidence per the contract. The floor is a
 minimum, not a ceiling — a placeholder value embedded in a pipeline that would
 still be trusted can rate higher.
 
@@ -111,7 +111,7 @@ Every finding states its scoring rationale in the form:
 > **Impact: <level>** — <what is compromised, whose data, what classification, blast radius>
 > **Rating: <Critical|High|Medium|Low>**
 
-Bare scores are non-compliant with OUT-7. "High/High — critical issue" is not a
+Bare scores are non-compliant with the contract. "High/High — critical issue" is not a
 rationale; it restates the score.
 
 ## Anti-patterns
@@ -128,7 +128,7 @@ rationale; it restates the score.
 ## Effort estimate
 
 Separate from risk. Estimates the change needed to close the gap, given the
-existing patterns in the repository (OUT-8).
+existing patterns in the repository.
 
 | Effort | Meaning |
 |---|---|
@@ -137,4 +137,4 @@ existing patterns in the repository (OUT-8).
 | **L** | Architectural change, new infrastructure, or cross-cutting refactor — introduce a secrets manager, re-model tenancy, add an isolation boundary that does not yet exist |
 
 Where no existing pattern can be extended, flag the recommendation
-**"greenfield control, no existing pattern to extend"** per OUT-8.
+**"greenfield control, no existing pattern to extend"** per the contract.

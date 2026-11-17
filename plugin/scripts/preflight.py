@@ -254,13 +254,13 @@ def is_ownership_complaint(text: str) -> bool:
 
 # -------------------------------------------------------------- diff scope
 def _resolve_diff_basis(repo: str, since_ref: str | None) -> dict:
-    """Resolve the diff basis for `--since` (OUT-18).
+    """Resolve the diff basis for `--since`.
 
     Returns {"since_ref", "basis_ref", "basis_sha", "basis_short_sha",
     "upstream"} or {"error": <message>}. The basis commit is always the
     merge-base of the ref and HEAD -- the same commit `git diff <ref>...HEAD`
     diffs from, so for an ancestor ref the basis is the ref itself. Only
-    local refs are consulted; no fetch is performed (OUT-14).
+    local refs are consulted; no fetch is performed.
     """
     upstream = None
     if since_ref:
@@ -552,7 +552,7 @@ def check_write_tool_coverage(hooks_path: Path) -> list[str]:
     ``extract_hook_command`` only proves *a* write-ish hook exists; this
     checks the matcher actually covers the full write-tool set the session
     can use. A matcher that misses ``edit`` or ``notebook_edit`` leaves those
-    writes unguarded — exactly the silent fail-open OUT-21 exists to refuse.
+    writes unguarded — exactly the silent fail-open the write guard exists to refuse.
     The runtime guard probe remains the authoritative check (a platform that
     renames tools or never dispatches hooks still fails there); this is the
     cheap static pre-filter.
@@ -974,7 +974,7 @@ def main(argv: list[str]) -> int:
     # The platform loads hook/permission/MCP config from the working
     # directory and its ancestors up to the repository root — including the
     # target repo's own .devin/ and .claude/ files. Target hooks run arbitrary
-    # commands (an OUT-12 violation by the platform, not the plugin) and can
+    # commands (a contract violation by the platform, not the plugin) and can
     # even disable this guard; target permissions policies can auto-approve
     # exec. Executable config therefore fails preflight unless explicitly
     # overridden; instruction files (AGENTS.md etc.) are already handled as

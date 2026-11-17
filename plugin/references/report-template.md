@@ -1,6 +1,6 @@
 # Report Template
 
-Canonical skeleton for the assembled report (OUT-1). Section order is fixed and
+Canonical skeleton for the assembled report. Section order is fixed and
 validated by `scripts/validate_report.py`. Placeholders are in `<angle brackets>`.
 
 Headings must match exactly — the validator matches on them.
@@ -42,7 +42,7 @@ evidenced in a section below.>
 <!-- The residual-risk roll-up that follows the bullets is inserted
 mechanically by finalize_report.py from scripts/residual_risk_rollup.py's
 computation over findings.json — counts by current risk_rating vs expected
-risk_after_mitigation if every mitigation lands (OUT-10). It is never
+risk_after_mitigation if every mitigation lands. It is never
 hand-written; an unset risk_after_mitigation counts at the current rating. -->
 
 ## Scope and Context
@@ -84,7 +84,7 @@ subsection entirely on non-diff runs. -->
 tools, data stores, infrastructure, CI/CD). Fixed column order:
 | Surface | Type and Technology | Evidence |
 Not free-text paragraphs -- see agents/discovery-subagent.md rule 13 and
-OUT-10. Test-only components (test_only/is_test) are excluded from the
+the contract. Test-only components (test_only/is_test) are excluded from the
 table -- state their count in one line beneath it instead. Components
 sharing identical type and technology (e.g. a large family of generated
 frontend micro-apps) are consolidated into one row with a count and a
@@ -109,9 +109,9 @@ delivers, each item cited. "Security Observation" is a stated fact or gap
 about that layer, not a scored verdict (scoring belongs to the Threat
 Model) -- e.g. "unpinned: caret range, no lockfile pin" or "TLS/network
 posture not declared in repository", each cited. See
-agents/discovery-subagent.md Step 1 and OUT-10. -->
+agents/discovery-subagent.md Step 1 and the contract. -->
 ### Tenancy Model
-<!-- Model statement, then the mandatory negative test (OUT-10) as a table,
+<!-- Model statement, then the mandatory negative test as a table,
 one row per data store, fixed column order:
 | Data Store | Isolation Mechanism | Negative Test Result | Finding |
 Not a bold-paragraph block per store -- see
@@ -240,7 +240,7 @@ changed-file count, and the count + names of components excluded from
 new-finding derivation (`groups.excluded` — their whole threat-model group was
 skipped because no member component intersects the changed-file set). The
 subsection is omitted entirely on `full`/`sampled` runs; omitting it on a diff
-run violates OUT-16.
+run violates the contract.
 
 ### Controls Observed
 
@@ -432,7 +432,7 @@ Every run also carries the dependency-vulnerability disclosure here, whether
 or not any dependency finding exists: dependency-vulnerability assessment is
 **out of scope** — the `reachable-vulnerable-dependency` and
 `known-exploited-dependency` defect classes are deprecated because the plugin
-performs no advisory lookups (OUT-14). The third-party package inventory *is*
+performs no advisory lookups. The third-party package inventory *is*
 captured — `arch-graph.json` `package` nodes carry `package_coordinates`
 (ecosystem, name, version, direct vs transitive, `dep_kind`, `resolved_via`,
 integrity `hashes`, observed `usage` import/reference sites split
@@ -456,7 +456,7 @@ Limitations subsection lacks the disclosure.
 
 ### Outstanding QA Defects
 Defects the QA gate raised that were not fixed in the remediation round, recorded
-verbatim (OUT-17). If the gate passed clean, state "QA gate passed — no
+verbatim. If the gate passed clean, state "QA gate passed — no
 outstanding defects". If the validator could not run, state "QA validator
 unavailable — structural checks not performed".
 

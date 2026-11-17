@@ -20,7 +20,7 @@ evidence anchors, scoring rationale and mitigation as HTML, `System.Tags` =
 High -> 2, Medium -> 3, Low -> 4). Stable ID, defect class and evidence
 anchors are also carried under `sec-review.*` fields in the payload.
 
-Boundary (OUT-14)
+Boundary
 -----------------
 This script performs no network access — it writes the payload file and
 stops. Posting to Azure Boards is a separate pipeline step the consumer

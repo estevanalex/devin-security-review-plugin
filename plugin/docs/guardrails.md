@@ -95,7 +95,7 @@ load**. A statically valid `hooks.json` therefore proves nothing: on an
 unsupported surface (cloud/hosted session, CI runner, Restricted Mode, or a
 matcher that misses the session's write tools) the hook simply never fires
 and every write proceeds unguarded — a silent void of the fail-closed write
-boundary (OUT-11).
+boundary.
 
 The plugin therefore refuses to run unverified:
 
@@ -135,8 +135,7 @@ Receipts are telemetry only — they never change an allow/block decision, and
 a receipt-write failure cannot weaken enforcement. `cleanup_review.py`
 removes the receipts directory alongside the sentinel at session end.
 
-**Supported surface:** local Devin CLI and Devin Desktop agents only
-(OUT-21). Anywhere else the probe is expected to abort — that is the
+**Supported surface:** local Devin CLI and Devin Desktop agents only. Anywhere else the probe is expected to abort — that is the
 designed behavior, not a defect to work around.
 
 ---
@@ -299,7 +298,7 @@ is an instructional expectation, listed under "What is NOT a guardrail".
 The platform discovers executable agent configuration — hooks, permission
 policies, MCP servers — in the working directory and its ancestors up to
 the repository root, which includes the **target** repository's own files.
-Target hooks run arbitrary commands (an OUT-12 violation *by the platform*,
+Target hooks run arbitrary commands (a contract violation *by the platform*,
 not the plugin) and target permission/MCP config can alter tool behavior —
 including disabling this plugin's write guard.
 

@@ -7,7 +7,7 @@ the findings in a form code-scanning surfaces can render.
 ## Supported surface — read this first
 
 The supported runtime surface is **local Devin CLI and Devin Desktop agents**
-(OUT-21 in the requirements spec): plugin hooks are documented to fail open
+(in the requirements spec): plugin hooks are documented to fail open
 on surfaces where they do not load, which would silently void the
 fail-closed write boundary — so the review driver now *proves* arming at run
 start (guard probe: sentinel plus a hook receipt for the session) and aborts
@@ -82,7 +82,7 @@ so the delta is unreliable — surface it, do not silently trust the statuses).
 The JSON summary on stdout records the verdict source, status counts and
 blocking ids for the pipeline log.
 
-The split is deliberate: the OUT-17 quality gate is a reporting-quality
+The split is deliberate: the quality gate is a reporting-quality
 control (fail-soft), while new Critical/High findings are the hard gate —
 something first detected by this run that is severe enough to stop the
 pipeline.
@@ -137,7 +137,7 @@ the standard field dep-scan reads for its `direct_purls` set) plus a
 dependency closure, while `resolved_via`/`depends_on` edges become the
 `dependencies` graph so downstream reachability triage mirrors the
 plugin's own. First-party arch-graph nodes are not components. The export is reproducible — no
-wall-clock reads, no network (OUT-14) — and the emitted profile is
+wall-clock reads, no network — and the emitted profile is
 documented in `references/sbom-schema.json`. Pass `--exclude-dev` to drop
 `dep_kind: "dev"` components and their edges; transitive packages are
 kept (dev-only transitives are not pruned — that would need the
@@ -153,7 +153,7 @@ properties and `evidence.occurrences` are the prioritization input:
 combine them with dep-scan's advisory data and slicer reachability so
 "vulnerable AND actually called" outranks "vulnerable but merely
 imported" outranks "vulnerable but never referenced" — the plugin
-marks usage tiers, never vulnerability (OUT-14). Run it outside the
+marks usage tiers, never vulnerability. Run it outside the
 review, in your pipeline — the plugin performs no advisory lookups
 itself. Other scanners (Dependency-Track, Grype, ...) consume the same
 file.

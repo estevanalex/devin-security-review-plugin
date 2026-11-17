@@ -1,6 +1,6 @@
 # Data Classification and Handling
 
-Implements OUT-10. Every entry must map to a **concrete storage location and
+Every entry must map to a **concrete storage location and
 control**, with citations. Vague "design principles" language is explicitly
 prohibited by the requirement — statements like "data is protected in line with
 best practice" carry no information and cannot be verified.
@@ -104,7 +104,7 @@ Sensitive data rarely lives in only one place. For every class, check:
 | **Telemetry / APM** | Traces and error reports capturing request payloads |
 
 An LLM integration that sends classified data to a third-party model provider is a
-data-flow finding (OUT-10) as well as a classification entry. Record the class
+data-flow finding as well as a classification entry. Record the class
 crossing the boundary, the destination, and the evidence.
 
 ## Cross-boundary summary

@@ -1,6 +1,6 @@
 # Flow Categories and Detection
 
-Implements OUT-10, OUT-10, OUT-10. Flows are documented **once per category**,
+Flows are documented **once per category**,
 not once per occurrence. Fifty CRUD endpoints sharing one authorization pattern is
 one flow with a noted count — not fifty diagrams.
 
@@ -37,9 +37,9 @@ model and the reader use to judge the overall trust posture.
 | API consumption / CRUD | Ordinary business data in and out |
 | Webhooks (inbound) | External systems calling in, usually unauthenticated by default |
 | Third-party / SaaS outbound | This system calling out |
-| Tenant lifecycle | Provisioning, deprovisioning, suspension (OUT-10) |
-| MFE / shared runtime | Shell-to-module loading, module-to-module imports, shared API broker, OC publish (OUT-10) |
-| Operational / pipeline | Build, deploy, migration, logging (OUT-10 — see `cicd-trust-boundary.md`) |
+| Tenant lifecycle | Provisioning, deprovisioning, suspension |
+| MFE / shared runtime | Shell-to-module loading, module-to-module imports, shared API broker, OC publish |
+| Operational / pipeline | Build, deploy, migration, logging (see `cicd-trust-boundary.md`) |
 
 ## Detection by category
 

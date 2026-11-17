@@ -366,7 +366,7 @@ rating applied silently to members whose sensitivity does not support it is a de
 
 ### 7. Refine mitigations
 
-Each mitigation must be repo-state-aware (OUT-8): the smallest change that closes
+Each mitigation must be repo-state-aware: the smallest change that closes
 the gap, building on an existing repository pattern where one exists. Cite the
 existing pattern. Where nothing exists to extend, flag the recommendation as
 "greenfield control, no existing pattern to extend".

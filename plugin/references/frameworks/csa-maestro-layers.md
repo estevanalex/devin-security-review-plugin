@@ -9,7 +9,7 @@
 MAESTRO decomposes an agentic system into seven layers, threat-models each layer
 independently, then analyses **cross-layer** threats that emerge from layer
 interactions. Apply to agentic components only, alongside STRIDE, the LLM Top 10,
-and the Agentic Top 10 (OUT-6).
+and the Agentic Top 10.
 
 MAESTRO's value over a flat threat list is that it forces the question *which
 layer owns this risk* — and surfaces chains where a low-severity issue in one

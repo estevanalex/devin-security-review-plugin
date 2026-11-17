@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structural validation of an assembled security review report (OUT-17).
+"""Structural validation of an assembled security review report.
 
 Usage
 -----
@@ -162,13 +162,13 @@ class Report:
         names = [n for n, _ in found]
         for required in REQUIRED_SECTIONS:
             if required not in names:
-                self.error(f"missing required section: '## {required}' (OUT-1)")
+                self.error(f"missing required section: '## {required}'")
 
         present = [n for n in names if n in REQUIRED_SECTIONS]
         expected_order = [s for s in REQUIRED_SECTIONS if s in present]
         if present != expected_order:
             self.error(
-                "sections are out of the OUT-1 order.\n"
+                "sections are out of the required order.\n"
                 f"    expected: {' -> '.join(expected_order)}\n"
                 f"    found:    {' -> '.join(present)}"
             )
@@ -250,7 +250,7 @@ class Report:
     def check_table_well_formed(self) -> None:
         """A Markdown table that is not one contiguous, well-formed block does
         not render as a table at all -- worse than the wrong-format defect
-        OUT-10/OUT-10's own checks catch, because the table markup is
+        that the contract's own checks catch, because the table markup is
         present but broken, not merely absent. Two concrete failure modes
         found by reading a real generated report end to end:
 
@@ -378,7 +378,7 @@ class Report:
             self.error(f"mermaid block opened at line {start} is never closed")
 
         if not opens:
-            self.warn("no mermaid diagrams found -- OUT-10 and OUT-10 require them")
+            self.warn("no mermaid diagrams found -- the contract requires them")
 
     def find_findings_table(self):
         """Return (header_line_no, header_cells, data_rows) for the Active Findings register table."""
@@ -434,7 +434,7 @@ class Report:
             if fid.upper().startswith("SR-PENDING"):
                 self.error(
                     f"line {line_no}: finding {fid} still has a placeholder ID. "
-                    "Run findings_state.py to assign stable IDs (OUT-3)"
+                    "Run findings_state.py to assign stable IDs"
                 )
 
             if len(values) != len(EXPECTED_COLUMNS):
@@ -449,12 +449,12 @@ class Report:
             if not LIKELIHOOD_RE.search(lik):
                 self.error(
                     f"line {line_no}: finding {fid} has no valid likelihood "
-                    f"(got '{lik}') -- OUT-7 requires every finding be scored"
+                    f"(got '{lik}') -- the contract requires every finding be scored"
                 )
             if not LIKELIHOOD_RE.search(imp):
                 self.error(
                     f"line {line_no}: finding {fid} has no valid impact "
-                    f"(got '{imp}') -- OUT-7 requires every finding be scored"
+                    f"(got '{imp}') -- the contract requires every finding be scored"
                 )
             if not RATING_RE.search(risk):
                 self.error(f"line {line_no}: finding {fid} has no valid risk rating (got '{risk}')")
@@ -471,7 +471,7 @@ class Report:
             if not values[idx["Evidence"]].strip():
                 self.error(
                     f"line {line_no}: finding {fid} has no evidence reference "
-                    "-- OUT-5 requires a citation for every claim"
+                    "-- the contract requires a citation for every claim"
                 )
             finding_cell = values[idx["Finding"]]
             narrative_cell = values[idx["Narrative"]] if "Narrative" in idx else ""
@@ -495,7 +495,7 @@ class Report:
             if not values[idx["Effort"]].strip():
                 self.warn(f"line {line_no}: finding {fid} has no effort estimate")
             if not values[idx["Status"]].strip():
-                self.warn(f"line {line_no}: finding {fid} has no delta status (OUT-3)")
+                self.warn(f"line {line_no}: finding {fid} has no delta status")
             if not values[idx["Mitigation"]].strip():
                 self.warn(
                     f"line {line_no}: finding {fid} has an empty 'Mitigation' cell -- "
@@ -554,7 +554,7 @@ class Report:
     def check_qa_section(self) -> None:
         if "Outstanding QA Defects" not in self.text:
             self.warn(
-                "Appendix has no 'Outstanding QA Defects' subsection. OUT-17 "
+                "Appendix has no 'Outstanding QA Defects' subsection. The contract "
                 "requires the QA outcome be stated, even when the gate passed clean."
             )
 
@@ -566,7 +566,7 @@ class Report:
         dependencies": every report states that dependency-vulnerability
         assessment is out of scope (the deprecated
         `reachable-vulnerable-dependency` / `known-exploited-dependency`
-        classes — the plugin performs no advisory lookups, OUT-14), that the
+        classes — the plugin performs no advisory lookups), that the
         third-party package inventory is captured in `arch-graph.json`, and
         that the SBOM export plus a downstream scanner is the intended path.
         Same severity class as `check_previous_missing_disclosure`: a
@@ -576,7 +576,7 @@ class Report:
         if not section.strip():
             self.error(
                 "Appendix has no '### Coverage and Limitations' subsection -- "
-                "OUT-16 requires coverage limitations to be disclosed there, "
+                "the contract requires coverage limitations to be disclosed there, "
                 "including the dependency-vulnerability scope statement"
             )
             return
@@ -619,7 +619,7 @@ class Report:
                 + ". Every report must state that dependency-vulnerability "
                 "assessment is out of scope (the deprecated "
                 "reachable-vulnerable-dependency / known-exploited-dependency "
-                "classes; no advisory feed, OUT-14), that the package "
+                "classes; no advisory feed), that the package "
                 "inventory is captured in arch-graph.json, and that the SBOM "
                 "export plus a downstream scanner is the intended path"
             )
@@ -640,7 +640,7 @@ class Report:
         if not section.strip():
             self.error(
                 "Appendix has no '### Coverage and Limitations' subsection -- "
-                "OUT-16 requires coverage limitations to be disclosed there, "
+                "the contract requires coverage limitations to be disclosed there, "
                 "including the exec-call telemetry statement"
             )
             return
@@ -695,7 +695,7 @@ class Report:
         if len(hedges) > 5 and labels == 0:
             self.warn(
                 f"{len(hedges)} hedging expressions but no 'Inferred, not "
-                "confirmed' labels. Speculative claims must be labeled (OUT-5)"
+                "confirmed' labels. Speculative claims must be labeled"
             )
 
     def check_control_characters(self) -> None:
@@ -768,16 +768,15 @@ class Report:
         return []
 
     def check_component_inventory_table(self) -> None:
-        """OUT-10: 'Component and Technology Inventory' is a fixed table.
+        """'Component and Technology Inventory' is a fixed table.
 
         Same defect class as check_layered_technology_table() below, found in
         the same real-run review: a previous run rendered this section as a
         table; a later run rendered it as prose paragraphs, and nothing
-        caught the drift because OUT-10 never pinned a rendering format.
+        caught the drift because the contract never pinned a rendering format.
 
         Also checks the two information-disposition defects found in a later
-        real run: a test-only component rendered as its own row (OUT-10
-        excludes test_only/is_test components from this table -- see
+        real run: a test-only component rendered as its own row (excludes test_only/is_test components from this table -- see
         agents/discovery-subagent.md rule 13), and a large family of
         components sharing an identical Type and Technology cell rendered as
         one near-identical row per instance instead of being consolidated.
@@ -790,7 +789,7 @@ class Report:
         if not header_match:
             self.error(
                 "'### Component and Technology Inventory' has no Markdown table "
-                "-- OUT-10 requires one row per component with columns "
+                "-- the contract requires one row per component with columns "
                 "'| Surface | Type and Technology | Evidence |' "
                 "(references/report-template.md)"
             )
@@ -801,7 +800,7 @@ class Report:
             if required not in header_cells:
                 self.error(
                     f"'### Component and Technology Inventory' table is missing "
-                    f"the '{required.title()}' column -- OUT-10 fixes the column order: "
+                    f"the '{required.title()}' column -- the contract fixes the column order: "
                     "'| Surface | Type and Technology | Evidence |'"
                 )
 
@@ -815,7 +814,7 @@ class Report:
             if surface_idx < len(row) and TEST_MARKER_RE.search(row[surface_idx]):
                 self.error(
                     f"'### Component and Technology Inventory' row '{row[surface_idx]}' looks "
-                    "test-only -- OUT-10 excludes test_only/is_test components from this table; "
+                    "test-only -- the contract excludes test_only/is_test components from this table; "
                     "state their count in a line beneath it instead (agents/discovery-subagent.md rule 13)"
                 )
 
@@ -827,13 +826,13 @@ class Report:
             if count >= 8:
                 self.warn(
                     f"'### Component and Technology Inventory' has {count} rows with the identical "
-                    f"Type and Technology cell '{tech}' -- OUT-10 expects a family of identical-technology "
+                    f"Type and Technology cell '{tech}' -- the contract expects a family of identical-technology "
                     "components consolidated into one row with a count and representative citation "
                     "(agents/discovery-subagent.md rule 13), not one row per instance"
                 )
 
     def check_tenancy_model_table(self) -> None:
-        """OUT-10: the Tenancy Model negative test is a fixed table with a
+        """the Tenancy Model negative test is a fixed table with a
         Finding column cross-referencing the register, not a bold-paragraph
         block that leaves a reader to notice an unscoped-path citation
         matches a finding elsewhere by coincidence.
@@ -845,7 +844,7 @@ class Report:
         header_match = re.search(r"^\|.*\|\s*$", section, re.MULTILINE)
         if not header_match:
             self.warn(
-                "'### Tenancy Model' has no Markdown table -- OUT-10 expects "
+                "'### Tenancy Model' has no Markdown table -- the contract expects "
                 "'| Data Store | Isolation Mechanism | Negative Test Result | Finding |' "
                 "(references/discovery/tenancy-isolation-patterns.md Step 3)"
             )
@@ -855,7 +854,7 @@ class Report:
         missing = [c for c in ("data store", "isolation mechanism", "negative test result", "finding") if c not in header_cells]
         if missing:
             self.error(
-                f"'### Tenancy Model' table is missing column(s) {missing} -- OUT-10 fixes the "
+                f"'### Tenancy Model' table is missing column(s) {missing} -- the contract fixes the "
                 "column order: '| Data Store | Isolation Mechanism | Negative Test Result | Finding |'"
             )
             return
@@ -874,11 +873,11 @@ class Report:
                 )
 
     def check_layered_technology_table(self) -> None:
-        """OUT-10: 'Layered Technology and Dependency Architecture' is a fixed table.
+        """'Layered Technology and Dependency Architecture' is a fixed table.
 
         Prose describing what each layer relies on satisfied an earlier, looser
-        version of OUT-10 just as well as a table did, so nothing caught a run
-        that produced one instead of the other. OUT-10 now pins the column
+        version of the contract just as well as a table did, so nothing caught a run
+        that produced one instead of the other. The contract now pins the column
         order (`references/report-template.md`); this is the mechanical check
         that a drift back to prose fails the QA gate instead of depending on a
         reader noticing.
@@ -891,7 +890,7 @@ class Report:
         if not header_match:
             self.error(
                 "'### Layered Technology and Dependency Architecture' has no Markdown table "
-                "-- OUT-10 requires one row per layer with columns "
+                "-- the contract requires one row per layer with columns "
                 "'| Layer | Components and Dependencies | Security Observation |' "
                 "(references/report-template.md)"
             )
@@ -902,12 +901,12 @@ class Report:
             if required not in header_cells:
                 self.error(
                     f"'### Layered Technology and Dependency Architecture' table is missing "
-                    f"the '{required.title()}' column -- OUT-10 fixes the column order: "
+                    f"the '{required.title()}' column -- the contract fixes the column order: "
                     "'| Layer | Components and Dependencies | Security Observation |'"
                 )
 
     def check_threat_model_headings(self) -> None:
-        """Enforce the merged threat-model heading structure (OUT-1 / report-template)."""
+        """Enforce the merged threat-model heading structure."""
         section = self._section_text("Threat Model")
         if section:
             if re.search(r"^###\s+Threat\s+Narrative\s+by\s+Component\s*$", section, re.MULTILINE | re.IGNORECASE):
@@ -1046,12 +1045,12 @@ def check_findings_json(path: Path, table_ids: list[str], rep: Report, repo_path
         for fid in sorted(only_json):
             rep.error(
                 f"finding {fid} is in findings.json but not in the Markdown "
-                "register -- OUT-3 requires them to correspond exactly"
+                "register -- the contract requires them to correspond exactly"
             )
         for fid in sorted(only_table):
             rep.error(
                 f"finding {fid} is in the Markdown register but not in "
-                "findings.json -- OUT-3 requires them to correspond exactly"
+                "findings.json -- the contract requires them to correspond exactly"
             )
 
     for f in data["findings"]:
@@ -1059,12 +1058,12 @@ def check_findings_json(path: Path, table_ids: list[str], rep: Report, repo_path
             continue
         fid = f.get("id", "<no id>")
         if not f.get("risk_rating"):
-            rep.error(f"findings.json: {fid} has no risk_rating (OUT-7)")
+            rep.error(f"findings.json: {fid} has no risk_rating")
         rationale = f.get("rationale") or {}
         if not isinstance(rationale, dict) or not rationale.get("likelihood") or not rationale.get("impact"):
             rep.error(
                 f"findings.json: {fid} is missing a scoring rationale for both "
-                "axes -- OUT-7 requires the reasoning, not just the score"
+                "axes -- the contract requires the reasoning, not just the score"
             )
         else:
             for axis in ("likelihood", "impact"):
@@ -1075,7 +1074,7 @@ def check_findings_json(path: Path, table_ids: list[str], rep: Report, repo_path
                         f"{len(val)} chars -- restating the score is not a rationale"
                     )
         if not f.get("evidence"):
-            rep.error(f"findings.json: {fid} has no evidence array (OUT-5)")
+            rep.error(f"findings.json: {fid} has no evidence array")
 
         for ev in f.get("evidence") or []:
             if not isinstance(ev, dict):
@@ -1117,7 +1116,7 @@ def check_findings_json(path: Path, table_ids: list[str], rep: Report, repo_path
             if not mitigation.get("existing_pattern") and not mitigation.get("greenfield"):
                 rep.warn(
                     f"findings.json: {fid} mitigation cites no existing pattern "
-                    "and is not flagged greenfield (OUT-8)"
+                    "and is not flagged greenfield"
                 )
 
     return data
@@ -1851,7 +1850,7 @@ def main() -> int:
         if fpath.is_file():
             findings_data = check_findings_json(fpath, table_ids, rep, repo_path)
         else:
-            rep.error(f"findings.json not found at {fpath} (OUT-3 requires it)")
+            rep.error(f"findings.json not found at {fpath} (requires it)")
 
     arch_graph_path = Path(args.arch_graph).expanduser().resolve() if args.arch_graph else None
     arch_graph_data: dict | None = None

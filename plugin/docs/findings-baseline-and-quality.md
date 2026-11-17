@@ -74,7 +74,7 @@ Accepted findings still appear in the report, in a dedicated subsection. The tri
 
 ## Quality gate
 
-Every report passes these checks before it is presented (OUT-17):
+Every report passes these checks before it is presented:
 
 1. **`scripts/validate_report.py`** — deterministic structural checks: section order, Mermaid fence and `subgraph` balance, register column shape, unique IDs, every finding scored, likelihood × impact consistency with the matrix, register/JSON agreement, citation density, scope completeness, the mandatory dependency-vulnerability and exec-call telemetry disclosures in Coverage and Limitations, banned phrasing, the retired `### Threat Narrative by Component` heading (its reappearance fails the check), and — when `--repo-facts` is supplied — whether high-confidence `repo-facts.json` signals appear in the report or findings.
 2. **`scripts/verify_threat_groups.py`** — after all per-group threat-model outputs are produced, this script checks that every group produced the required section, manifest, and `findings.json`, reconciling manifest counts against findings, and — with `--merged-section` — flags any finding whose `components[]` names a component absent from `component-groups.json`. Missing coverage stops the pipeline before aggregation and QA consolidation.

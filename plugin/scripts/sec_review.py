@@ -41,7 +41,7 @@ a missing consolidated findings.json triggers the qa_consolidate fallback.
 None of this is described to the orchestrator -- it just executes actions.
 
 One check is a hard gate rather than recovery: after preflight and input
-validation the driver runs the write-guard probe (OUT-11/OUT-21). The guard
+validation the driver runs the write-guard probe. The guard
 leaves a receipt per enforced call; sentinel-present plus a receipt for this
 run's session token means armed. A determined-bad sentinel aborts at once,
 and a still-receipt-free run aborts after the one-shot ``guard_probe_arm``
@@ -194,7 +194,7 @@ def _missing(paths: list[Path]) -> list[str]:
     return [str(p) for p in paths if not p.is_file() or p.stat().st_size == 0]
 
 
-# -- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---------
+# -- write-guard probe (fail-closed writes / supported surface) ---------
 
 
 def _guard_probe_verdict(sentinel_path, receipts_path, session_id: str,
@@ -296,9 +296,9 @@ def _guard_probe_errors(verdict: dict) -> list[str]:
     reason = verdict.get("reason") or "the guard probe did not complete"
     return [
         f"Write guard not verified as armed: {reason}",
-        "The fail-closed write boundary (OUT-11) cannot be confirmed on this "
+        "The fail-closed write boundary cannot be confirmed on this "
         "surface — plugin hooks may not be loaded here (the supported surface "
-        "is local Devin CLI and Devin Desktop only, OUT-21), the hooks.json "
+        "is local Devin CLI and Devin Desktop only), the hooks.json "
         "matcher may not cover this session's write tools, or the guard "
         "failed to record its invocation. Refusing to run unguarded.",
     ]
@@ -559,7 +559,7 @@ def compute_action(state: dict) -> dict:
             capture_stdout=W / "validate-inputs-output.txt",
             progress_after="✓ Input validation")
 
-    # ---- write-guard probe (OUT-11 fail-closed / OUT-21 supported surface) ---
+    # ---- write-guard probe (fail-closed writes / supported surface) ---
     # The write guard is only real if the platform dispatches its hook. The
     # guard appends a receipt for every enforced call; a write-tool call must
     # already have happened (validate_inputs' capture_stdout, or any earlier
@@ -1390,7 +1390,7 @@ def compute_action(state: dict) -> dict:
                              "sampled, each with method or n-of-N basis; plus "
                              "the dependency-vulnerability disclosure per "
                              "references/report-template.md — dep-vuln "
-                             "classes out of scope, no advisory feed (OUT-14); "
+                             "classes out of scope, no advisory feed; "
                              "package inventory captured in arch-graph.json; "
                              "SBOM export + downstream scanner is the intended "
                              "path), Outstanding QA Defects (placeholder; "

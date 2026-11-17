@@ -9,7 +9,7 @@ Usage
 
 Why this exists
 ----------------
-OUT-10's negative test is written by the Discovery subagent at Step 1, long
+The contract's negative test is written by the Discovery subagent at Step 1, long
 before the Threat Model step (Step 3) creates findings and `findings_state.py`
 (Step 3f) assigns them stable `SR-` IDs. Discovery cannot know a finding's ID
 at authoring time, so a real run shipped a Tenancy Model paragraph reporting

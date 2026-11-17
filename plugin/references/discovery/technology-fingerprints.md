@@ -1,6 +1,6 @@
 # Technology Fingerprints
 
-Detection patterns for the component and technology inventory (OUT-10). Work
+Detection patterns for the component and technology inventory. Work
 manifest-first: manifests and IaC give you the stack cheaply and reliably, before
 any source traversal.
 
@@ -10,7 +10,7 @@ drift as a finding (see `references/evidence-rules.md`).
 ## Stage 1 — manifests and lockfiles
 
 Glob these first. Each hit is a service or module boundary; group by parent
-directory to count distinct services for the OUT-16 triage.
+directory to count distinct services for the triage.
 
 | Ecosystem | Manifest globs | Lockfile |
 |---|---|---|
@@ -290,7 +290,7 @@ Inventory entries must each cite evidence. Group as:
 
 1. **Applications and services** — name, type, language/runtime, entry point citation
 2. **Data stores** — engine, purpose, schema location
-3. **External dependencies** — technology dependencies, not packages: what each layer relies on and what it delivers (OUT-10)
+3. **External dependencies** — technology dependencies, not packages: what each layer relies on and what it delivers
 4. **Infrastructure** — hosting, orchestration, networking from IaC
 5. **CI/CD** — pipelines, triggers, deployment targets
 6. **AI/ML and agentic components** — models, prompts, tools, memory, vector stores

@@ -603,7 +603,7 @@ def main(argv: list[str] | None = None) -> int:
         if threat_model_path.is_file():
             _insert_components_without_findings(threat_model_path, components_without_findings)
 
-    # 4. Residual-risk roll-up into the Executive Summary (OUT-10).
+    # 4. Residual-risk roll-up into the Executive Summary.
     rollup_md = work_dir / "risk-rollup.md"
     rollup_cmd = [
         sys.executable, str(scripts / "residual_risk_rollup.py"),

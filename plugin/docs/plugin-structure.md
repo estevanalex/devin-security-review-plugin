@@ -97,7 +97,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/scope_group_facts.py` | Partition `repo-facts.json`'s high-volume categories per component group |
 | `scripts/merge_threat_graph_annotations.py` | Merge per-group `graph-annotations.json` sidecars into `arch-graph.json` |
 | `scripts/link_tenancy_findings.py` | Cross-reference the Tenancy Model table with the finalized register |
-| `scripts/residual_risk_rollup.py` | Executive Summary residual-risk roll-up from `findings.json` (OUT-10) |
+| `scripts/residual_risk_rollup.py` | Executive Summary residual-risk roll-up from `findings.json` |
 | `scripts/validate_citations.py` | Validate findings citations resolve to real repository locations |
 | `scripts/plan_sections.py` | Build the section manifest `assemble_report.py` consumes |
 | `scripts/assemble_report.py` | Concatenate section files into the final report |

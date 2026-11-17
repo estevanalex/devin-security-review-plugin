@@ -104,7 +104,7 @@ repository.
 | `references/frameworks/csa-maestro-layers.md` | CSA MAESTRO seven layers | Any agentic component |
 | `references/frameworks/mitre-atlas-techniques.md` | ATLAS v6 / ATLAS-2026.08 technique IDs | Any AI/ML or agentic component |
 | `references/frameworks/mitre-attack-subset.md` | ATT&CK subset for infrastructure | Infrastructure, credential, or CI/CD findings |
-## Framework application by component type (OUT-6)
+## Framework application by component type
 
 | Component type | Required frameworks |
 |---|---|
@@ -139,7 +139,7 @@ Do not pad the narrative. A family with no evidenced finding is recorded once in
 `### Framework Application` matrix, not as a "no issues" paragraph under each
 component.
 
-## Pinned reference versions (OUT-6)
+## Pinned reference versions
 
 State these explicitly in the report, and note whether any were refreshed by live
 fetch during the run:
@@ -301,7 +301,7 @@ authentication in front of a surface does not run, that surface is unauthenticat
 for scoring purposes. Say so in the likelihood rationale rather than scoring as
 though the control were effective.
 
-### 4. Score everything (OUT-7)
+### 4. Score everything
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
 `Critical` only for High × High. Impact claims must follow the data
@@ -319,7 +319,7 @@ line 95 with no binder." The **Impact** rationale must tie the loss to a data
 class, volume, and blast radius from Discovery — and, where the affected asset
 declares a `criticality`, name it and the business reason it moved the score.
 
-### 5. Write repo-state-aware mitigations (OUT-8)
+### 5. Write repo-state-aware mitigations
 
 Smallest change that closes the gap, building on an existing repository pattern —
 cite it. No architectural rewrites where an incremental fix exists. Flag

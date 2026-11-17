@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:sec-review:references:findings-schema.json",
   "title": "Security Architecture Review Findings Register",
-  "description": "Machine-readable findings register emitted alongside the Markdown report (OUT-3). Every row in the Markdown Findings Register must have exactly one corresponding entry here.",
+  "description": "Machine-readable findings register emitted alongside the Markdown report. Every row in the Markdown Findings Register must have exactly one corresponding entry here.",
   "type": "object",
   "required": ["schema_version", "review", "findings"],
   "additionalProperties": false,
@@ -20,14 +20,14 @@
         "repo_path": { "type": "string", "description": "Absolute path of the reviewed repository." },
         "repo_name": { "type": "string" },
         "review_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-        "mode": { "type": "string", "enum": ["full", "sampled", "diff"], "description": "Discovery mode (OUT-16): 'full'/'sampled' is the repo scale triage outcome; 'diff' means a --since run scoped new-finding derivation to the diff — the basis ref and SHA are disclosed in the report and .work/diff-scope.json, not in this file (findings.json gains no fields under diff mode)." },
+        "mode": { "type": "string", "enum": ["full", "sampled", "diff"], "description": "Discovery mode: 'full'/'sampled' is the repo scale triage outcome; 'diff' means a --since run scoped new-finding derivation to the diff — the basis ref and SHA are disclosed in the report and .work/diff-scope.json, not in this file (findings.json gains no fields under diff mode)." },
         "plugin_version": { "type": "string" },
         "commit_sha": { "type": ["string", "null"], "description": "HEAD commit at review time, for reproducibility." },
         "branch": { "type": "string", "description": "HEAD branch name at review time, from preflight.json's head_branch." },
         "session_id": { "type": "string", "description": "This run's session identifier (preflight.json's session_id) -- also names the report file, so a reader can trace this findings.json back to the exact run that produced it." },
         "frameworks_applied": {
           "type": "array",
-          "description": "Pinned framework versions actually applied (OUT-6).",
+          "description": "Pinned framework versions actually applied.",
           "items": {
             "type": "object",
             "required": ["framework", "version"],
@@ -41,7 +41,7 @@
         },
         "coverage_notes": {
           "type": "array",
-          "description": "What was not covered (OUT-5 scope honesty).",
+          "description": "What was not covered (scope honesty).",
           "items": { "type": "string" }
         }
       }
@@ -72,7 +72,7 @@
           "id": {
             "type": "string",
             "pattern": "^SR-[0-9a-f]{10}$",
-            "description": "Stable content-hash identifier (OUT-3). Derived from defect_class + primary evidence anchor (the schema-3.0 basis) -- excludes component, whose naming drifts run to run, and free-text title, which the QA subagent is expected to rewrite; either in the basis made IDs move and orphan baseline decisions. Findings sharing a defect class and anchor are disambiguated by a deterministic salt on the basis (sorted by normalized component, then title). Must be reproducible across runs; must not be a positional counter. TWO-STAGE CONTRACT: the per-group threat-model step emits 'SR-PENDING-<suffix>-<random>' and the QA subagent rewrites these to fresh 'SR-PENDING-*' IDs; neither satisfies this pattern because subagents cannot compute SHA-256. findings_state.py is the sole authority and always recomputes; it overrides any supplied value that does not match the hash. This pattern therefore applies to the final findings.json, after the ID step has run."
+            "description": "Stable content-hash identifier. Derived from defect_class + primary evidence anchor (the schema-3.0 basis) -- excludes component, whose naming drifts run to run, and free-text title, which the QA subagent is expected to rewrite; either in the basis made IDs move and orphan baseline decisions. Findings sharing a defect class and anchor are disambiguated by a deterministic salt on the basis (sorted by normalized component, then title). Must be reproducible across runs; must not be a positional counter. TWO-STAGE CONTRACT: the per-group threat-model step emits 'SR-PENDING-<suffix>-<random>' and the QA subagent rewrites these to fresh 'SR-PENDING-*' IDs; neither satisfies this pattern because subagents cannot compute SHA-256. findings_state.py is the sole authority and always recomputes; it overrides any supplied value that does not match the hash. This pattern therefore applies to the final findings.json, after the ID step has run."
           },
           "title": { "type": "string", "minLength": 8, "description": "Short imperative statement of the issue." },
           "component": {
@@ -119,7 +119,7 @@
           "component_type": {
             "type": "string",
             "enum": ["web", "api", "infrastructure", "data-store", "ci-cd", "ai-ml", "agentic", "client", "other"],
-            "description": "Drives which frameworks must be applied (OUT-6)."
+            "description": "Drives which frameworks must be applied."
           },
           "categories": {
             "type": "array",
@@ -151,7 +151,7 @@
           "evidence": {
             "type": "array",
             "minItems": 1,
-            "description": "At least one citation required (OUT-5). Inferred findings must still cite the evidence the inference rests on. Where scope.kind is 'exhaustive', this array must contain every affected location -- one entry per member, no 'and N further'.",
+            "description": "At least one citation required. Inferred findings must still cite the evidence the inference rests on. Where scope.kind is 'exhaustive', this array must contain every affected location -- one entry per member, no 'and N further'.",
             "$comment": "ORDER IS SIGNIFICANT. evidence[0] is the hash anchor for the stable finding ID (see findings_state.py). Adding entries is safe; REORDERING OR REPLACING THE FIRST ENTRY CHANGES THE ID, which orphans baseline decisions and makes a re-run report the finding as New. When extending an existing finding's evidence, append -- never insert at position 0.",
             "items": {
               "type": "object",
@@ -225,7 +225,7 @@
             "type": "object",
             "required": ["likelihood", "impact", "asset_id"],
             "additionalProperties": false,
-            "description": "Mandatory scoring rationale (OUT-7). Restating the score is not a rationale. Optional graph anchors are set by scripts/anchor_findings.py and used by the threat-model QA subagent to confirm attack-path steps.",
+            "description": "Mandatory scoring rationale. Restating the score is not a rationale. Optional graph anchors are set by scripts/anchor_findings.py and used by the threat-model QA subagent to confirm attack-path steps.",
             "properties": {
               "likelihood": { "type": "string", "minLength": 20 },
               "impact": { "type": "string", "minLength": 20 },
@@ -248,7 +248,7 @@
             "required": ["recommendation"],
             "additionalProperties": false,
             "properties": {
-              "recommendation": { "type": "string", "minLength": 20, "description": "Smallest change that closes the gap (OUT-8)." },
+              "recommendation": { "type": "string", "minLength": 20, "description": "Smallest change that closes the gap." },
               "existing_pattern": {
                 "type": ["string", "null"],
                 "description": "Repo-relative citation of the existing pattern this builds on, or null."
@@ -268,7 +268,7 @@
           "status": {
             "type": "string",
             "enum": ["New", "Persisting", "Resolved", "Accepted"],
-            "description": "Delta status against the previous run and baseline (OUT-3)."
+            "description": "Delta status against the previous run and baseline."
           },
           "baseline": {
             "type": ["object", "null"],
@@ -298,7 +298,7 @@
           "id": {
             "type": "string",
             "pattern": "^AP-[0-9a-f]{10}$",
-            "description": "Stable content-hash identifier, same discipline as finding IDs (OUT-3): derived from the ordered list of step finding IDs plus actor plus terminal_asset_id, so a chain keeps its identity across re-runs as long as its steps and destination are unchanged. Computed by the same mechanism that assigns finding IDs -- never invented by a subagent."
+            "description": "Stable content-hash identifier, same discipline as finding IDs: derived from the ordered list of step finding IDs plus actor plus terminal_asset_id, so a chain keeps its identity across re-runs as long as its steps and destination are unchanged. Computed by the same mechanism that assigns finding IDs -- never invented by a subagent."
           },
           "actor": {
             "type": "string",
@@ -380,7 +380,7 @@
     },
     "rejected": {
       "type": "array",
-      "description": "Candidate findings the threat-model QA adjudication rejected, recorded for auditability (OUT-17's accountability for what was considered and dropped). Optional -- absent means no candidates were rejected or the QA stage did not record them.",
+      "description": "Candidate findings the threat-model QA adjudication rejected, recorded for auditability (the contract's accountability for what was considered and dropped). Optional -- absent means no candidates were rejected or the QA stage did not record them.",
       "items": {
         "type": "object",
         "required": ["title", "reason"],

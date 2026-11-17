@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Findings state and delta tracking for the security architecture review (OUT-3).
+"""Findings state and delta tracking for the security architecture review.
 
 Assigns stable content-hash IDs, applies user-owned baseline decisions, and
 computes delta status against the previous run.
@@ -309,7 +309,7 @@ def _id_basis(finding: dict) -> str:
             f"finding '{finding.get('title', '<untitled>')[:60]}' has "
             f"defect_class={finding.get('defect_class')!r}, which is not in the "
             f"closed vocabulary at {DEFECT_CLASSES_PATH}. IDs are derived from "
-            "defect_class + evidence anchor (OUT-3); "
+            "defect_class + evidence anchor; "
             "without a valid defect_class the ID cannot be stable, and a silent "
             "fallback would defeat the whole point of this identity scheme. Use "
             "the family's '-other' member if nothing else fits."
@@ -718,7 +718,7 @@ def main() -> int:
 
     # ---- diff scope (--since): New derivation is scoped to the diff --------
     # A candidate anchored entirely outside the changed-file set is not
-    # emitted as New this run (OUT-18); Persisting/Accepted statuses from the
+    # emitted as New this run; Persisting/Accepted statuses from the
     # baseline and previous run are unaffected.
     excluded_outside_diff = []
     if changed_files is not None:
@@ -971,7 +971,7 @@ def main() -> int:
         )
     unrated = by_rating.get("Unrated", 0)
     if unrated:
-        warn(f"{unrated} finding(s) have no risk_rating -- OUT-7 requires every finding be scored")
+        warn(f"{unrated} finding(s) have no risk_rating -- the contract requires every finding be scored")
     if changed_files is not None:
         print(
             f"diff scope  : {len(changed_files)} changed file(s); "

@@ -105,8 +105,8 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | Argument | Effect |
 |---|---|
 | `--interactive` | Three checkpoints, surfaced as `ask_user` actions: context and scope after Discovery, DFD corrections after Data Flow, findings triage after consolidation |
-| `--out <path>` | Write the report, findings and work directory there instead of `<repo>/.devin/sec-review/` (OUT-18). The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repo — they are per-repository state, not run output |
-| `--since [<ref>]` | Diff-scoped review (OUT-18). New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
+| `--out <path>` | Write the report, findings and work directory there instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repo — they are per-repository state, not run output |
+| `--since [<ref>]` | Diff-scoped review. New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `<repo-path>` | Target repository; defaults to cwd |
 

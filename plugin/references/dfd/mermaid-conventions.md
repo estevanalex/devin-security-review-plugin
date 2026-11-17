@@ -1,6 +1,6 @@
 # Mermaid Diagram Conventions
 
-Diagrams are Mermaid embedded in Markdown (OUT-1) — renders natively in Azure
+Diagrams are Mermaid embedded in Markdown — renders natively in Azure
 DevOps, GitHub, GitLab, and most Markdown viewers, with no external toolchain.
 
 A diagram that fails to parse is worse than no diagram: the reader sees a wall of
@@ -101,13 +101,11 @@ internal hop dropping to plain HTTP are both visible.
 
 ## Required diagrams
 
-| Requirement | Diagram |
-|---|---|
-| OUT-10 | One high-level component and trust-boundary diagram — entry points, exit points, runtime components |
-| OUT-10 | One per flow **category**, not per occurrence |
-| OUT-10 | Tenant provisioning and deprovisioning, showing every store touched |
-| OUT-10 | CI/CD pipeline with the pipeline as an explicit boundary |
-| OUT-10 | Third-party/SaaS outbound, with data classification on each edge |
+- One high-level component and trust-boundary diagram — entry points, exit points, runtime components
+- One per flow **category**, not per occurrence
+- Tenant provisioning and deprovisioning, showing every store touched
+- CI/CD pipeline with the pipeline as an explicit boundary
+- Third-party/SaaS outbound, with data classification on each edge
 
 ## Annotating edges
 

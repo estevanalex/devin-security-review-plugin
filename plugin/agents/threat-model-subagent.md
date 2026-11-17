@@ -210,7 +210,7 @@ cite a framework ID you cannot find in the bundled catalog.
 | `references/report-template.md` | Findings Register table format |
 | `references/findings-schema.json` | Before writing `findings.json` |
 
-## Framework application by component type (OUT-6)
+## Framework application by component type
 
 | Component type | Required frameworks |
 |---|---|
@@ -261,7 +261,7 @@ Application` and move on.
 
    3a. **Declared asset criticality informs Impact; it never replaces classification.** An `arch-graph.json` `assets[]` entry carrying `criticality` (`crown-jewel`/`standard`/`low` — human-declared via `context.json`, propagated by `identify_assets.py`) may move Impact one band per `references/risk-matrix.md`'s "Declared asset criticality" rule: crown-jewel upward where the business consequence exceeds what the data classes show, low downward only where the classes already support it. Name the asset and its criticality in the Impact rationale, state the business reason, and where the label moved the rating say so in `description` too so the register's Narrative column carries it. Criticality is never a substitute for a classified data class, and an asset with no declared criticality scores exactly as before.
 
-4. **Mitigations must be repo-state-aware (OUT-8).** Recommend the *smallest* change that closes the gap, building on a pattern that already exists in the repository — cite it. Do not recommend architectural rewrites ("implement zero trust", "adopt a service mesh") where an incremental fix exists. Where genuinely nothing exists to extend, flag **"greenfield control, no existing pattern to extend"**.
+4. **Mitigations must be repo-state-aware.** Recommend the *smallest* change that closes the gap, building on a pattern that already exists in the repository — cite it. Do not recommend architectural rewrites ("implement zero trust", "adopt a service mesh") where an incremental fix exists. Where genuinely nothing exists to extend, flag **"greenfield control, no existing pattern to extend"**.
 
    Every mitigation also carries **detection guidance** inside `mitigation.recommendation` — the clause renders in the register's `Mitigation` cell and flows into `findings.json` and the SARIF/work-item exports unchanged; no schema field is added. Name the concrete detection signal that would evidence exploitation or its recurrence — a log line, metric, alert, or detection rule grounded in the repository's actual logging and telemetry surfaces — or state explicitly that no detection surface applies, with a one-line justification. See "Detection guidance" in `references/evidence-rules.md`.
 

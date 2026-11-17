@@ -24,7 +24,7 @@ is severe enough to block the pipeline. `Persisting`, `Resolved` and
 report-QA audit manifest (`.work/report-qa-response.txt`, which carries a
 `- verdict: <PASS|PASS_WITH_DEFECTS|FAIL>` line) or the final Markdown
 report (the Appendix's "Outstanding QA Defects" block records it). A
-`PASS_WITH_DEFECTS` verdict warns -- OUT-17's quality gate is a
+`PASS_WITH_DEFECTS` verdict warns -- the contract's quality gate is a
 reporting-quality control, not a security boundary, and its defects are
 already disclosed verbatim in the report.
 

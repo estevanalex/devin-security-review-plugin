@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record a human triage decision into the user-owned baseline.json (OUT-4).
+"""Record a human triage decision into the user-owned baseline.json.
 
 This is the single write path for triage decisions: the `triage` skill's
 interactive and scripted modes both append through this script, exactly as a

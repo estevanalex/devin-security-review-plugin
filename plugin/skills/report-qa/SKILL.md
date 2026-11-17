@@ -29,8 +29,7 @@ allowed-tools:
   - glob
 ---
 
-Audit an assembled security architecture review report before it is finalized
-(OUT-17).
+Audit an assembled security architecture review report before it is finalized.
 
 ## Input
 
@@ -130,7 +129,7 @@ no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this
 pipeline has no advisory data source to verify one. And check the Appendix's
 Coverage and Limitations carries the dependency-vulnerability disclosure:
 assessment out of scope (the two deprecated dependency defect classes; no
-advisory feed, OUT-14), the package inventory captured in `arch-graph.json`,
+advisory feed), the package inventory captured in `arch-graph.json`,
 and the SBOM export plus a downstream scanner as the intended path — its
 absence is a defect to record, and `validate_report.py` already fails the
 structural gate on it, so spend the reading pass on whether the wording

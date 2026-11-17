@@ -29,8 +29,7 @@ becomes the *assessed* set rather than the full set: a group is excluded only
 when every member component provably misses the changed-file set (a component
 with no usable `root_path` keeps its group in scope — absence of proof is not
 proof of exclusion). Excluded groups and per-group changed-component marks are
-recorded back into `diff-scope.json` under `groups`, never silently dropped
-(OUT-16).
+recorded back into `diff-scope.json` under `groups`, never silently dropped.
 """
 
 import argparse

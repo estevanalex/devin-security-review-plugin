@@ -1,6 +1,6 @@
 # CI/CD as a Trust Boundary
 
-Implements OUT-10. The pipeline is **its own trust boundary** and is in scope for
+The pipeline is **its own trust boundary** and is in scope for
 threat modeling, not documentation only.
 
 Why this matters: the pipeline usually holds production credentials and can deploy
@@ -55,7 +55,7 @@ injection in a privileged context.
 | Secrets referenced in a job that also runs untrusted code | Direct exposure path |
 | `echo`/`print` of a secret, or a secret in a URL | Leakage into logs |
 
-Answer explicitly, per OUT-10: **can the pipeline reach production secrets?** If
+Answer explicitly: **can the pipeline reach production secrets?** If
 yes, name them and cite the location.
 
 ### 3. Production write access

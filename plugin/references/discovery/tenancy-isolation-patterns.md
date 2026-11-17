@@ -1,6 +1,6 @@
 # Tenancy Model and the Isolation Negative Test
 
-Implements OUT-10. Two deliverables:
+Two deliverables:
 
 1. Document the tenancy model and how code and schema deliver isolation.
 2. **The mandatory negative test** — for each data store, find at least one data-access path that does *not* enforce tenant scoping, or state explicitly that none was found.
@@ -125,7 +125,7 @@ reviews that only inspect the database layer.
 
 ## Step 3 — report the result
 
-**Report is a table, one row per data store (OUT-10), not a bold-paragraph
+**Report is a table, one row per data store, not a bold-paragraph
 block per store.** With more than two or three data stores, a wall of
 near-identical "negative test" paragraphs reads as repetitive and buries the
 one store that actually has a problem among several that don't. Fixed
@@ -160,7 +160,7 @@ is reachable by a tenant-level caller, in the **Negative Test Result** cell:
 
 ### If none were found
 
-Say so explicitly in the **Negative Test Result** cell — OUT-10 requires the
+Say so explicitly in the **Negative Test Result** cell — the contract requires the
 positive statement, and silence is ambiguous. But state the method, so the
 reader can judge the strength of the claim:
 
@@ -182,7 +182,7 @@ mechanical rather than heuristic.
 
 ## Step 4 — tenant lifecycle
 
-Feeds OUT-10. If a multi-tenant model exists, locate provisioning,
+Feeds the report contract. If a multi-tenant model exists, locate provisioning,
 deprovisioning, and lifecycle code:
 
 `provision`, `onboard`, `createTenant`, `CreateOrganisation`, `signup`, `deprovision`, `offboard`, `deleteTenant`, `purge`, `soft.?delete`, `suspend`

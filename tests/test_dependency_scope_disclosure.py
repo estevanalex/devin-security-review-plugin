@@ -4,7 +4,7 @@
 Every report's Coverage and Limitations subsection must disclose that
 dependency-vulnerability assessment is out of scope (the deprecated
 `reachable-vulnerable-dependency` / `known-exploited-dependency` classes —
-no advisory feed, OUT-14), that the third-party package inventory is
+no advisory feed), that the third-party package inventory is
 captured in `arch-graph.json`, and that the SBOM export plus a downstream
 scanner is the intended path — so "no dependency findings" never reads as
 "no vulnerable dependencies".
@@ -37,7 +37,7 @@ _DISCLOSURE = (
     "Dependency-vulnerability assessment is out of scope: the "
     "`reachable-vulnerable-dependency` and `known-exploited-dependency` "
     "defect classes are deprecated because the plugin performs no advisory "
-    "lookups (OUT-14). The third-party package inventory is captured in "
+    "lookups. The third-party package inventory is captured in "
     "`arch-graph.json` (`package` nodes with `package_coordinates`), and "
     "the intended path is the SBOM export (`export_sbom.py`, CycloneDX "
     "JSON) consumed by a downstream vulnerability scanner — the absence of "
@@ -95,7 +95,7 @@ def main() -> int:
     errors = _errors_for(
         _report_with_coverage(
             "Dependency-vulnerability assessment is out of scope — the "
-            "plugin performs no advisory lookups (OUT-14), and the "
+            "plugin performs no advisory lookups, and the "
             "third-party package inventory is captured in arch-graph.json."
         )
     )
@@ -106,7 +106,7 @@ def main() -> int:
     errors = _errors_for(
         _report_with_coverage(
             "Dependency-vulnerability assessment is out of scope — no "
-            "advisory feed (OUT-14); use the SBOM export with a downstream "
+            "advisory feed; use the SBOM export with a downstream "
             "scanner for that coverage."
         )
     )

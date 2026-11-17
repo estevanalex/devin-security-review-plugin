@@ -6,7 +6,7 @@ nodes plus a pile of `kind: "package"` nodes (standing in for a lockfile's
 transitive dependency list), then asserts:
 
 1. The default invocation omits `package` nodes and their edges from the
-   rendered Mermaid diagram, per OUT-10/OUT-10 (see render_dfd.py's
+   rendered Mermaid diagram, per the contract (see render_dfd.py's
    module docstring), while stating the omission in the caption.
 2. `--include-all` renders every node, unfiltered.
 3. `arch-graph.json` on disk is never modified by either invocation.

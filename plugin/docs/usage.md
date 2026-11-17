@@ -129,7 +129,7 @@ may carry an optional **`criticality`**:
 ## Exporting findings and inventories
 
 Bundled scripts turn a completed run's artifacts into files for a downstream
-pipeline. None of them touches the network (OUT-14): posting work items,
+pipeline. None of them touches the network: posting work items,
 publishing SARIF or a roll-up, or scanning the SBOM is the consumer's job.
 
 Three consumers read `findings.json`:

@@ -1,6 +1,6 @@
 # Secrets and Credential Material Detection
 
-Implements OUT-10. For every finding record: file and line, apparent scope (what
+For every finding record: file and line, apparent scope (what
 system it authenticates to), and whether it appears **live** or **dead/orphaned**.
 
 Liveness matters more than presence. A committed placeholder and a live production
@@ -192,7 +192,7 @@ analysis.
 
 ## Mitigation guidance
 
-Recommendations must be repo-state-aware (OUT-8):
+Recommendations must be repo-state-aware:
 
 - If the repository already uses a secret manager anywhere, cite that pattern and recommend extending it. Effort **S**.
 - If it does not, flag **"greenfield control, no existing pattern to extend"** and recommend the smallest viable step. Effort **M** or **L**.

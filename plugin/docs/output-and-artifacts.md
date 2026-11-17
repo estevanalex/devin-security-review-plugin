@@ -4,7 +4,7 @@
 
 | Artifact | Path | Notes |
 |---|---|---|
-| Report | `<output-dir>/security-review-<YYYYMMDD>-<session_id>.md` | Final Markdown report, named with this run's `session_id` (OUT-1) so two runs on the same day never collide and a reader can quote the run back precisely |
+| Report | `<output-dir>/security-review-<YYYYMMDD>-<session_id>.md` | Final Markdown report, named with this run's `session_id` so two runs on the same day never collide and a reader can quote the run back precisely |
 | Findings register | `<output-dir>/findings.json` | Machine-readable register with stable, content-hash IDs. Fixed-path, reused across runs (see "Session identification" below); its `review` object carries `session_id`. Secret-shaped spans are masked to `<redacted:kind>` on the way out — values only, never paths/keys/IDs |
 | Work directory | `<output-dir>/.work/` | Section files, manifest JSONs, task files, `repo-index.json`, `repo-facts.json`, `history-secrets.json`, `hygiene-facts.json`, and deltas. Fixed-path, reused across runs |
 | Triage baseline (user-owned) | `<repo>/.devin/sec-review/baseline.json` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
@@ -14,7 +14,7 @@
 
 `<output-dir>` defaults to `<repo>/.devin/sec-review/`. Consider adding `.devin/sec-review/` to `.gitignore`; the plugin will remind you if it is not covered.
 
-## Session identification (OUT-1)
+## Session identification
 
 `.work/` and `findings.json` are deliberately fixed-path and reused across
 runs, because cross-run delta tracking, the Adjudication Tail, and
@@ -61,7 +61,7 @@ candidates so they do not have to discover the repository shape from scratch.
 | Anchored findings | `<output-dir>/.work/findings-anchored.json` | `findings-aggregated.json` after `scripts/anchor_findings.py` has mapped each finding's evidence to graph nodes/edges and filled `rationale.graph_node` / `rationale.graph_edge` |
 | QA decisions | `<output-dir>/.work/qa-decisions.json` | Subagent-driven QA consolidation decisions consumed by `qa_consolidate_findings.py` |
 | Section plan | `<output-dir>/.work/sections.json` | Canonical section files in report order, produced by `plan_sections.py` for `assemble_report.py` |
-| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run (OUT-11/OUT-21) |
+| Guard probe verdict | `<output-dir>/.work/guard-probe.json` | The driver's write-guard probe result (`armed`/`inconclusive`/`unarmed` plus evidence): sentinel state and receipt observation proving the platform dispatched `hook_guard.py` this session. Written on every resolved probe — including the terminal refusal that aborts an unarmed run |
 
 ## Subagent artifacts
 
@@ -103,7 +103,7 @@ register before `scripts/list_assessed_without_findings.py` computes the
 component named in a surviving finding's `components[]`/`component` — a mechanical
 set-difference, not a per-component narrative), `scripts/residual_risk_rollup.py`
 computes the Executive Summary's residual-risk roll-up from `findings.json`
-(counts by current `risk_rating` vs expected `risk_after_mitigation` — OUT-10),
+(counts by current `risk_rating` vs expected `risk_after_mitigation`),
 and `assemble_report.py` concatenates everything into the report. There is no deterministic fallback path for consolidation:
 scripts/merge_threat_model.py was retired once mechanical narrative assembly made it
 redundant.

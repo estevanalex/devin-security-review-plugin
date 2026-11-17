@@ -26,17 +26,17 @@ bundled corpus is the sole authority, and any shortfall is reported as a
 
 ## Upstream version drift notes
 
-Two of the versions pinned in OUT-6 had been superseded upstream by the time
+Two of the versions pinned had been superseded upstream by the time
 the corpus was built. Both are recorded here rather than silently corrected,
-because OUT-6 explicitly forbids defaulting to "latest" without restating what
+because the contract explicitly forbids defaulting to "latest" without restating what
 was used.
 
-| OUT-6 pinned | Actual current | Action taken |
+| Pinned version | Actual current | Action taken |
 |---|---|---|
 | OWASP Top 10 for Web — "current version at review time" | **Top 10:2025** (released Nov 2025, first revision since 2021) | Corpus uses 2025. Anyone assuming the 2021 list would map findings to superseded category IDs |
 | OWASP Top 10 for LLM Applications 2025 (v2.0) | **GenAI LLM Top 10 2026** (released Aug 2026; 2025 now archived) | Corpus leads with 2026 and retains a 2025→2026 mapping table |
 
-The two categories OUT-6 insists must be explicitly checked still exist in the
+The two categories the contract insists must be explicitly checked still exist in the
 2026 list, but renamed and renumbered:
 
 - System Prompt Leakage (LLM07:2025) → **Hidden Context Exposure (LLM08:2026)**, broadened in scope

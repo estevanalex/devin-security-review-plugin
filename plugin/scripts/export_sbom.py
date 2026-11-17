@@ -11,8 +11,8 @@ Why this exists
 grade: `kind: "package"` nodes with `package_coordinates`
 {ecosystem, name, version, direct, resolved_via} plus `depends_on` edges.
 This is a pure, read-only transform of that graph -- it adds no fields
-upstream and changes nothing (OUT-19: a downstream consumer, not a
-pipeline stage; OUT-14: no network access, ever).
+upstream and changes nothing (a downstream consumer, not a
+pipeline stage; no network access, ever).
 
 Scope
 -----
