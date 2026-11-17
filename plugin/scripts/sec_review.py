@@ -407,7 +407,7 @@ manifests, the repo index, and `repo-facts.json`. In particular, confirm that
 high-confidence repo-facts signals (secret candidates, unpinned dependencies,
 IaC exposure keys, runtime security settings, API contracts, high-risk code patterns,
 MFE/shared runtime) were triaged into findings or coverage gaps, that the DFD
-documents `MFE / Shared Runtime Flows` and `Realtime and Async Flows` where relevant,
+documents `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` where relevant,
 and that the Threat Model carries no `### Group:` or `### Threat Narrative by Component`
 headings — both are retired; coverage is proven by `### Components Assessed — No
 Findings`. Return only the QA audit manifest.

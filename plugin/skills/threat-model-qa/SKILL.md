@@ -116,7 +116,8 @@ consolidated Threat Model section and findings register.
    chains, or an explicit "None identified"),
    `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
    and `Actor` columns, `Finding` rendered as the bare `**title**` and a
-   separate `Narrative` column carrying `description`. There is no `### Threat
+   separate `Narrative` column carrying `description`, followed by the actor
+   key the template specifies. There is no `### Threat
    Narrative by Component` — each finding's `description` is its narrative
    (see `agents/threat-model-qa-subagent.md` step 8). Use
    tables (affected-locations tables, cross-component pattern tables) to reduce

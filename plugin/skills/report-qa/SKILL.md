@@ -164,7 +164,7 @@ facts (secret candidates with `likely_reference: false` and `confidence: high`,
 unpinned dependencies, IaC exposure keys, runtime security settings, API contracts,
 and high-risk code patterns) should either drive a finding, appear in a finding's
 evidence, or be dismissed with a reason in the Discovery/DFD coverage gaps.
-Also verify `MFE / Shared Runtime Flows` and `Realtime and Async Flows` are
+Also verify `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` are
 documented or explicitly absent, that `## Threat Model` contains no
 `### Group:` headings, and that `## Findings Register` contains a
 `### Components Assessed — No Findings` subsection. Spot-check that `Finding`

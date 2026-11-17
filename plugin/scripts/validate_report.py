@@ -790,7 +790,7 @@ class Report:
             self.error(
                 "'### Component and Technology Inventory' has no Markdown table "
                 "-- the contract requires one row per component with columns "
-                "'| Surface | Type and Technology | Evidence |' "
+                "'| Component | Type and Technology | Evidence |' "
                 "(references/report-template.md)"
             )
             return
@@ -801,7 +801,7 @@ class Report:
                 self.error(
                     f"'### Component and Technology Inventory' table is missing "
                     f"the '{required.title()}' column -- the contract fixes the column order: "
-                    "'| Surface | Type and Technology | Evidence |'"
+                    "'| Component | Type and Technology | Evidence |'"
                 )
 
         if "surface" not in header_cells or "type and technology" not in header_cells:
@@ -845,7 +845,7 @@ class Report:
         if not header_match:
             self.warn(
                 "'### Tenancy Model' has no Markdown table -- the contract expects "
-                "'| Data Store | Isolation Mechanism | Negative Test Result | Finding |' "
+                "'| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |' "
                 "(references/discovery/tenancy-isolation-patterns.md Step 3)"
             )
             return
@@ -855,7 +855,7 @@ class Report:
         if missing:
             self.error(
                 f"'### Tenancy Model' table is missing column(s) {missing} -- the contract fixes the "
-                "column order: '| Data Store | Isolation Mechanism | Negative Test Result | Finding |'"
+                "column order: '| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |'"
             )
             return
 
@@ -1419,7 +1419,7 @@ def check_dfd_categories(report_text: str, facts: dict | None, rep: Report) -> N
         re.MULTILINE | re.IGNORECASE,
     ):
         rep.warn(
-            "DFD section missing '### MFE / Shared Runtime Flows' despite "
+            "DFD section missing '### Micro-Frontend / Shared Runtime Flows' despite "
             "repo-facts MFE/shared-runtime signals"
         )
 

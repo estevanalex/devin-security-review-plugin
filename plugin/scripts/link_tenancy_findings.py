@@ -37,7 +37,7 @@ Table rows are matched to manifest entries by Data Store name, never by
 position: summary and manifest row counts drift in practice (the subagent
 writes one of each, not one from the other), and positional mapping silently
 mis-assigns evidence when they do. Rows with no manifest entry pass through
-unchanged unless their own Negative Test Result cell reports an unscoped
+unchanged unless their own Tenant Isolation Result cell reports an unscoped
 path -- those get the explicit "not confirmed" label so the Finding cell is
 never left a bare dash.
 
@@ -57,7 +57,7 @@ from pathlib import Path
 CITATION_RE = re.compile(r"`([^`\s]+\.[A-Za-z0-9]+):(\d+)(?:-(\d+))?(?:,(\d+)(?:-(\d+))?)*`")
 REF_RE = re.compile(r"^([^:]+):(\d+)(?:-(\d+))?$")
 
-TABLE_HEADER = "| Data Store | Isolation Mechanism | Negative Test Result | Finding |"
+TABLE_HEADER = "| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |"
 NOT_LINKED = "Not confirmed as a distinct finding this run"
 
 
@@ -207,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
         if entry is None:
             unmatched_rows.append(store or row_line.strip()[:60])
             # No manifest entry to evaluate against, but the row's own
-            # Negative Test Result cell is still informative: if it reports an
+            # Tenant Isolation Result cell is still informative: if it reports an
             # unscoped path the Finding cell must say the match failed
             # explicitly -- a bare dash fails validate_report's tenancy check.
             result_cell = cells[2].strip() if len(cells) > 2 else ""

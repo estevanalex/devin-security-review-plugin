@@ -3,9 +3,9 @@
 Two deliverables:
 
 1. Document the tenancy model and how code and schema deliver isolation.
-2. **The mandatory negative test** — for each data store, find at least one data-access path that does *not* enforce tenant scoping, or state explicitly that none was found.
+2. **The mandatory tenant isolation test** — for each data store, find at least one data-access path that does *not* enforce tenant scoping, or state explicitly that none was found.
 
-The negative test is the part reviews usually skip, and the part that finds real
+The tenant isolation test is the part reviews usually skip, and the part that finds real
 cross-tenant defects. Confirming that the happy path filters correctly proves
 almost nothing: cross-tenant leaks live in the export job, the admin endpoint, the
 count query, the cache key, and the background worker.
@@ -41,7 +41,7 @@ cross-checking it against the authenticated principal is a cross-tenant access
 defect (`API1:2023`, `A01:2025`, STRIDE `E`), regardless of how consistently the
 predicate is applied elsewhere.
 
-## Step 2 — the negative test
+## Step 2 — the tenant isolation test
 
 For **each** data store, search these seven categories. Report every unscoped path
 found, with a citation.
@@ -127,16 +127,16 @@ reviews that only inspect the database layer.
 
 **Report is a table, one row per data store, not a bold-paragraph
 block per store.** With more than two or three data stores, a wall of
-near-identical "negative test" paragraphs reads as repetitive and buries the
+near-identical "tenant isolation" paragraphs reads as repetitive and buries the
 one store that actually has a problem among several that don't. Fixed
 columns:
 
-`| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
+`| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |`
 
 - **Data Store** — the engine/instance, matching its row in the Component and
   Technology Inventory.
 - **Isolation Mechanism** — the discriminator and how it reaches the query, cited.
-- **Negative Test Result** — the full citation and method exactly as the
+- **Tenant Isolation Result** — the full citation and method exactly as the
   bold-paragraph examples below show; only the column, not the level of
   detail, changes.
 - **Finding** — always `—` when you write this. You run at Step 1, before
@@ -150,22 +150,22 @@ columns:
 ### If unscoped paths were found
 
 Cite the location, state which store, why scoping is absent, and whether it
-is reachable by a tenant-level caller, in the **Negative Test Result** cell:
+is reachable by a tenant-level caller, in the **Tenant Isolation Result** cell:
 
 ```markdown
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`sales`) | `tenant_id` column, filtered in the ORM's default scope (`InvoiceRepository.cs:36`) | Unscoped: `src/jobs/NightlyExport.cs:47` queries `sales.invoices` filtered only on `created_at`, no `tenant_id` predicate (`lib/Infra/InvoiceRepository.cs:212`); the result set is written to a per-tenant export location determined by `job.TenantId` (`NightlyExport.cs:63`), so one tenant's export can include another's invoices. Contrast the correctly-scoped read path at `InvoiceRepository.cs:88`. | — |
 ```
 
 ### If none were found
 
-Say so explicitly in the **Negative Test Result** cell — the contract requires the
+Say so explicitly in the **Tenant Isolation Result** cell — the contract requires the
 positive statement, and silence is ambiguous. But state the method, so the
 reader can judge the strength of the claim:
 
 ```markdown
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`orders`) | `entity_id`/`application_subscription_id` columns, filtered in every repository method (`OrderRepository.cs:71`) | No unscoped access path identified. All 34 data-access call sites in `lib/*.Infrastructure/` include both predicates (representative: `OrderRepository.cs:71`, `InvoiceRepository.cs:88`, `ContactRepository.cs:54`). Checked additionally: 6 background jobs (`src/jobs/`), 2 export paths, all `IMemoryCache` key constructions (`CacheKeys.cs:12-40`, all tenant-prefixed), and raw-SQL usage (no `FromSqlRaw` occurrences). Not checked: git history, generated migration code. | — |
 ```

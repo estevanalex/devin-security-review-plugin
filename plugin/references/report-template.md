@@ -80,7 +80,7 @@ subsection entirely on non-diff runs. -->
 <!-- One row per distinct component from Discovery's components[] array
 (services, bounded contexts, shared libraries, frontend shells, standalone
 tools, data stores, infrastructure, CI/CD). Fixed column order:
-| Surface | Type and Technology | Evidence |
+| Component | Type and Technology | Evidence |
 Not free-text paragraphs -- see agents/discovery-subagent.md rule 13 and
 the contract. Test-only components (test_only/is_test) are excluded from the
 table -- state their count in one line beneath it instead. Components
@@ -110,7 +110,7 @@ agents/discovery-subagent.md Step 1 and the contract. -->
 ### Tenancy Model
 <!-- Model statement, then the mandatory negative test as a table,
 one row per data store, fixed column order:
-| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
 Not a bold-paragraph block per store -- see
 references/discovery/tenancy-isolation-patterns.md Step 3. Discovery leaves
 Finding as "—" on every row (it runs before any finding has an ID);
@@ -126,7 +126,7 @@ tenancy_negative_test[] matched against the finalized register. -->
 ### Authentication Flows
 ### Authorization Flows
 ### API Consumption / CRUD Flows
-### MFE / Shared Runtime Flows
+### Micro-Frontend / Shared Runtime Flows
 ### Realtime and Async Flows
 ### Webhook Flows
 ### Third-party and SaaS Outbound Flows
@@ -273,6 +273,10 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
   when more than one canonical actor can reach the defect (e.g. "other_tenant,
   tenant_user"). A finding with no actor is not a scored finding at all
   (`references/threat-actors.md` rule 5) and must not appear in this table.
+- **Actor key.** The `Actor` column shows canonical IDs, so follow the register
+  table with a one-line-per-actor key covering every distinct ID the table uses:
+  `- `other_tenant` — authenticated user of a *different* tenant.` Take the plain
+  descriptions from `references/threat-actors.md`; list only IDs that appear.
 - **`Finding` is a bare title.** Render `findings.json`'s `title`, bolded, and nothing
   else — no narrative, no `<br/>`. The narrative lives in the `Narrative` column instead
   (below), not appended to this cell.

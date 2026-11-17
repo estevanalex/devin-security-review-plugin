@@ -129,7 +129,7 @@ uses, so the two steps' read discipline is consistent.
 contexts, shared libraries, frontend shells, standalone tools, data stores,
 infrastructure, CI/CD). Fixed columns:
 
-`| Surface | Type and Technology | Evidence |`
+`| Component | Type and Technology | Evidence |`
 
 The table is the content of this section — do not put a prose paragraph in
 front of it that restates the same facts row by row.
@@ -325,7 +325,7 @@ Either cite at least one unscoped access path per data store, or state explicitl
 that none was found **and list what you checked**. Silence is a compliance failure.
 
 **Report the result as a table, one row per data store**, fixed columns
-`| Data Store | Isolation Mechanism | Negative Test Result | Finding |` — not a
+`| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |` — not a
 bold-paragraph block per store; with several data stores that reads as
 repetitive and buries the one store with an actual problem. Leave `Finding` as
 `—` on every row: you write this before Threat Model has run, so no finding ID

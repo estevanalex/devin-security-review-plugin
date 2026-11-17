@@ -447,7 +447,9 @@ Rules for the register:
 - `Defect Class` is `findings.json`'s `defect_class` verbatim, from the closed
   vocabulary in `references/defect-classes.md`.
 - `Actor` is `findings.json`'s `reachable_by[]`, comma-separated when more than
-  one canonical actor can reach the defect.
+  one canonical actor can reach the defect. Because the column shows canonical
+  IDs, emit the actor key the template specifies — one plain-description line per
+  distinct ID used, drawn from `references/threat-actors.md`.
 - `Finding` is the bare `**<title>**` — no narrative, no `<br/>`.
 - `Narrative` is `<description>` — the finding's narrative, in its own column,
   and there is no separate section to expand it into (see step 1 and
