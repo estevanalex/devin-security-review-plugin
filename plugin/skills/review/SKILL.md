@@ -1,6 +1,6 @@
 ---
 name: review
-version: "0.4.0"
+version: "0.5.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
