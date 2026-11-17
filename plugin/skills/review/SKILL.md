@@ -1,10 +1,12 @@
 ---
 name: review
-version: "0.2.0"
+version: "0.3.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.3.0 — No functional changes; version synchronised
+  with the plugin release.
   v0.2.0 — `--sampled` flag for forced sampled mode; guard-presence probe
   abort handling; the Appendix spec gains the dependency-vulnerability
   and exec-call telemetry disclosures.

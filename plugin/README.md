@@ -2,7 +2,7 @@
 
 | | | |
 |---|---|---|
-| Plugin | `security-architecture-review` | 0.2.0 |
+| Plugin | `security-architecture-review` | 0.3.0 |
 | Purpose | Static, design-time security architecture review and threat modelling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams, plus optional SARIF, CycloneDX SBOM, Azure Boards payloads and portfolio roll-up exports | |
 
@@ -27,6 +27,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - A `triage` skill that records accept-risk / false-positive / resolved decisions — each with reason, owner and date — into the user-owned `baseline.json`, append-only and never overwriting a recorded decision.
 - Deterministic finalisation and QA scripts (`finalize_report.py`, `repair_citations.py`, `sort_findings.py`, `list_assessed_without_findings.py`) keep report assembly and stable ID assignment reproducible.
 - Git-history secret scanning with default caps (`scan_history.py`).
+- Deterministic deployment/config hygiene signals (`scan_hygiene.py`) — CI/CD supply-chain posture, package-manager controls, env defaults, framework hardening and bounded-state heuristics — feeding discovery's deep sweep alongside per-bug-class SAST checklists.
 - Downstream export scripts covering every artefact a pipeline needs: `findings.json` → SARIF 2.1.0, Azure Boards work-item payloads and a cross-repo portfolio roll-up; `.work/arch-graph.json` → a CycloneDX 1.5 SBOM of the reviewed third-party package inventory for vulnerability scanners.
 
 ## Who it is for

@@ -1,10 +1,15 @@
 ---
 name: discovery
-version: "0.2.0"
+version: "0.3.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.3.0 — `hygiene_facts_path` conditional input and
+  `targeted-sast-checklists.md` added to the Step 7 deep sweep;
+  hygiene risk facts seed candidates for source confirmation,
+  control facts are mitigation evidence, and absent output is a
+  stated coverage gap.
   v0.2.0 — Proposed assets must not self-declare `criticality`; it is
   human-declared via `context.json` only and never inferred by Discovery.
   v0.1.0 — Initial release.

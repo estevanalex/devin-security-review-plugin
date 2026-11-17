@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.3.0 — SBOM usage signal, hygiene-facts scan and targeted SAST checklists
 
 - **Deterministic hygiene-facts scanner + targeted SAST checklists.**
   New `scan_hygiene.py` emits `<work_dir>/hygiene-facts.json` —

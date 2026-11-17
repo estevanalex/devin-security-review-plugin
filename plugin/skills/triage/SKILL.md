@@ -1,10 +1,12 @@
 ---
 name: triage
-version: "0.2.0"
+version: "0.3.0"
 created: "October 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.3.0 — No functional changes; version synchronised
+  with the plugin release.
   v0.2.0 — No functional changes; version synchronised with the plugin
   release.
   v0.1.0 — Initial release: layered triage interface over

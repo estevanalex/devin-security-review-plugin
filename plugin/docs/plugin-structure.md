@@ -25,6 +25,7 @@ preflight (guard + exec-telemetry install, self-test, matcher coverage, scale tr
   -> validate_user_inputs.py -> write-guard probe (hook receipts; aborts unarmed/inconclusive)
   -> scout_repo.py (repo-index, repo-facts, arch-graph) -> derive_units.py (deployable units)
   -> render_dfd.py (arch-graph diagram) -> scan_history.py (history-secrets, capped)
+  -> scan_hygiene.py (hygiene-facts, fail-soft)
   -> Discovery + DFD (one subagent, swe-2-max)  ->  verify_manifest.py
   -> [interactive only] context_state.py + plan_review.py (context confirm, review-plan)
   -> [interactive only] DFD correction gate (Step 2b)
@@ -64,6 +65,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/scout_repo.py` | Deterministic repository index (`repo-index.json`) and extracted security facts (`repo-facts.json`) for subagent coverage |
 | `scripts/render_dfd.py` | Render the architecture graph to a high-level and a detailed Mermaid diagram |
 | `scripts/scan_history.py` | Scan git history for secret candidates and write `history-secrets.json` (with default commit and time caps) |
+| `scripts/scan_hygiene.py` | Deterministic deployment/config hygiene signals (CI/CD posture, package-manager controls, env defaults, framework hardening, bounded state) written to `hygiene-facts.json` — fail-soft seed evidence for discovery's deep sweep |
 | `scripts/plan_review.py` | Exposure-ranked unit plan (`review-plan.json`), including `deferred_units[]` |
 | `scripts/merge_dfd_graph_edges.py` | Merge the discovery subagent's `graph_additions` into `arch-graph.json` |
 | `scripts/diff_graph.py` | Compare this run's `arch-graph.json` against the previous run's to detect architecture drift |
