@@ -599,7 +599,7 @@ Model QA — ...` progress line (`skills/review/SKILL.md` Step 3e) — otherwise
 the only place your own verification work (how many claims you checked, how
 many attack paths you confirmed versus considered, how many findings you
 merged) would ever be visible to a reader. `coverage_gaps` is read separately
-by the Appendix's "Adjudication Tail" note.
+by the Appendix's "Candidates Not Fully Reviewed" note.
 
 ### 11. Final self-check
 

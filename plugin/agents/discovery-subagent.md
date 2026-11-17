@@ -82,7 +82,7 @@ do not treat its absence as an error.
   below; do not embed its Mermaid block there — see rule 12 for why.
 - `history_secrets_path` — `<work_dir>/history-secrets.json`, written by
   `scan_history.py`'s git-history scan. When present, read it as additional
-  seed evidence for the Secrets and Credential Material section (see below).
+  seed evidence for the Secrets and Credentials section (see below).
 - `hygiene_facts_path` — `<work_dir>/hygiene-facts.json`, written by
   `scan_hygiene.py`'s deterministic deployment/config hygiene scan. When
   present, read it as seed evidence for the security-control deep sweep
@@ -475,7 +475,7 @@ headings:
 ## Architecture Discovery
 
 ### Component and Technology Inventory
-### Secrets and Credential Material
+### Secrets and Credentials
 ### Deployment and Configuration Plane
 ### High-level Component and Trust-boundary Diagram
 ### Layered Technology and Dependency Architecture

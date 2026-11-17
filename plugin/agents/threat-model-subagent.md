@@ -564,4 +564,4 @@ narrative directly (rule 5b). `candidates_processed`/`confirmed`/`rejected`/`unv
 `findings_total`/`findings_file` are kept because `verify_threat_groups.py`
 requires them and `validate_report.py` cross-checks the count;
 `coverage_gaps` is kept because the orchestrator's Scope and Context
-"Adjudication Tail" and Appendix both read it directly from this manifest.
+"Candidates Not Fully Reviewed" and Appendix both read it directly from this manifest.

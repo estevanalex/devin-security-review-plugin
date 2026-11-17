@@ -218,7 +218,7 @@ This is a narrower, language/extraction-specific case of the coverage-honesty
 principle — see your subagent profile's output contract for the exact
 `language_coverage[]` JSON shape.
 
-### 2. Secrets and credential material
+### 2. Secrets and credentials
 
 Follow `secrets-patterns.md`. For each candidate record file/line, what it
 authenticates to, and a liveness classification (live / live-unknown / dead /

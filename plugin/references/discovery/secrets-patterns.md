@@ -1,4 +1,4 @@
-# Secrets and Credential Material Detection
+# Secrets and Credentials Detection
 
 For every finding record: file and line, apparent scope (what
 system it authenticates to), and whether it appears **live** or **dead/orphaned**.

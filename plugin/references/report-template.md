@@ -52,8 +52,8 @@ working-tree files are out of scope. Then one line per
 agent instruction files, `--allow-target-agent-config` override), then
 the mode-specific subsections below. -->
 ### Business Context
-### Confirmation Age
-### Deferred Units
+### Business Context Age
+### Deferred Work
 ### Platform Assumptions
 <!-- Copied verbatim by the orchestrator from Architecture Discovery's
 "Deployment and Configuration Plane" section's platform-assumptions table (agents/discovery-subagent.md) --
@@ -65,7 +65,7 @@ only a one-line cross-reference to this subsection in the final assembled
 report, not a second copy of the table -- see skills/review/SKILL.md's
 "Assembling Scope and Context". -->
 ### Language Coverage
-### Adjudication Tail
+### Candidates Not Fully Reviewed
 ### Diff Scope
 <!-- Present only when the run's discovery mode is `diff` (a `--since` review):
 basis ref and resolved short SHA from diff-scope.json, the changed-file count,
@@ -89,7 +89,7 @@ frontend micro-apps) are consolidated into one row with a count and a
 representative citation, not one row per instance -- this is a technology
 inventory, not an asset registry; components[] itself still carries every
 instance for downstream steps. -->
-### Secrets and Credential Material
+### Secrets and Credentials
 ### Deployment and Configuration Plane
 ### High-level Component and Trust-boundary Diagram
 <!-- One diagram: the supplementary trust-boundary diagram (zones, boundary
@@ -215,10 +215,10 @@ reasoning, deliberately distinct from the risk rating, and where no asset
 declares criticality say so rather than letting the reader assume the assets
 were assessed.
 
-**Confirmation Age** — days between `context.json`'s `confirmed_on` and the review
+**Business Context Age** — days between `context.json`'s `confirmed_on` and the review
 date, or "never confirmed" if `confirmed_on` is null.
 
-**Deferred Units** — every entry in `review-plan.json`'s `deferred_units[]`: unit
+**Deferred Work** — every entry in `review-plan.json`'s `deferred_units[]`: unit
 ID, `exposure_score`, and the stated `reason`. If `review-plan.json` has no deferred units, or does not exist,
 state "No units deferred this run".
 
@@ -226,7 +226,7 @@ state "No units deferred this run".
 discovery manifest: language, `routes` status, `auth` status, and the `note`
 explaining any status that is not `succeeded`.
 
-**Adjudication Tail** — the `coverage_gaps` a threat-model subagent declared when
+**Candidates Not Fully Reviewed** — the `coverage_gaps` a threat-model subagent declared when
 its candidate set exceeded budget, broken down by candidate type and
 location, with counts. State "No adjudication budget exceeded this run" if none
 were declared.
