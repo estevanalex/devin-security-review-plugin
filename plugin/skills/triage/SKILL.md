@@ -1,10 +1,11 @@
 ---
 name: triage
-version: "0.3.0"
+version: "0.3.1"
 created: "October 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.3.1 — Patch release: preflight hook-probe expectations corrected to match the guard's user-owned-state blocks (baseline.json, context.json, dfd-corrections.md); no functional changes.
   v0.3.0 — No functional changes; version synchronised
   with the plugin release.
   v0.2.0 — No functional changes; version synchronised with the plugin

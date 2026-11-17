@@ -620,6 +620,32 @@ def _nonempty_lines(path: Path) -> int:
         return 0
 
 
+def _hook_probe_cases(work_dir: Path, baseline_path: str,
+                      corrections_path: str, context_path: Path,
+                      repo: Path, devin_dir: Path) -> list[tuple]:
+    """The (label, target, expected-exit) cases the hook self-check runs.
+
+    Every case the review actually depends on, not just one allow and one
+    block. baseline.json, context.json and dfd-corrections.md are
+    user-owned state under ns_dir: the guard must BLOCK write-tool access
+    to them (owning scripts mutate them via exec, never through the write
+    tools) while still allowing ordinary writes inside the namespace.
+    Extracted so tests can assert the expectations still match
+    hook_guard.py's actual decisions — the 0.3.0 regression was exactly
+    this table drifting from the guard.
+    """
+    return [
+        ("work_dir", work_dir / "probe.md", 0),
+        ("baseline", Path(baseline_path), 2),
+        ("context", context_path, 2),
+        ("dfd_corrections", Path(corrections_path), 2),
+        ("repo_source", repo / "probe-must-not-write.md", 2),
+        ("devin_hooks", devin_dir / "hooks.v1.json", 2),
+        ("devin_rules", devin_dir / "rules" / "probe.md", 2),
+        ("devin_sibling", devin_dir / "other-tool" / "probe.json", 2),
+    ]
+
+
 def _write_sentinel(payload: dict) -> None:
     """Write the sentinel atomically (temp file + os.replace).
 
@@ -1164,19 +1190,10 @@ def main(argv: list[str]) -> int:
     if err:
         pf.fail(err)
     elif sentinel_written:
-        # Every case the review actually depends on, not just one allow and one
-        # block. The baseline and corrections manifest live in .devin/ beside
-        # reports/, and an earlier version of the guard silently refused both.
         devin_dir = repo / ".devin"
-        probes = [
-            ("work_dir", work_dir / "probe.md", 0),
-            ("baseline", Path(pf.data["baseline_path"]), 0),
-            ("dfd_corrections", Path(pf.data["corrections_path"]), 0),
-            ("repo_source", repo / "probe-must-not-write.md", 2),
-            ("devin_hooks", devin_dir / "hooks.v1.json", 2),
-            ("devin_rules", devin_dir / "rules" / "probe.md", 2),
-            ("devin_sibling", devin_dir / "other-tool" / "probe.json", 2),
-        ]
+        probes = _hook_probe_cases(
+            work_dir, pf.data["baseline_path"], pf.data["corrections_path"],
+            ns_dir / "context.json", repo, devin_dir)
         details = []
         results = {}
         for label, target, expected in probes:
