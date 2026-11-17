@@ -21,7 +21,7 @@ The register table cell keeps two or three citations plus "and N further, listed
 
 ### Detection guidance
 
-Every finding's mitigation prose carries a **detection clause** — the signal that would evidence exploitation or its recurrence. The clause lives inside `mitigation.recommendation`, renders as the register's `Mitigation` cell, and flows unchanged into `findings.json` and the SARIF/work-item exports; it is prose only, with no schema field.
+Every finding's mitigation prose carries a **detection clause** — the signal that would evidence exploitation or its recurrence. The clause lives inside `mitigation.recommendation`, renders as the register's `Mitigation` cell, and flows unchanged into `findings.json` and the SARIF/work-item exports. Its structured twin is the optional `detection` object in `findings-schema.json` (`status: names-signal` + `signal`, or `status: declares-none-applicable` + `justification`); `finalize_report.py`'s coverage roll-up counts field-declared findings as verified and falls back to classifying the prose only for findings that lack it.
 
 Two acceptable forms (`references/evidence-rules.md`, "Detection guidance"):
 

@@ -450,6 +450,10 @@ that format is only ever returned in your final chat response, never saved to di
 
 Conforming to `references/findings-schema.json`. Every Markdown register row must
 have exactly one JSON entry and vice versa — the QA validator checks this.
+Emit the optional `detection` object on every finding (`status` plus `signal`
+or `justification`, per `references/evidence-rules.md` "Detection guidance") —
+it is the deterministic form of the detection clause your mitigation prose
+already carries.
 
 **`evidence[0]` is the hash anchor, so its order matters.** Appending entries is
 safe; reordering the array or replacing the first entry changes the finding's ID,

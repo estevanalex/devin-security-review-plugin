@@ -260,6 +260,27 @@
               }
             }
           },
+          "detection": {
+            "type": "object",
+            "required": ["status"],
+            "additionalProperties": false,
+            "description": "Structured form of the detection clause that mitigation.recommendation prose carries (references/evidence-rules.md 'Detection guidance'). Optional for backward compatibility; when present it is authoritative over prose classification. status=names-signal requires a non-empty 'signal'; status=declares-none-applicable requires a non-empty 'justification'.",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": ["names-signal", "declares-none-applicable"],
+                "description": "Which detection-guidance form this finding carries: a concrete detection signal, or an explicit none-applicable statement with justification."
+              },
+              "signal": {
+                "type": ["string", "null"],
+                "description": "For names-signal: the concrete signal (log line, metric, alert, or detection rule) with its repository anchor. Null otherwise."
+              },
+              "justification": {
+                "type": ["string", "null"],
+                "description": "For declares-none-applicable: why no detection surface applies. Null otherwise."
+              }
+            }
+          },
           "verification": {
             "type": "string",
             "description": "What proves the fix worked: the concrete check a reader can run after mitigation (e.g. a query that returns another tenant's rows today must return none). Optional, but the mitigation is unverifiable without it."

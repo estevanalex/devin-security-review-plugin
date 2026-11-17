@@ -350,10 +350,11 @@ def _insert_exec_telemetry(appendix_path: Path,
     return True
 
 
-# Detection-guidance roll-up (#27). The detection clause lives in
-# `mitigation.recommendation` prose (references/evidence-rules.md
-# "Detection guidance"); there is no schema field, so this classification
-# is a labeled heuristic over that prose, not a verified count.
+# Detection-guidance roll-up (#27, schema field added later). A finding's
+# optional `detection.status` (findings-schema.json) is authoritative when
+# present; findings without it fall back to classifying the detection
+# clause in `mitigation.recommendation` prose (references/evidence-rules.md
+# "Detection guidance") — a labeled heuristic, not a verified count.
 _DECLARES_NONE_RE = re.compile(
     r"(?i)\bno detection\b|\bnot applicable\b|"
     r"\bno\s+(?:detection\s+)?(?:surface|telemetry|logging|signal|observable)"
@@ -369,13 +370,17 @@ _NAMES_SIGNAL_RE = re.compile(
 
 
 def _detection_rollup(findings_path: Path) -> dict | None:
-    """Classify every finding's mitigation prose into the detection
-    tri-state: ``names-signal`` / ``declares-none-applicable`` / ``silent``.
+    """Classify every finding's detection guidance into the tri-state:
+    ``names-signal`` / ``declares-none-applicable`` / ``silent``.
 
-    Returns ``None`` when the findings file cannot be read — the caller
-    then omits the paragraph rather than fabricating counts. The
-    classification is explicitly heuristic (prose parsing is fragile);
-    the rendered paragraph says so.
+    A finding's schema-level ``detection.status`` wins when present and
+    valid; otherwise its ``mitigation.recommendation`` prose is classified
+    by the heuristic regexes below. Returns counts split by provenance —
+    ``schema_*`` for field-declared findings, ``heur_*`` for prose-classified
+    ones — so the rendered paragraph can say exactly what is verified and
+    what is heuristic. Returns ``None`` when the findings file cannot be
+    read — the caller then omits the paragraph rather than fabricating
+    counts.
     """
     try:
         data = json.loads(findings_path.read_text(encoding="utf-8"))
@@ -384,25 +389,37 @@ def _detection_rollup(findings_path: Path) -> dict | None:
     findings = data.get("findings")
     if not isinstance(findings, list):
         return None
-    counts = Counter()
+    schema_counts = Counter()
+    heur_counts = Counter()
+    total = 0
     for f in findings:
         if not isinstance(f, dict):
+            continue
+        total += 1
+        det = f.get("detection")
+        status = det.get("status") if isinstance(det, dict) else None
+        if status in ("names-signal", "declares-none-applicable"):
+            schema_counts[status] += 1
             continue
         mitigation = f.get("mitigation")
         text = ""
         if isinstance(mitigation, dict):
             text = str(mitigation.get("recommendation") or "")
         if _DECLARES_NONE_RE.search(text):
-            counts["declares-none-applicable"] += 1
+            heur_counts["declares-none-applicable"] += 1
         elif _NAMES_SIGNAL_RE.search(text):
-            counts["names-signal"] += 1
+            heur_counts["names-signal"] += 1
         else:
-            counts["silent"] += 1
+            heur_counts["silent"] += 1
     return {
-        "total": len([f for f in findings if isinstance(f, dict)]),
-        "names_signal": counts["names-signal"],
-        "declares_none": counts["declares-none-applicable"],
-        "silent": counts["silent"],
+        "total": total,
+        "schema_total": sum(schema_counts.values()),
+        "schema_names_signal": schema_counts["names-signal"],
+        "schema_declares_none": schema_counts["declares-none-applicable"],
+        "heur_total": sum(heur_counts.values()),
+        "heur_names_signal": heur_counts["names-signal"],
+        "heur_declares_none": heur_counts["declares-none-applicable"],
+        "heur_silent": heur_counts["silent"],
     }
 
 
@@ -467,19 +484,46 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     if rollup is not None:
         n = rollup["total"]
         noun = "finding" if n == 1 else "findings"
-        fragments.append(
-            "**Detection coverage (heuristic).** Of **" + str(n) + "** " + noun
-            + " in the register, **" + str(rollup["names_signal"]) + "** name "
-            "a concrete detection signal in their mitigation prose, **"
-            + str(rollup["declares_none"]) + "** explicitly declare that no "
-            "detection surface applies, and **" + str(rollup["silent"]) + "** "
-            "carry no detection clause at all. This roll-up is a heuristic "
-            "over `mitigation.recommendation` prose — it is fragile by "
-            "nature and is not a verified count; a schema-level detection "
-            "field is the tracked improvement. Cryptographic properties — "
-            "algorithm choice, key management, protocol strength — were "
-            "**not assessed** in this review."
-        )
+        schema_n = rollup["schema_total"]
+        crypto = (" Cryptographic properties — algorithm choice, key "
+                  "management, protocol strength — were **not assessed** in "
+                  "this review.")
+        if schema_n == n:
+            fragments.append(
+                "**Detection coverage (schema-verified).** All **" + str(n)
+                + "** " + noun + " declare detection guidance in the "
+                "`detection` schema field: **" + str(rollup["schema_names_signal"])
+                + "** name a concrete detection signal and **"
+                + str(rollup["schema_declares_none"])
+                + "** explicitly declare that no detection surface applies."
+                + crypto
+            )
+        elif schema_n:
+            heur_n = rollup["heur_total"]
+            fragments.append(
+                "**Detection coverage (mixed).** **" + str(schema_n) + "** of **"
+                + str(n) + "** " + noun + " carry the schema `detection` field "
+                "(verified counts); the remaining **" + str(heur_n)
+                + "** were classified heuristically from `mitigation.recommendation` "
+                "prose — **" + str(rollup["heur_names_signal"]) + "** name a signal, "
+                "**" + str(rollup["heur_declares_none"])
+                + "** declare none applicable, and **" + str(rollup["heur_silent"])
+                + "** carry no detection clause. The prose half is a heuristic "
+                "and is not a verified count." + crypto
+            )
+        else:
+            fragments.append(
+                "**Detection coverage (heuristic).** Of **" + str(n) + "** " + noun
+                + " in the register, **" + str(rollup["heur_names_signal"]) + "** name "
+                "a concrete detection signal in their mitigation prose, **"
+                + str(rollup["heur_declares_none"]) + "** explicitly declare that no "
+                "detection surface applies, and **" + str(rollup["heur_silent"]) + "** "
+                "carry no detection clause at all. This roll-up is a heuristic "
+                "over `mitigation.recommendation` prose — it is fragile by "
+                "nature and is not a verified count; only findings carrying "
+                "the `detection` schema field are counted deterministically."
+                + crypto
+            )
 
     facts = _coverage_facts(work_dir)
     fact_parts: list[str] = []

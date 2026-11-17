@@ -213,6 +213,13 @@ the exploitation. Where the repository has no logging or telemetry surface to
 anchor the signal to, say so and name the minimal signal that would have to be
 added; that gap is itself worth a finding.
 
+The clause's structured form is the optional `detection` object in
+`findings-schema.json` (`status: names-signal` with `signal`, or
+`status: declares-none-applicable` with `justification`). Emit it whenever you
+write the clause — the deterministic coverage roll-up counts field-declared
+findings as verified and falls back to prose classification only for findings
+that lack it.
+
 ## Verification citations
 
 `verification` — the optional field stating what proves the mitigation worked —

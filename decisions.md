@@ -998,6 +998,31 @@ signals existed but were not reaching the agents that needed them.
   into one class record, with the test-scope exception preserved: test
   evidence of a real production defect is never swept into the class.
 
+### 27. Schema-level detection field; provenance-split roll-up
+
+The componode report itself flagged detection coverage as heuristic-only
+("a schema-level detection field is the tracked improvement") — this is
+that improvement.
+
+- **`detection` object in findings-schema.json.** Optional per finding:
+  `status` (`names-signal` | `declares-none-applicable`, required inside
+  the object) plus `signal` or `justification`. Optional for backward
+  compatibility — findings registers written before the field existed
+  remain valid, and QA rewrites preserve unknown keys so consolidation
+  cannot strip it.
+- **Authoritative-over-prose roll-up.** `finalize_report.py`'s
+  `_detection_rollup` counts `detection.status` when present and valid;
+  only findings lacking the field fall back to the mitigation-prose
+  regexes. Counts are returned split by provenance (`schema_*` vs
+  `heur_*`) and the Coverage and Limitations paragraph renders one of
+  three honest labels — "schema-verified", "mixed", or "heuristic" —
+  instead of always disclaiming itself.
+- **Instruction sync.** `references/evidence-rules.md` "Detection
+  guidance" names the field as the clause's structured form;
+  `threat-model-subagent.md` tells subagents to emit it on every finding;
+  `docs/findings-baseline-and-quality.md` no longer claims the clause is
+  prose-only.
+
 
 ## Open Items
 
