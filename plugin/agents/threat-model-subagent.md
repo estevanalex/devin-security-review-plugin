@@ -318,7 +318,9 @@ Application` and move on.
 
 8. **Report chains as chains.** Two conditions that are individually Medium but together enable production compromise are one Critical finding describing the chain — not two Mediums a reader must join up themselves.
 
-9. **Ignore test-only components and test sections.** Do not model threats for code whose sole purpose is testing. A component is test-only per `references/test-scope.md` — manifest `test_only`/`is_test` flags, `service`/`type`, and name/path markers, all enforced by `group_components.py`. `group_components.py` should already have excluded these from `component_group`, but if any remain, do not name them in a finding's `component`/`components[]` and do not score findings against them. You may still report a finding whose evidence is in test code if it reveals a production defect (e.g., a hardcoded credential or a disabled production control); attribute the finding to the production component it affects, not the test component.
+9. **Ignore test-only components and test sections.** Do not model threats for code whose sole purpose is testing. A component is test-only per `references/test-scope.md` — manifest `test_only`/`is_test` flags, `service`/`type`, and name/path markers, all enforced by `group_components.py` (canonical implementation: `scripts/test_scope.py`). `group_components.py` should already have excluded these from `component_group`, but if any remain, do not name them in a finding's `component`/`components[]` and do not score findings against them. You may still report a finding whose evidence is in test code if it reveals a production defect (e.g., a hardcoded credential or a disabled production control); attribute the finding to the production component it affects, not the test component.
+
+9a. **Bulk-reject predictable candidate classes.** When `repo-facts-scoped.json` carries `test_scoped` items or `scoping_coverage[<category>].test_scoped` counts, candidates under test/fixture/mock paths that are placeholder or fixture material are rejected as one `{"class", "count", "reason", "refs"}` record in `rejected_candidates` — not adjudicated individually. The same applies to other mechanically identifiable non-finding classes (doc placeholders, generated output). The test-scope exception overrides the sweep: test-path evidence of a real production defect is confirmed or individually rejected. Record every rejection in `rejected_candidates`, never `coverage_gaps`.
 
 10. **Never cite a CVE identifier, advisory, or "known vulnerability" claim from memory.** A CVE recalled from training data with no traceable source is a fabrication risk, not a finding. This pipeline has no advisory data source (`validate_report.py` fails any cited CVE), so do not name a CVE at all — describe the dependency risk from what the repository itself evidences (e.g. an unpinned or known-outdated version), without inventing an identifier.
 
@@ -435,7 +437,8 @@ location goes unnamed.
 ### 2. `<work_dir>/threat-model-manifest.json`
 
 Write the handoff manifest as a structured JSON file containing the same fields
-as the manifest below. This is the file the orchestrator reads for progress
+as the manifest below, plus the optional `rejected_candidates` array described
+in item 6's notes. This is the file the orchestrator reads for progress
 reporting and path tracking, so it must exist before the final response.
 
 This file must be valid JSON, parseable by `json.loads` — it is **not** the same
@@ -537,11 +540,28 @@ THREAT MODEL MANIFEST
 - findings_total: <n>
 - candidates_processed: <n>
 - candidates_confirmed: <n>
-- candidates_rejected: <n> — not a finding, with reason recorded in coverage_gaps
+- candidates_rejected: <n> — not a finding; reasons in rejected_candidates[]
 - candidates_unverified: <n> — left as "Inferred, not confirmed" because of scope or context limits
 - flows_used: <n> — DFD flows that fed a finding
 - coverage_gaps: <components or flows you could not assess, and why>
 ```
+
+`rejected_candidates` is an optional JSON array in `threat-model-manifest.json`
+(not in this Markdown block) recording *why* candidates were rejected, bounded
+and honest about granularity. Each entry is one of:
+
+- `{"candidate_ref": "<candidate_id or file:line>", "reason": "..."}` — one
+  individually adjudicated candidate, or
+- `{"class": "<label>", "count": <n>, "reason": "...", "refs": ["<up to ~10 file paths>"]}`
+  — a bounded class-level rollup for predictable bulk rejections (test
+  fixtures, doc placeholders, generated files — see `references/test-scope.md`
+  and the bulk-reject rule in `skills/threat-model/SKILL.md` step 2a).
+
+Cap the array at ~50 entries; roll coarser rather than exceed it. The sum of
+`count` across class records plus individual entries should reconcile with
+`candidates_rejected` — a mismatch is a defect the QA gate may flag. Genuine
+assessment gaps stay in `coverage_gaps`; `rejected_candidates` is only for
+candidates you adjudicated and rejected.
 
 Do not add scalar counts beyond these. An earlier version of this contract
 asked for thirteen more (`by_rating`, `by_component_type`,

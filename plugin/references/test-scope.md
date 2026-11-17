@@ -1,9 +1,10 @@
 # Test Scope
 
 What counts as test-only, and what to do with it. Enforcement lives in
-`scripts/group_components.py` (`_TEST_MARKERS`, `_has_test_marker`,
-`_is_test_component`); this file is the prose contract the skills and agents
-apply on top of it.
+`scripts/test_scope.py` (`TEST_MARKERS`, `has_test_marker`,
+`is_test_component`) — the canonical implementation `group_components.py`
+and `scope_group_facts.py` import; this file is the prose contract the
+skills and agents apply on top of it.
 
 ## The rule
 
@@ -36,5 +37,6 @@ production component it affects — never to the test component.
 - The Component and Technology Inventory counts test-only surfaces in one
   line beneath the table; they get no row.
 - Flow categories do not trace or draw test-only flows.
-- Rejected test-code candidates are recorded in `coverage_gaps`, not
-  silently dropped.
+- Rejected test-code candidates are recorded in `rejected_candidates`
+  (class-level rollups permitted), not `coverage_gaps` and never silently
+  dropped.

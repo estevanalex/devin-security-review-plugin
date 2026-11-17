@@ -226,10 +226,12 @@ state "No units deferred this run".
 discovery manifest: language, `routes` status, `auth` status, and the `note`
 explaining any status that is not `succeeded`.
 
-**Candidates Not Fully Reviewed** — the `coverage_gaps` a threat-model subagent declared when
-its candidate set exceeded budget, broken down by candidate type and
-location, with counts. State "No adjudication budget exceeded this run" if none
-were declared.
+**Candidates Not Fully Reviewed** — every `coverage_gaps` entry the threat-model manifests declared:
+components, flows, or candidates that could not be fully assessed, each with the stated reason. The
+field is freeform — report what was declared; do not invent a type/location breakdown the manifests do
+not carry. When manifests carry `rejected_candidates` records, add a short **Rejected at adjudication**
+paragraph summarizing them by class with counts; omit it when none exist. State "No adjudication
+shortfall this run" if no gaps were declared.
 
 **Diff Scope** — diff-mode (`--since`) runs only. States the basis ref and
 resolved short SHA (`diff-scope.json`'s `basis_ref`/`basis_short_sha`), the

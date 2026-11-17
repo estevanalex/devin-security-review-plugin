@@ -192,6 +192,44 @@ def test_qa_consolidate_drops_dangling_asset_id():
         assert data["findings"][0]["rationale"]["asset_id"] is None, data
 
 
+def test_qa_consolidate_inherits_rejected_candidates():
+    """--group-manifest's rejected_candidates[] carries into the consolidated
+    manifest on the single-group fast path."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        agg = tmp / "agg.json"
+        agg.write_text(json.dumps({"findings": [_finding()]}))
+        graph = tmp / "graph.json"
+        graph.write_text(json.dumps({"assets": [], "nodes": []}))
+        group_manifest = tmp / "group-manifest.json"
+        group_manifest.write_text(json.dumps({
+            "candidates_processed": 10, "candidates_confirmed": 2,
+            "candidates_rejected": 8, "candidates_unverified": 0,
+            "flows_used": 3,
+            "rejected_candidates": [
+                {"class": "test-fixture-placeholder", "count": 7,
+                 "reason": "fixture values", "refs": ["tests/x.ts"]},
+                {"candidate_ref": "DC-4", "reason": "doc example"},
+            ],
+        }))
+        out = tmp / "out.json"
+        manifest_out = tmp / "manifest.json"
+        rc = qc.main(["--findings-aggregated", str(agg),
+                      "--arch-graph", str(graph),
+                      "--work-dir", str(tmp),
+                      "--out-findings", str(out),
+                      "--group-manifest", str(group_manifest),
+                      "--out-manifest", str(manifest_out)])
+        assert rc == 0, rc
+        manifest = json.loads(manifest_out.read_text())
+        assert manifest["candidates_rejected"] == 8
+        assert manifest["rejected_candidates"] == [
+            {"class": "test-fixture-placeholder", "count": 7,
+             "reason": "fixture values", "refs": ["tests/x.ts"]},
+            {"candidate_ref": "DC-4", "reason": "doc example"},
+        ], manifest.get("rejected_candidates")
+
+
 def test_normalise_report_tables():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -397,6 +435,7 @@ def main() -> int:
         test_no_actors_still_errors,
         test_parse_reference_colon_fragment,
         test_qa_consolidate_drops_dangling_asset_id,
+        test_qa_consolidate_inherits_rejected_candidates,
         test_normalise_report_tables,
         test_verify_manifest_repairs_aliases_and_model,
         test_masked_table_problems_flags_broken_row,

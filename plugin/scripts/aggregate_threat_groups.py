@@ -261,6 +261,13 @@ def main(argv: list[str] | None = None) -> int:
     dup_clusters = _duplicate_clusters(
         [e["finding"] for e in aggregated_findings])
 
+    merge_stats = {
+        "groups_processed": len(groups),
+        "findings_total": len(aggregated_findings),
+        "deduplicated_findings": 0,
+        "duplicate_clusters": len(dup_clusters),
+    }
+
     task = {
         "repo_path": str(repo_path),
         "work_dir": str(work_dir),
@@ -282,18 +289,12 @@ def main(argv: list[str] | None = None) -> int:
         "arch_graph_path": str(arch_graph_path),
         "qa_decisions_path": str(qa_decisions_path),
         "duplicate_clusters": dup_clusters,
+        "merge_stats": merge_stats,
         "output": {
             "section_file": str(work_dir / "threat-model-summary.md"),
             "findings_file": str(work_dir / "findings.json"),
             "manifest_file": str(work_dir / "threat-model-manifest.json"),
         },
-    }
-
-    merge_stats = {
-        "groups_processed": len(groups),
-        "findings_total": len(aggregated_findings),
-        "deduplicated_findings": 0,
-        "duplicate_clusters": len(dup_clusters),
     }
 
     out_task.write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8")

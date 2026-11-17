@@ -156,9 +156,11 @@ consolidated Threat Model section and findings register.
     `blast_radius_shared_components`. Also read every per-group
     `threat-model-manifest.json` named in `group_manifest_paths` and write
     `candidates_processed`/`candidates_confirmed`/`candidates_rejected`/
-    `candidates_unverified` as the **sum** across groups, and `flows_used` as
+    `candidates_unverified` as the **sum** across groups, `flows_used` as
     the **largest** single per-group value (not summed — a flow can feed
-    findings in more than one group). `scripts/validate_report.py`'s Step 6a
+    findings in more than one group), and `rejected_candidates` as the
+    bounded merge of every group's rejection records (class rollups kept,
+    `rejected_candidates_total` when trimmed). `scripts/validate_report.py`'s Step 6a
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.

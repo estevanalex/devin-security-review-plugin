@@ -508,7 +508,8 @@ def _write_manifest(out_path: Path, findings: list, frameworks_applied: list, fr
     # the consolidated manifest keeps the candidates_* audit trail the QA
     # subagent would normally carry over.
     for key in ("candidates_processed", "candidates_confirmed",
-                "candidates_rejected", "candidates_unverified", "flows_used"):
+                "candidates_rejected", "candidates_unverified", "flows_used",
+                "rejected_candidates"):
         if isinstance(group_manifest, dict) and key in group_manifest:
             manifest[key] = group_manifest[key]
     out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

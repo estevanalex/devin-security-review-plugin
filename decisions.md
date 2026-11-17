@@ -959,6 +959,45 @@ This batch adds script-level backstops; none change the outcome contract.
   when the field is missing or `"unknown"` — subagents cannot reliably
   name their own model, but the profile declares it.
 
+### 26. Signal plumbing: test-scope tagging, QA dedup signals, rejected_candidates contract
+
+Follow-on to §25 from the same componode evaluation: the deterministic
+signals existed but were not reaching the agents that needed them.
+
+- **Canonical test-scope module.** `scripts/test_scope.py` now holds the
+  test-only marker rules (`TEST_MARKERS`, `has_test_marker`,
+  `is_test_component`) — the code-level enforcement point
+  `references/test-scope.md` names. `group_components.py` imports it;
+  `render_dfd.py`, `scout_repo.py` and `validate_report.py` keep their
+  deliberately different path-tuned variants (noted in each file).
+- **Test-scoped candidate tagging.** `scope_group_facts.py` never drops
+  candidates (the no-loss reconciliation still hard-fails on any loss) but
+  flags dict items whose `file` matches `has_test_marker` with
+  `"test_scoped": true` and reports per-category `test_scoped` counts in
+  `scoping_coverage`. In the componode run ~84% of one group's 324 secret
+  candidates were test fixtures adjudicated one by one; the flag lets the
+  subagent reject the class in a single record.
+- **Dedup signals in the QA task.** `aggregate_threat_groups.py` already
+  emitted `duplicate_clusters` and `merge_stats`; `merge_stats` is now
+  also written into `threat-qa-task.json` so the QA subagent sees the
+  deterministic cluster count alongside the clusters themselves.
+- **`rejected_candidates[]` contract.** Per-group manifests gain an
+  optional bounded array (~50 records) of rejection records — individual
+  `{"candidate_ref", "reason"}` entries or class-level
+  `{"class", "count", "reason", "refs"}` rollups. `coverage_gaps` returns
+  to its honest meaning: components/flows/candidates that could NOT be
+  assessed. The consolidated manifest merges group records (bounded, with
+  `rejected_candidates_total` when trimmed), `qa_consolidate_findings.py`
+  inherits the field on the single-group fast path, and the report's
+  Candidates Not Fully Reviewed section now describes only persisted data
+  — declared gaps plus a Rejected at adjudication summary, no invented
+  type/location breakdown.
+- **Bulk-reject guidance.** `skills/threat-model/SKILL.md` step 2a and
+  `agents/threat-model-subagent.md` rule 9a direct predictable classes
+  (test fixtures via `test_scoped`, doc placeholders, generated output)
+  into one class record, with the test-scope exception preserved: test
+  evidence of a real production defect is never swept into the class.
+
 
 ## Open Items
 

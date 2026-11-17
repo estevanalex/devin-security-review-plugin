@@ -550,6 +550,11 @@ file). Read every per-group `threat-model-manifest.json` named in
 - `flows_used`: the **largest** single per-group value, not the sum — a DFD
   flow can legitimately feed findings in more than one group, and summing
   would over-count it against `discovery-manifest.json`'s `flows_total` bound.
+- `rejected_candidates`: the **concatenation** of every group's
+  `rejected_candidates[]` records. The merged list is bounded (~50 entries):
+  if it would exceed the cap, keep the class-level rollup records, drop
+  lowest-value individual entries first, and record the pre-trim total in a
+  `rejected_candidates_total` field so the count stays honest.
 
 Omitting these five fields is not a smaller manifest, it is a validator gap:
 without them, every run's Step 6a QA gate reports five spurious "missing
@@ -594,6 +599,7 @@ Use the counts from `qa_consolidate_findings.py`'s stdout for
 | `inferred_findings` | Count of `Inferred, not confirmed` findings |
 | `greenfield_mitigations` | Count |
 | `coverage_gaps` | Components or flows that could not be assessed |
+| `rejected_candidates` | Merged per-group candidate-rejection records (bounded ~50; class rollups permitted); `rejected_candidates_total` when trimmed |
 | `ids_pending` | Equal to `findings_total` |
 | `attack_paths_candidates` | Number of chains you considered while correlating (step 4) |
 | `attack_paths_confirmed` | Number confirmed and written to `attack_paths[]` |
