@@ -1,10 +1,12 @@
 ---
 name: threat-model-qa
-version: "0.2.0"
+version: "0.3.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
 changelog: >
+  v0.3.0 — No functional changes; version
+  synchronised with the plugin release.
   v0.2.0 — Mitigation refinement carries detection guidance through merges
   and rewrites; scoring rationale cites declared asset `criticality` where
   it moved the Impact score.
