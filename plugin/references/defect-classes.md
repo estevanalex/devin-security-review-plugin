@@ -149,6 +149,8 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 | `unbounded-pagination` | A query returns an unbounded result set | API4:2023 | CWE-770 |
 | `missing-timeout` | An outbound call or job has no timeout | A06:2025 | CWE-400 |
 | `unbounded-recursion-or-fanout` | Recursion or fan-out without a depth or breadth cap | A06:2025 | CWE-400 |
+| `unbounded-state-growth` | Keyed in-memory state (Map/Set/cache/session store) accumulates entries reachable per request with no TTL, size cap, eviction or sweep — abandoned-flow state is the canonical case | A06:2025, API4:2023 | CWE-770 |
+| `unbounded-payload-size` | A message/request/frame size limit is unset where the transport or framework default is large (websocket `maxPayload`, HTTP body limits, upload caps enforced only at handler level) | A06:2025 | CWE-770 |
 | `availability-other` | An availability defect not covered above | — | — |
 
 ## Family 8 — Audit & Non-Repudiation

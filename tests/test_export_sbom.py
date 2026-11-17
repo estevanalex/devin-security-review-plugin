@@ -54,14 +54,22 @@ def _pkg(node_id: str, name: str, coords: dict, evidence=None) -> dict:
 
 
 def _coords(ecosystem: str, name: str, version: str, direct: bool,
-            resolved_via=None) -> dict:
-    return {
+            resolved_via=None, dep_kind=None, hashes=None,
+            usage=None) -> dict:
+    coords = {
         "ecosystem": ecosystem,
         "name": name,
         "version": version,
         "direct": direct,
         "resolved_via": resolved_via if resolved_via is not None else [],
     }
+    if dep_kind is not None:
+        coords["dep_kind"] = dep_kind
+    if hashes is not None:
+        coords["hashes"] = hashes
+    if usage is not None:
+        coords["usage"] = usage
+    return coords
 
 
 def _graph() -> dict:
@@ -73,15 +81,35 @@ def _graph() -> dict:
          "evidence": ["src/db.ts"], "confidence": "confirmed"},
         # npm chain: express (direct) -> body-parser -> qs (transitive).
         _pkg("pkg:npm:express@4.18.2", "express",
-             _coords("npm", "express", "4.18.2", True)),
+             _coords("npm", "express", "4.18.2", True, dep_kind="prod",
+                     hashes=[{"alg": "SHA-512",
+                              "content": "a" * 128}],
+                     usage={
+                         "imports": {
+                             "prod": {"sites": ["src/app.ts:1",
+                                                "src/worker.ts:42"],
+                                      "total": 5},
+                             "test": {"sites": ["tests/app.test.ts:3"],
+                                      "total": 1},
+                             "total": 6,
+                         },
+                         "refs": {
+                             "prod": {"sites": ["src/app.ts:10"],
+                                      "total": 2},
+                             "total": 2,
+                         },
+                     })),
         _pkg("pkg:npm:@scope/tool@2.0.0", "@scope/tool",
-             _coords("npm", "@scope/tool", "2.0.0", True)),
+             _coords("npm", "@scope/tool", "2.0.0", True, dep_kind="dev")),
+        _pkg("pkg:npm:jest@29.7.0", "jest",
+             _coords("npm", "jest", "29.7.0", True, dep_kind="dev")),
         _pkg("pkg:npm:body-parser@1.20.1", "body-parser",
              _coords("npm", "body-parser", "1.20.1", False,
-                     ["express@4.18.2"])),
+                     ["express@4.18.2"], dep_kind="transitive")),
         _pkg("pkg:npm:qs@6.5.2", "qs",
              _coords("npm", "qs", "6.5.2", False,
-                     ["express@4.18.2", "body-parser@1.20.1"])),
+                     ["express@4.18.2", "body-parser@1.20.1"],
+                     dep_kind="transitive")),
         # One package per remaining supported ecosystem.
         _pkg("pkg:pypi:django@4.2.0", "Django",
              _coords("PyPI", "Django", "4.2.0", True)),
@@ -94,7 +122,8 @@ def _graph() -> dict:
         _pkg("pkg:crates.io:serde@1.0.0", "serde",
              _coords("crates.io", "serde", "1.0.0", True)),
         _pkg("pkg:crates.io:serde_json@1.0.0", "serde_json",
-             _coords("crates.io", "serde_json", "1.0.0", False)),
+             _coords("crates.io", "serde_json", "1.0.0", False,
+                     dep_kind="transitive")),
         _pkg("pkg:rubygems:rake@13.0.6", "rake",
              _coords("RubyGems", "rake", "13.0.6", True)),
         _pkg("pkg:packagist:laravel/framework@10.0.0", "laravel/framework",
@@ -176,8 +205,11 @@ def main() -> int:
                 f"{subject.get('name')}")
         if subject.get("version") != "deadbeef":
             failures.append("metadata.component.version not the commit SHA")
-        if metadata.get("timestamp") != "2026-10-06T12:00:00+00:00":
-            failures.append("metadata.timestamp not the graph generated_at")
+        # metadata.timestamp is never emitted: a wall-clock value would
+        # break byte-identity across runs over unchanged input.
+        if "timestamp" in metadata:
+            failures.append("metadata.timestamp emitted -- breaks "
+                            "reproducibility")
 
         # --- components ---
         components = bom.get("components", [])
@@ -185,6 +217,7 @@ def main() -> int:
         expected_refs = {
             "pkg:npm/express@4.18.2",
             "pkg:npm/%40scope/tool@2.0.0",
+            "pkg:npm/jest@29.7.0",
             "pkg:npm/body-parser@1.20.1",
             "pkg:npm/qs@6.5.2",
             "pkg:pypi/django@4.2.0",
@@ -196,8 +229,8 @@ def main() -> int:
             "pkg:gem/rake@13.0.6",
             "pkg:composer/laravel/framework@10.0.0",
         }
-        if len(components) != 13:
-            failures.append(f"expected 13 components, got {len(components)}")
+        if len(components) != 14:
+            failures.append(f"expected 14 components, got {len(components)}")
         if set(by_ref) != expected_refs | {"pkg:conan:openssl@3.0.0"}:
             failures.append(f"component bom-refs mismatch: {sorted(by_ref)}")
         for c in components:
@@ -244,6 +277,7 @@ def main() -> int:
         direct_expected = {
             "pkg:npm/express@4.18.2": "true",
             "pkg:npm/%40scope/tool@2.0.0": "true",
+            "pkg:npm/jest@29.7.0": "true",
             "pkg:npm/body-parser@1.20.1": "false",
             "pkg:npm/qs@6.5.2": "false",
             "pkg:cargo/serde@1.0.0": "true",
@@ -258,6 +292,96 @@ def main() -> int:
         if qs_props.get("sec-review:resolved-via") != json.dumps(
                 ["express@4.18.2", "body-parser@1.20.1"]):
             failures.append("resolved_via not preserved as a property")
+
+        # --- dep_kind + hashes ---
+        kind_expected = {
+            "pkg:npm/express@4.18.2": "prod",
+            "pkg:npm/%40scope/tool@2.0.0": "dev",
+            "pkg:npm/jest@29.7.0": "dev",
+            "pkg:npm/body-parser@1.20.1": "transitive",
+            "pkg:npm/qs@6.5.2": "transitive",
+            "pkg:cargo/serde_json@1.0.0": "transitive",
+        }
+        for ref, expected in kind_expected.items():
+            got = _props(by_ref[ref]).get("sec-review:dep-kind")
+            if got != expected:
+                failures.append(f"{ref}: sec-review:dep-kind {got!r} "
+                                f"!= {expected!r}")
+        # Components whose coords carry no dep_kind emit no property.
+        if "sec-review:dep-kind" in _props(by_ref["pkg:pypi/django@4.2.0"]):
+            failures.append("dep-kind emitted for coords lacking it")
+        express = by_ref["pkg:npm/express@4.18.2"]
+        if express.get("hashes") != [
+                {"alg": "SHA-512", "content": "a" * 128}]:
+            failures.append(f"hashes not passed through: "
+                            f"{express.get('hashes')}")
+        if "hashes" in by_ref["pkg:npm/qs@6.5.2"]:
+            failures.append("hashes emitted for coords lacking them")
+        # Malformed hash entries are dropped, not emitted.
+        bad_graph = _graph()
+        bad_graph["nodes"][2]["package_coordinates"]["hashes"] = [
+            {"alg": "SHA-512"}, "junk", {"alg": "MD5", "content": "ff" * 16}]
+        proc_bad, out_bad = _run(bad_graph, tmp)
+        if proc_bad.returncode != 0:
+            failures.append(f"bad-hash run failed: {proc_bad.stderr}")
+        else:
+            bad_bom = json.loads(out_bad.read_text(encoding="utf-8"))
+            bad_ref = next(c for c in bad_bom["components"]
+                           if c["bom-ref"] == "pkg:npm/express@4.18.2")
+            if bad_ref.get("hashes") != [
+                    {"alg": "MD5", "content": "ff" * 16}]:
+                failures.append(f"malformed hashes not filtered: "
+                                f"{bad_ref.get('hashes')}")
+
+        # --- usage evidence + reachability ---
+        express_props = _props(by_ref["pkg:npm/express@4.18.2"])
+        express_usage = {
+            "imports": {
+                "prod": {"sites": ["src/app.ts:1", "src/worker.ts:42"],
+                         "total": 5},
+                "test": {"sites": ["tests/app.test.ts:3"], "total": 1},
+                "total": 6,
+            },
+            "refs": {
+                "prod": {"sites": ["src/app.ts:10"], "total": 2},
+                "total": 2,
+            },
+        }
+        if express_props.get("sec-review:usage") != json.dumps(
+                express_usage, sort_keys=True):
+            failures.append("usage object not preserved")
+        # Standard CycloneDX evidence.occurrences: distinct import-site
+        # file paths only (no line numbers in the 1.5 shape).
+        if by_ref["pkg:npm/express@4.18.2"].get("evidence") != {
+                "occurrences": [
+                    {"location": "src/app.ts"},
+                    {"location": "src/worker.ts"},
+                    {"location": "tests/app.test.ts"},
+                ]}:
+            failures.append(
+                f"occurrences wrong: "
+                f"{by_ref['pkg:npm/express@4.18.2'].get('evidence')}")
+        if "evidence" in by_ref["pkg:npm/qs@6.5.2"]:
+            failures.append("evidence emitted for unused package")
+        if express_props.get("sec-review:reachable") != "true":
+            failures.append("used package not marked reachable")
+        # Transitively reachable via the express -> body-parser -> qs
+        # dependsOn chain: reachable=true, but no usage of their own.
+        for ref in ("pkg:npm/body-parser@1.20.1", "pkg:npm/qs@6.5.2"):
+            props = _props(by_ref[ref])
+            if props.get("sec-review:reachable") != "true":
+                failures.append(f"{ref} not reachable via used parent")
+            if "sec-review:usage" in props:
+                failures.append(f"{ref} gained a usage it never had")
+        # Unrelated packages are NOT marked: reachable is positive-only,
+        # never 'false' (an incomplete dep graph cannot prove non-use).
+        for ref in ("pkg:cargo/serde@1.0.0", "pkg:conan:openssl@3.0.0",
+                    "pkg:npm/jest@29.7.0"):
+            props = _props(by_ref[ref])
+            if "sec-review:reachable" in props:
+                failures.append(f"{ref} wrongly marked reachable")
+            if props.get("sec-review:reachable") == "false":
+                failures.append(f"{ref} emitted reachable=false")
 
         # --- dependency graph ---
         deps = {d["ref"]: set(d.get("dependsOn", []))
@@ -283,17 +407,30 @@ def main() -> int:
             failures.append("first-party node leaked into dependencies[]")
 
         # --- summary ---
-        if summary.get("components") != 13:
+        if summary.get("components") != 14:
             failures.append(f"summary components {summary.get('components')}")
-        if summary.get("direct") != 10 or summary.get("transitive") != 3:
+        if summary.get("direct") != 11 or summary.get("transitive") != 3:
             failures.append(
                 f"summary direct/transitive "
                 f"{summary.get('direct')}/{summary.get('transitive')}")
         if summary.get("dependency_edges") != 3:
             failures.append(
                 f"summary dependency_edges {summary.get('dependency_edges')}")
-        if summary.get("with_purl") != 12 or summary.get("without_purl") != 1:
+        if summary.get("with_purl") != 13 or summary.get("without_purl") != 1:
             failures.append("summary purl counts wrong")
+        if summary.get("with_hashes") != 1:
+            failures.append(
+                f"summary with_hashes {summary.get('with_hashes')}")
+        if summary.get("usage_packages") != 1:
+            failures.append(
+                f"summary usage_packages {summary.get('usage_packages')}")
+        if summary.get("reachable_packages") != 3:
+            failures.append(
+                f"summary reachable_packages "
+                f"{summary.get('reachable_packages')}")
+        if summary.get("excluded_dev") != 0:
+            failures.append(
+                f"summary excluded_dev {summary.get('excluded_dev')}")
 
         # --- determinism ---
         proc2, out2 = _run(_graph(), tmp)
@@ -301,6 +438,55 @@ def main() -> int:
             failures.append(f"second run failed: {proc2.stderr}")
         elif out2.read_bytes() != bom_bytes:
             failures.append("two runs over the same graph differ")
+
+        # Reproducibility: graphs differing ONLY in generated_at must
+        # still produce byte-identical SBOMs (no timestamp is emitted).
+        drifted = _graph()
+        drifted["generated_at"] = "2030-01-01T00:00:00+00:00"
+        proc3, out3 = _run(drifted, tmp)
+        if proc3.returncode != 0:
+            failures.append(f"drifted-graph run failed: {proc3.stderr}")
+        elif out3.read_bytes() != bom_bytes:
+            failures.append("generated_at drift changed the SBOM bytes")
+
+        # --- --exclude-dev ---
+        proc4, out4 = _run(_graph(), tmp, extra=["--exclude-dev"])
+        if proc4.returncode != 0:
+            failures.append(f"--exclude-dev run failed: {proc4.stderr}")
+        else:
+            bom4 = json.loads(out4.read_text(encoding="utf-8"))
+            refs4 = {c.get("bom-ref") for c in bom4.get("components", [])}
+            for dev_ref in ("pkg:npm/jest@29.7.0",
+                            "pkg:npm/%40scope/tool@2.0.0"):
+                if dev_ref in refs4:
+                    failures.append(f"--exclude-dev kept dev component "
+                                    f"{dev_ref}")
+            # prod/transitive components survive, including transitives
+            # that may be dev-only in reality (no reachability pruning).
+            for kept_ref in ("pkg:npm/express@4.18.2",
+                             "pkg:npm/qs@6.5.2",
+                             "pkg:cargo/serde_json@1.0.0"):
+                if kept_ref not in refs4:
+                    failures.append(f"--exclude-dev dropped {kept_ref}")
+            if len(refs4) != 12:
+                failures.append(
+                    f"--exclude-dev component count {len(refs4)} != 12")
+            deps4 = {d["ref"]: set(d.get("dependsOn", []))
+                     for d in bom4.get("dependencies", [])}
+            for dev_ref in ("pkg:npm/jest@29.7.0",
+                            "pkg:npm/%40scope/tool@2.0.0"):
+                for ref, targets in deps4.items():
+                    if dev_ref in targets:
+                        failures.append(
+                            f"--exclude-dev left a dangling edge to "
+                            f"{dev_ref} from {ref}")
+            if set(deps4) != refs4:
+                failures.append("--exclude-dev dependencies[] mismatch")
+            sum4 = json.loads(proc4.stdout)
+            if sum4.get("excluded_dev") != 2:
+                failures.append(
+                    f"--exclude-dev summary excluded_dev "
+                    f"{sum4.get('excluded_dev')} != 2")
 
     # --- error paths ---
     with tempfile.TemporaryDirectory() as tmpdir:

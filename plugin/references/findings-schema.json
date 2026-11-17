@@ -94,7 +94,7 @@
               "sql-injection-sink", "command-injection-sink", "code-evaluation-sink", "unsafe-deserialisation", "type-resolution-from-input", "path-traversal-sink", "ssrf-sink", "unbounded-upload", "input-validation-other",
               "committed-live-credential", "committed-dead-or-placeholder-credential", "secret-in-git-history", "plaintext-transport", "tls-verification-disabled", "weak-or-absent-encryption-at-rest", "sensitive-data-in-logs", "secret-indirection-defect", "data-protection-other",
               "verbose-error-disclosure", "over-returned-dto", "unescaped-output-sink", "llm-output-used-unvalidated", "output-other",
-              "missing-rate-limit", "unbounded-pagination", "missing-timeout", "unbounded-recursion-or-fanout", "availability-other",
+              "missing-rate-limit", "unbounded-pagination", "missing-timeout", "unbounded-recursion-or-fanout", "unbounded-state-growth", "unbounded-payload-size", "availability-other",
               "missing-security-event-logging", "audit-log-tamperable", "missing-principal-in-logs", "audit-other",
               "pipeline-reaches-production-secret", "unpinned-build-action", "unpinned-dependency-manifest", "package-source-credential-committed", "install-time-script-execution", "pipeline-triggered-by-untrusted-input", "pipeline-other",
               "dependency-confusion-exposure", "typosquat-adjacent-dependency", "supply-chain-other",

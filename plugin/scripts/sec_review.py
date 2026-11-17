@@ -646,6 +646,15 @@ def compute_action(state: dict) -> dict:
              "--repo-facts", str(facts)],
             optional_writes=[history], on_fail="note")
 
+    # Deterministic deployment/config hygiene signals -- additive
+    # evidence for discovery, fail-soft like the history scan.
+    hygiene = W / "hygiene-facts.json"
+    if not _done(state, "scan_hygiene"):
+        return _run_action(
+            state, "scan_hygiene", "scan_hygiene.py",
+            ["--repo", R, "--work-dir", str(W)],
+            optional_writes=[hygiene], on_fail="note")
+
     # ---- Steps 1+2: Discovery subagent (discovery + DFD, one job) ------------
     disc_summary = W / "discovery-summary.md"
     dfd_summary = W / "dfd-summary.md"
@@ -660,6 +669,7 @@ def compute_action(state: dict) -> dict:
             "arch_graph_diagram_path": str(diagram) if diagram.is_file() else None,
             "arch_graph_diagram_detailed_path": None,
             "history_secrets_path": str(history) if history.is_file() else None,
+            "hygiene_facts_path": str(hygiene) if hygiene.is_file() else None,
             "mode": scan_mode, "file_scope": _file_scope(state),
             "diff_scope_path": str(diff_scope_path) if has_diff else None,
             "corrections_path": str(corrections) if corrections.is_file() else None,

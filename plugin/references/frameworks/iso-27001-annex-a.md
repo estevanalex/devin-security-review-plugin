@@ -113,6 +113,8 @@ audit consumers without re-deriving a mapping per finding.
 | `unbounded-pagination` | A.8.6 | Capacity management |
 | `missing-timeout` | A.8.6 | Capacity management |
 | `unbounded-recursion-or-fanout` | A.8.6 | Capacity management |
+| `unbounded-state-growth` | A.8.6 | Capacity management |
+| `unbounded-payload-size` | A.8.6 | Capacity management |
 | `availability-other` | A.8.6 | Capacity management |
 
 ## Family 8 — Audit & Non-Repudiation

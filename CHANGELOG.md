@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+- **Deterministic hygiene-facts scanner + targeted SAST checklists.**
+  New `scan_hygiene.py` emits `<work_dir>/hygiene-facts.json` —
+  mechanically-checkable deployment/config signals (CI/CD supply-chain
+  posture, package-manager controls, env-example defaults and dead
+  config, TLS-verify-off literals, framework hardening signals,
+  bounded-state heuristics) with `polarity`/`confidence` labels so
+  discovery can seed its deep sweep without the scanner ever asserting
+  findings. Real `.env` files, key material and tfstate are never read;
+  secret-looking values are masked. New
+  `references/discovery/targeted-sast-checklists.md` gives discovery
+  and threat-model per-bug-class checklists (auth flows incl. state
+  abandonment, SSRF egress, secret handling, state bounds, deploy
+  plane, CI/CD, framework registration options). Two new Family-7
+  defect classes — `unbounded-state-growth`, `unbounded-payload-size`
+  — cover the stateStore-no-expiry and unset-`maxPayload` classes the
+  vocabulary previously lacked. Recorded in `decisions.md` §21.
+- **SBOM usage/reachability signal.** `scout_repo.py` now runs a
+  best-effort static usage scan after the lockfile detectors, recording
+  a nested `usage` object on `package_coordinates` with two evidence
+  tiers — `imports` (JS/TS `import`/`require`/dynamic-`import()`
+  specifiers for `npm`, Rust `use`/`extern crate` for `crates.io`)
+  and `refs` (post-import binding references: JS bindings followed by
+  `.`, `(`, `[` or JSX `<Name`; Rust `crate_name::` qualified paths) —
+  each split `prod`/`test` by path convention with bounded `path:line`
+  citations. `export_sbom.py` emits import-site paths as standard
+  CycloneDX `component.evidence.occurrences` (the field dep-scan reads
+  for `direct_purls`), the full object as `sec-review:usage`, and marks
+  the used-package dependency closure `sec-review:reachable` —
+  positive signal only, never a "false" that an incomplete dep graph
+  cannot prove. Downstream scanners combine this with advisory data
+  and slicer reachability for vulnerable-and-referenced prioritisation.
+  Recorded in `decisions.md` §20.
+- **SBOM reproducibility and dependency-classification accuracy.**
+  `export_sbom.py` no longer emits `metadata.timestamp`, so two runs
+  over unchanged input produce byte-identical CycloneDX 1.5 output;
+  `package_coordinates` gains `dep_kind`
+  (`prod`/`dev`/`optional`/`transitive`) and CycloneDX-shaped `hashes`,
+  and `direct` now means "declared in a manifest" consistently across
+  the npm/pnpm/Cargo lockfile detectors — dev dependencies are direct
+  again, npm workspace-member manifests and nested installs are
+  classified correctly, pnpm v5 dependency sections and
+  `resolution.integrity` are handled, and Cargo dev/build/optional/
+  target-table declarations resolve repo-wide. New `--exclude-dev`
+  flag drops dev components while keeping transitives.
+  `plugin/docs/ci.md` and `plugin/docs/usage.md` document OWASP
+  dep-scan as the recommended downstream SCA/reachability consumer.
+  Recorded in `decisions.md` §19.
 - **Free-model profiles.** Every shipped `model:` declaration now uses a
   free SWE-2 family tier: `swe-2-max` for the review orchestrator,
   discovery, per-group threat modelling and threat-model QA; and

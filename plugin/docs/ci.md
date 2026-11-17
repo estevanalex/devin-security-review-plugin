@@ -123,17 +123,40 @@ python plugin/scripts/export_sbom.py \
 The output is a CycloneDX 1.5 JSON bill of materials covering the reviewed
 repository's **third-party packages only** — `package` nodes'
 `package_coordinates` become purl-identified `library` components across
-the ecosystems the graph records (npm, PyPI, Maven, NuGet, Go, crates.io,
-RubyGems, Packagist; unmapped ecosystems emit without a `purl` rather than
-a wrongly-typed one), `direct` vs transitive is preserved as a
-`sec-review:direct` property, and `resolved_via`/`depends_on` edges become
-the `dependencies` graph so downstream reachability triage mirrors the
-plugin's own. First-party arch-graph nodes are not components. The export
-is deterministic for a given graph — no wall-clock reads, no network
-(OUT-14) — and the emitted profile is documented in
-`references/sbom-schema.json`. Hand the `.cdx.json` file to whatever
-scanner your pipeline runs (Dependency-Track, Grype, ...) — the plugin
-never correlates advisories itself.
+the ecosystems `scout_repo.py` parses (npm, pnpm and Cargo lockfiles;
+other ecosystems' coordinates pass through when present, and unmapped
+ecosystems emit without a `purl` rather than a wrongly-typed one),
+`direct` vs transitive is preserved as a `sec-review:direct` property
+alongside `sec-review:dep-kind` (`prod`/`dev`/`optional`/`transitive`),
+lockfile integrity hashes become CycloneDX `hashes`, observed static
+usage becomes `component.evidence.occurrences` (import-site file paths —
+the standard field dep-scan reads for its `direct_purls` set) plus a
+`sec-review:usage` property carrying the nested `imports`/`refs` ×
+`prod`/`test` citation detail from the `scout_repo.py` usage scan, and
+`sec-review:reachable` marks every package in the used-package
+dependency closure, while `resolved_via`/`depends_on` edges become the
+`dependencies` graph so downstream reachability triage mirrors the
+plugin's own. First-party arch-graph nodes are not components. The export is reproducible — no
+wall-clock reads, no network (OUT-14) — and the emitted profile is
+documented in `references/sbom-schema.json`. Pass `--exclude-dev` to drop
+`dep_kind: "dev"` components and their edges; transitive packages are
+kept (dev-only transitives are not pruned — that would need the
+reachability analysis dep-scan performs downstream).
+
+**Recommended downstream consumer: OWASP dep-scan**
+(<https://github.com/owasp-dep-scan/dep-scan>). It vulnerability-analyses
+an existing CycloneDX BOM (its `--bom-dir` workflow accepts the `.cdx.json`
+this script emits) as well as scanning the repository directly with
+cdxgen, adds code-level reachability for supported ecosystems, and emits
+VDR / CSAF-VEX attestations. The `sec-review:reachable`/`sec-review:usage`
+properties and `evidence.occurrences` are the prioritisation input:
+combine them with dep-scan's advisory data and slicer reachability so
+"vulnerable AND actually called" outranks "vulnerable but merely
+imported" outranks "vulnerable but never referenced" — the plugin
+marks usage tiers, never vulnerability (OUT-14). Run it outside the
+review, in your pipeline — the plugin performs no advisory lookups
+itself. Other scanners (Dependency-Track, Grype, ...) consume the same
+file.
 
 ## Sample Azure Pipelines recipe
 

@@ -138,6 +138,8 @@ prose as `ASVS v5.0.0-<chapter>.<section>.<requirement>` (e.g.
 | `unbounded-pagination` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded result sets are resource-demanding |
 | `missing-timeout` | 13.1.3 | Resource-management strategies are defined for every external system — timeout settings, failure handling, and bounded retry logic |
 | `unbounded-recursion-or-fanout` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — uncapped recursion and fan-out are resource-demanding |
+| `unbounded-state-growth` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded in-memory state accumulation is resource-demanding |
+| `unbounded-payload-size` | 15.2.2 | Defences exist against loss of availability from functionality that is time-consuming or resource-demanding — unbounded message/request sizes are resource-demanding |
 | `availability-other` | 2.4.1 | Anti-automation controls protect application functions against excessive calls that could lead to denial of service |
 
 ## Family 8 — Audit & Non-Repudiation

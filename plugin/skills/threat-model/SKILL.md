@@ -92,6 +92,7 @@ repository.
 |---|---|---|
 | `references/frameworks/stride-per-element.md` | STRIDE per element type | Always |
 | `references/discovery/security-control-taxonomy.md` | Mapping from discovery control families to likely framework categories | Always |
+| `references/discovery/targeted-sast-checklists.md` | Per-bug-class checklists behind discovery candidates — use when adjudicating whether a candidate's mechanism is confirmed or only superficially matched | Always |
 | `references/frameworks/owasp-web-top10.md` | OWASP Top 10:2025 | Any web or browser-facing surface |
 | `references/frameworks/owasp-api-top10.md` | OWASP API Security Top 10 2023 | Any API surface |
 | `references/frameworks/owasp-llm-top10.md` | OWASP GenAI LLM Top 10 2026 | Any LLM/GenAI component |

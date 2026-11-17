@@ -55,7 +55,78 @@
               "ecosystem": { "type": "string", "description": "e.g. 'npm', 'PyPI', 'Maven', 'NuGet', 'Go', 'crates.io', 'RubyGems', 'Packagist'." },
               "name": { "type": "string" },
               "version": { "type": "string" },
-              "direct": { "type": "boolean", "description": "True if declared directly in a manifest; false if only present via the lockfile's transitive graph." },
+              "direct": { "type": "boolean", "description": "True if declared directly in a manifest (any dependency group counts -- dev and optional declarations are still direct); false if only present via the lockfile's transitive graph." },
+              "dep_kind": {
+                "type": "string",
+                "enum": ["prod", "dev", "optional", "transitive"],
+                "description": "Dependency classification: 'prod' = production dependency, 'dev' = development/build-time-only dependency, 'optional' = optional dependency, 'transitive' = pulled in only by other packages. Absent when the source cannot determine it."
+              },
+              "hashes": {
+                "type": "array",
+                "description": "Integrity hashes recorded by the lockfile, in CycloneDX shape ({alg, content} with hex-encoded content), e.g. npm/pnpm sha512 SRI converted to hex. Absent when the lockfile carries no usable artifact hash.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["alg", "content"],
+                  "properties": {
+                    "alg": { "type": "string" },
+                    "content": { "type": "string" }
+                  }
+                }
+              },
+              "usage": {
+                "type": "object",
+                "description": "Observed static-usage evidence harvested by scout_repo.py's import scan, present only when at least one site was observed. Two tiers: 'imports' = declaration sites (JS/TS import/require specifiers for ecosystem 'npm', Rust use/extern crate for crates.io); 'refs' = post-import binding references (JS bindings followed by '.', '(', '[' or JSX '<Name'; Rust 'crate_name::' qualified paths) -- a stronger 'code touches this package' signal that still cannot prove execution. Each tier splits citations into 'prod'/'test' buckets by path convention (test dirs, __tests__, .test./.spec. filenames; Rust #[cfg(test)] inline modules are NOT detected). 'sites' are bounded (50 per bucket), sorted 'path:line' citations; 'total' counts all unique sites including truncated ones. Absence means 'no static site observed', never proven non-use -- dynamic loading, string-based requires, Rust trait-method calls and unscanned ecosystems are invisible.",
+                "additionalProperties": false,
+                "properties": {
+                  "imports": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "prod": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sites": { "type": "array", "description": "Bounded (50), sorted 'path:line' citations for this bucket.", "items": { "type": "string" } },
+                          "total": { "type": "integer", "description": "Total unique sites observed in this bucket; may exceed len(sites) when the citation list is truncated." }
+                        }
+                      },
+                      "test": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sites": { "type": "array", "description": "Bounded (50), sorted 'path:line' citations for this bucket.", "items": { "type": "string" } },
+                          "total": { "type": "integer", "description": "Total unique sites observed in this bucket; may exceed len(sites) when the citation list is truncated." }
+                        }
+                      },
+                      "total": { "type": "integer", "description": "Sum of the prod and test bucket totals for this tier." }
+                    }
+                  },
+                  "refs": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "prod": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sites": { "type": "array", "description": "Bounded (50), sorted 'path:line' citations for this bucket.", "items": { "type": "string" } },
+                          "total": { "type": "integer", "description": "Total unique sites observed in this bucket; may exceed len(sites) when the citation list is truncated." }
+                        }
+                      },
+                      "test": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "sites": { "type": "array", "description": "Bounded (50), sorted 'path:line' citations for this bucket.", "items": { "type": "string" } },
+                          "total": { "type": "integer", "description": "Total unique sites observed in this bucket; may exceed len(sites) when the citation list is truncated." }
+                        }
+                      },
+                      "total": { "type": "integer", "description": "Sum of the prod and test bucket totals for this tier." }
+                    }
+                  }
+                }
+              },
               "resolved_via": {
                 "type": "array",
                 "description": "Dependency path from a direct dependency to this transitive package, e.g. ['express@4.18.2', 'body-parser@1.20.1', 'qs@6.5.2']. Empty for direct dependencies. Required by reachability triage.",

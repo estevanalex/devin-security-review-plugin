@@ -128,6 +128,8 @@ consumers without re-deriving a mapping per finding.
 | `unbounded-pagination` | A1.1 | Processing capacity maintained, monitored and evaluated |
 | `missing-timeout` | A1.1 | Processing capacity maintained, monitored and evaluated |
 | `unbounded-recursion-or-fanout` | A1.1 | Processing capacity maintained, monitored and evaluated |
+| `unbounded-state-growth` | A1.1 | Processing capacity maintained, monitored and evaluated |
+| `unbounded-payload-size` | A1.1 | Processing capacity maintained, monitored and evaluated |
 | `availability-other` | A1.1 | Processing capacity maintained, monitored and evaluated |
 
 ## Family 8 — Audit & Non-Repudiation

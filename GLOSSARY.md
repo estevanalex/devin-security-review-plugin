@@ -134,3 +134,49 @@ package inventory (packages only; first-party components out of scope).
 Dependency-vulnerability correlation happens in downstream consumers, not
 in the plugin.
 _Avoid_: dependency list, bill of materials
+
+**Deterministic** (artefact property):
+Two runs over identical input produce byte-identical output. The weaker
+property — it says nothing about whether two *review runs* of the same
+repository state produce the same bytes.
+_Avoid_: reproducible, stable
+
+**Reproducible** (artefact property):
+Byte-identical output across separate review runs of an unchanged
+repository state — stronger than deterministic; requires normalising
+run-varying fields such as timestamps. The SBOM export targets this:
+`metadata.timestamp` is omitted so an unchanged dependency set yields an
+unchanged SBOM.
+_Avoid_: deterministic, stable
+
+**Dependency kind**:
+How a third-party package entered the reviewed repository's dependency
+tree: `prod` (runtime), `dev` (build/test-only), `optional` (installed
+conditionally), or `transitive` (pulled in by another package rather than
+declared). Distinct from *directness* — a dev dependency is both direct
+and dev. Absent when the lockfile format cannot determine it.
+_Avoid_: direct (that is the declared-in-manifest boolean), scope
+
+**Reachable** (SBOM property):
+Positive-only usage signal on an SBOM component: `sec-review:reachable`
+is emitted solely as `"true"` for packages with observed static usage
+(`sec-review:usage` citations — `imports` declaration sites and `refs`
+post-import binding references) plus everything downstream of them in
+the `dependsOn` graph. Never `"false"` — an incomplete dependency graph
+cannot prove a package unused. It is *observed usage*, not runtime
+reachability (which needs call-graph analysis the plugin deliberately
+does not attempt — dep-scan's slicers own that tier downstream);
+scanners combine it with advisory data for prioritisation.
+_Avoid_: used, in-use, exploited
+
+**Usage tiers** (`imports` vs `refs`):
+The two evidence levels `scout_repo.py`'s usage scan records per
+package: `imports` are declaration sites (a JS/TS `import`/`require`
+specifier or Rust `use`/`extern crate` naming the package);
+`refs` are post-import binding references (the imported identifier
+followed by `.`, `(`, `[` or JSX `<Name`, or a Rust `crate_name::`
+qualified path). `refs` is the stronger "code touches this package"
+signal but still cannot prove execution — a binding may be referenced
+without its vulnerable code path ever running. Both tiers split
+citations into `prod`/`test` buckets by path convention.
+_Avoid_: called, executed, reachable (that is the SBOM closure property)

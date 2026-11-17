@@ -15,6 +15,7 @@ Exit codes
 1   an assertion or subprocess invocation failed
 """
 
+import base64
 import json
 import subprocess
 import sys
@@ -333,6 +334,397 @@ def test_npm_lockfile_deps_no_dangling_edges_without_workspace() -> None:
         )
 
 
+def _sri(b64: str) -> str:
+    return f"sha512-{b64}"
+
+
+def _sri_hex(b64: str) -> str:
+    return base64.b64decode(b64).hex()
+
+
+EXPRESS_B64 = "c2hhNTEyLWV4cHJlc3MtcGFja2FnZQ=="
+FASTIFY_B64 = "c2hhNTEyLWZhc3RpZnktcGFja2FnZQ=="
+MOCHA_B64 = "c2hhNTEyLW1vY2hhLXBhY2thZ2U="
+
+
+def test_lockfile_dep_kind_direct_and_hashes() -> None:
+    """dep_kind/direct/hashes correctness across the three parsed lockfile
+    families, in one synthetic repo:
+
+    * package-lock.json: prod/dev/optional declarations, a nested
+      ``node_modules/<parent>/node_modules/`` install that must stay
+      transitive even though the bare name is declared at root, a
+      workspace-member manifest's direct dep, and SRI integrity -> hashes.
+    * pnpm-lock.yaml (v6): importers direct deps (dev stays direct now),
+      packages:-only entries transitive, resolution.integrity -> hashes,
+      and importer nodes winning the merge over the flat packages: emit.
+    * Cargo.toml/Cargo.lock: prod/optional/dev/build-dependencies kinds
+      and an undeclared lockfile entry staying transitive.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        (repo / "packages" / "tool").mkdir(parents=True)
+
+        (repo / "package.json").write_text(json.dumps({
+            "name": "mixed-fixture",
+            "workspaces": ["packages/*"],
+            "dependencies": {"express": "^4.18.2"},
+            "devDependencies": {"jest": "^29.7.0", "body-parser": "^1.0.0"},
+            "optionalDependencies": {"fsevents": "^2.3.3"},
+        }), encoding="utf-8")
+        (repo / "packages" / "tool" / "package.json").write_text(json.dumps({
+            "name": "tool",
+            "dependencies": {"lodash": "^4.17.21"},
+        }), encoding="utf-8")
+        (repo / "package-lock.json").write_text(json.dumps({
+            "name": "mixed-fixture",
+            "lockfileVersion": 3,
+            "packages": {
+                "": {
+                    "name": "mixed-fixture",
+                    "dependencies": {"express": "^4.18.2"},
+                    "devDependencies": {"jest": "^29.7.0",
+                                        "body-parser": "^1.0.0"},
+                    "optionalDependencies": {"fsevents": "^2.3.3"},
+                },
+                "packages/tool": {
+                    "name": "tool",
+                    "dependencies": {"lodash": "^4.17.21"},
+                },
+                "node_modules/express": {
+                    "version": "4.18.2",
+                    "integrity": _sri(EXPRESS_B64),
+                },
+                "node_modules/jest": {"version": "29.7.0"},
+                "node_modules/fsevents": {"version": "2.3.3"},
+                "node_modules/body-parser": {"version": "1.0.0"},
+                "node_modules/lodash": {"version": "4.17.21"},
+                # express needs body-parser@^2 while root declares ^1:
+                # npm nests the conflicting version -- the nested copy is
+                # transitive even though 'body-parser' is a declared name.
+                "node_modules/express/node_modules/body-parser": {
+                    "version": "2.0.0"},
+            },
+        }), encoding="utf-8")
+
+        (repo / "pnpm-lock.yaml").write_text(
+            "lockfileVersion: '6.0'\n"
+            "\n"
+            "importers:\n"
+            "\n"
+            "  .:\n"
+            "    dependencies:\n"
+            "      fastify:\n"
+            "        specifier: ^4.0.0\n"
+            "        version: 4.0.0\n"
+            "    devDependencies:\n"
+            "      mocha:\n"
+            "        specifier: ^10.0.0\n"
+            "        version: 10.0.0\n"
+            "\n"
+            "packages:\n"
+            "\n"
+            f"  /fastify@4.0.0:\n"
+            f"    resolution: {{integrity: {_sri(FASTIFY_B64)}}}\n"
+            "    dev: false\n"
+            "\n"
+            f"  /mocha@10.0.0:\n"
+            f"    resolution: {{integrity: {_sri(MOCHA_B64)}}}\n"
+            "    dev: true\n"
+            "\n"
+            "  /chalk@5.0.0:\n"
+            "    dev: false\n",
+            encoding="utf-8")
+
+        (repo / "Cargo.toml").write_text(
+            "[package]\n"
+            "name = \"rust-part\"\n"
+            "version = \"0.1.0\"\n"
+            "\n"
+            "[dependencies]\n"
+            "serde = { version = \"1.0\", optional = true }\n"
+            "tokio = \"1\"\n"
+            "\n"
+            "[dev-dependencies]\n"
+            "criterion = \"0.5\"\n"
+            "\n"
+            "[build-dependencies]\n"
+            "cc = \"1.0\"\n",
+            encoding="utf-8")
+        (repo / "Cargo.lock").write_text(
+            "[[package]]\n"
+            "name = \"rust-part\"\n"
+            "version = \"0.1.0\"\n"
+            "dependencies = [\"serde 1.0.0\", \"tokio 1.0.0\", "
+            "\"criterion 0.5.0\", \"cc 1.0.0\"]\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"serde\"\n"
+            "version = \"1.0.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"tokio\"\n"
+            "version = \"1.0.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"criterion\"\n"
+            "version = \"0.5.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"cc\"\n"
+            "version = \"1.0.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"rand\"\n"
+            "version = \"0.8.0\"\n",
+            encoding="utf-8")
+
+        _run_git(repo, "init", "-q")
+        _run_git(repo, "add", "-A")
+        _run_git(repo, "-c", "user.email=a@b.c", "-c", "user.name=test",
+                 "commit", "-q", "-m", "init")
+
+        work_dir = Path(tmp) / "work"
+        proc = run_scout_repo(repo, work_dir)
+        assert proc.returncode == 0, f"scout_repo.py failed: {proc.stderr}"
+
+        _, _, arch_graph = load_outputs(work_dir)
+        coords = {
+            n["id"]: n.get("package_coordinates")
+            for n in arch_graph["nodes"]
+            if n.get("kind") == "package" and n.get("package_coordinates")
+        }
+
+        expected = {
+            # npm: declared in dependencies -> prod+direct
+            "pkg:npm:express@4.18.2": (True, "prod"),
+            # npm: devDependencies -> dev but STILL direct
+            "pkg:npm:jest@29.7.0": (True, "dev"),
+            "pkg:npm:fsevents@2.3.3": (True, "optional"),
+            "pkg:npm:body-parser@1.0.0": (True, "dev"),
+            # npm: nested conflicting version -> transitive despite the
+            # bare name being declared at root
+            "pkg:npm:body-parser@2.0.0": (False, "transitive"),
+            # npm: workspace-member manifest declaration -> prod+direct
+            "pkg:npm:lodash@4.17.21": (True, "prod"),
+            # pnpm: importer dependencies/devDependencies -> direct
+            "pkg:npm:fastify@4.0.0": (True, "prod"),
+            "pkg:npm:mocha@10.0.0": (True, "dev"),
+            # pnpm: packages:-only entry -> transitive
+            "pkg:npm:chalk@5.0.0": (False, "transitive"),
+            # cargo: optional = true -> optional; dev/build -> dev
+            "pkg:crates.io:serde@1.0.0": (True, "optional"),
+            "pkg:crates.io:tokio@1.0.0": (True, "prod"),
+            "pkg:crates.io:criterion@0.5.0": (True, "dev"),
+            "pkg:crates.io:cc@1.0.0": (True, "dev"),
+            # cargo: lockfile entry with no manifest declaration
+            "pkg:crates.io:rand@0.8.0": (False, "transitive"),
+        }
+        missing = set(expected) - set(coords)
+        assert not missing, f"package nodes missing from arch-graph: {missing}"
+        for pkg_id, (direct, kind) in expected.items():
+            c = coords[pkg_id]
+            assert c.get("direct") is direct, (
+                f"{pkg_id}: direct={c.get('direct')}, expected {direct}")
+            assert c.get("dep_kind") == kind, (
+                f"{pkg_id}: dep_kind={c.get('dep_kind')}, expected {kind}")
+
+        # Integrity hashes: npm + pnpm SRI -> CycloneDX {alg, content}.
+        express_hashes = coords["pkg:npm:express@4.18.2"].get("hashes")
+        assert express_hashes == [
+            {"alg": "SHA-512", "content": _sri_hex(EXPRESS_B64)}
+        ], f"express hashes: {express_hashes}"
+        fastify_hashes = coords["pkg:npm:fastify@4.0.0"].get("hashes")
+        assert fastify_hashes == [
+            {"alg": "SHA-512", "content": _sri_hex(FASTIFY_B64)}
+        ], f"fastify hashes: {fastify_hashes}"
+        mocha_hashes = coords["pkg:npm:mocha@10.0.0"].get("hashes")
+        assert mocha_hashes == [
+            {"alg": "SHA-512", "content": _sri_hex(MOCHA_B64)}
+        ], f"mocha hashes: {mocha_hashes}"
+        # Transitive-only and hash-less entries emit no hashes key.
+        assert "hashes" not in coords["pkg:npm:chalk@5.0.0"], (
+            "chalk has no usable integrity yet emitted hashes")
+        assert "hashes" not in coords["pkg:crates.io:rand@0.8.0"]
+
+        # Nested npm install keeps its resolved_via ancestor chain.
+        nested = coords["pkg:npm:body-parser@2.0.0"]
+        assert nested.get("resolved_via") == ["express@4.18.2"], (
+            f"nested resolved_via: {nested.get('resolved_via')}")
+
+
+def test_package_usage_scan_marks_import_sites() -> None:
+    """scout_repo.py's usage pass records two evidence tiers on
+    package_coordinates.usage, each split prod/test by path:
+
+    * ``imports``: static ``import ... from``, bare ``import``,
+      ``require()`` and dynamic ``import()`` specifiers -- comments do
+      NOT produce citations, relative/@-alias specifiers name no
+      package, and every installed version of an imported name is
+      credited (name-level evidence);
+    * ``refs``: post-import binding references -- JS default/namespace/
+      named imports and ``require()`` bindings followed by ``.``,
+      ``(`` or JSX ``<Name``; Rust ``crate_name::`` qualified paths
+      (``use`` lines themselves are imports, not refs);
+    * packages with no observed site keep ``usage`` absent -- absence
+      is 'not observed', never proven-unused;
+    * Rust ``use``/``extern crate`` idents match Cargo package names
+      with hyphen/underscore normalisation.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        (repo / "src").mkdir(parents=True)
+        (repo / "tests").mkdir(parents=True)
+
+        (repo / "package.json").write_text(json.dumps({
+            "name": "usage-fixture",
+            "dependencies": {"express": "^4.18.2", "left-pad": "^1.3.0",
+                             "unused-lib": "^2.0.0"},
+        }), encoding="utf-8")
+        (repo / "package-lock.json").write_text(json.dumps({
+            "name": "usage-fixture",
+            "lockfileVersion": 3,
+            "packages": {
+                "": {"name": "usage-fixture", "dependencies": {
+                    "express": "^4.18.2", "left-pad": "^1.3.0",
+                    "unused-lib": "^2.0.0"}},
+                "node_modules/express": {"version": "4.18.2"},
+                "node_modules/lodash": {"version": "4.17.21"},
+                "node_modules/left-pad": {"version": "1.3.0"},
+                "node_modules/unused-lib": {"version": "2.0.0"},
+            },
+        }), encoding="utf-8")
+        # lodash is transitive-only (not declared) but still imported --
+        # usage evidence is independent of dep_kind.
+        (repo / "src" / "app.ts").write_text(
+            "import express from 'express';\n"          # 1 import + binding
+            "import { Router } from 'express';\n"       # 2 import + binding
+            "const _ = require('lodash');\n"            # 3 import + binding
+            "const m = await import('left-pad');\n"     # 4 import, no binding
+            "// import ignored from 'left-pad';\n"      # 5 comment: nothing
+            "import '@/components/widget';\n"           # 6 alias: nothing
+            "import './local-helper';\n"                # 7 relative: nothing
+            "express.listen(3000);\n"                   # 8 express ref
+            "const r = new Router();\n"                 # 9 express ref (named)
+            "_.map((x) => x);\n",                       # 10 lodash ref
+            encoding="utf-8")
+        (repo / "tests" / "app.test.ts").write_text(
+            "import express from 'express';\n"          # 1 test import
+            "express();\n",                             # 2 test ref
+            encoding="utf-8")
+
+        (repo / "Cargo.toml").write_text(
+            "[package]\n"
+            "name = \"rust-usage\"\n"
+            "version = \"0.1.0\"\n"
+            "\n"
+            "[dependencies]\n"
+            "serde = \"1\"\n"
+            "rand = \"0.8\"\n"
+            "serde_json = \"1\"\n",
+            encoding="utf-8")
+        (repo / "Cargo.lock").write_text(
+            "[[package]]\n"
+            "name = \"rust-usage\"\n"
+            "version = \"0.1.0\"\n"
+            "dependencies = [\"serde 1.0.0\", \"rand 0.8.0\", "
+            "\"serde_json 1.0.0\"]\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"serde\"\n"
+            "version = \"1.0.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"rand\"\n"
+            "version = \"0.8.0\"\n"
+            "\n"
+            "[[package]]\n"
+            "name = \"serde_json\"\n"
+            "version = \"1.0.0\"\n",
+            encoding="utf-8")
+        (repo / "src" / "main.rs").write_text(
+            "use serde::Serialize;\n"                   # 1 import (prod)
+            "// use rand::Rng;\n"                        # 2 comment: nothing
+            "fn main() {\n"
+            "    let _v = serde_json::json!(1);\n"       # 4 serde_json ref
+            "}\n",
+            encoding="utf-8")
+        (repo / "tests" / "integration.rs").write_text(
+            "use serde::Serialize;\n",                   # 1 test import
+            encoding="utf-8")
+
+        _run_git(repo, "init", "-q")
+        _run_git(repo, "add", "-A")
+        _run_git(repo, "-c", "user.email=a@b.c", "-c", "user.name=test",
+                 "commit", "-q", "-m", "init")
+
+        work_dir = Path(tmp) / "work"
+        proc = run_scout_repo(repo, work_dir)
+        assert proc.returncode == 0, f"scout_repo.py failed: {proc.stderr}"
+
+        _, _, arch_graph = load_outputs(work_dir)
+        coords = {
+            n["id"]: n.get("package_coordinates")
+            for n in arch_graph["nodes"]
+            if n.get("kind") == "package" and n.get("package_coordinates")
+        }
+
+        # --- express: imports in prod+test, refs in prod -------------
+        express = coords["pkg:npm:express@4.18.2"]["usage"]
+        assert express["imports"]["prod"] == {
+            "sites": ["src/app.ts:1", "src/app.ts:2"], "total": 2}, express
+        assert express["imports"]["test"] == {
+            "sites": ["tests/app.test.ts:1"], "total": 1}, express
+        assert express["imports"]["total"] == 3, express
+        # Default import + named import bindings both referenced beyond
+        # their declarations (member access, constructor call, and a
+        # call inside the test file's own test bucket).
+        assert express["refs"]["prod"] == {
+            "sites": ["src/app.ts:8", "src/app.ts:9"], "total": 2}, express
+        assert express["refs"]["test"] == {
+            "sites": ["tests/app.test.ts:2"], "total": 1}, express
+        assert express["refs"]["total"] == 3, express
+
+        # --- lodash: transitive dep, require() binding, member ref ---
+        lodash = coords["pkg:npm:lodash@4.17.21"]
+        assert lodash.get("dep_kind") == "transitive", (
+            "lodash is undeclared yet imported -- usage must not imply "
+            "directness")
+        lodash_usage = lodash["usage"]
+        assert lodash_usage["imports"]["prod"]["sites"] == ["src/app.ts:3"]
+        assert lodash_usage["refs"]["prod"]["sites"] == ["src/app.ts:10"]
+
+        # --- left-pad: dynamic import() counts, no binding -> no refs
+        left_pad = coords["pkg:npm:left-pad@1.3.0"]["usage"]
+        assert left_pad["imports"]["prod"] == {
+            "sites": ["src/app.ts:4"], "total": 1}, left_pad
+        assert "refs" not in left_pad, left_pad
+
+        # --- unused-lib: declared but never imported -> no usage key
+        assert "usage" not in coords["pkg:npm:unused-lib@2.0.0"]
+
+        # --- serde: use-imports in prod AND test source --------------
+        serde = coords["pkg:crates.io:serde@1.0.0"]["usage"]
+        assert serde["imports"]["prod"] == {
+            "sites": ["src/main.rs:1"], "total": 1}, serde
+        assert serde["imports"]["test"] == {
+            "sites": ["tests/integration.rs:1"], "total": 1}, serde
+        # `use serde::Serialize` lines are imports, not refs; no
+        # qualified `serde::` path appears in non-import code.
+        assert "refs" not in serde, serde
+
+        # --- rand: only a commented-out use -> no usage --------------
+        assert "usage" not in coords["pkg:crates.io:rand@0.8.0"]
+
+        # --- serde_json: qualified path ref with NO use statement ----
+        # (Rust 2018 extern prelude resolves `serde_json::` without an
+        # import -- refs can exist without imports.)
+        serde_json = coords["pkg:crates.io:serde_json@1.0.0"]["usage"]
+        assert "imports" not in serde_json, serde_json
+        assert serde_json["refs"]["prod"] == {
+            "sites": ["src/main.rs:4"], "total": 1}, serde_json
+
+
 def main() -> int:
     tests = [
         test_full_mode_scans_everything,
@@ -346,6 +738,8 @@ def main() -> int:
         test_repo_index_and_repo_facts_top_level_keys_match_schemas,
         test_second_run_preserves_previous_arch_graph,
         test_npm_lockfile_deps_no_dangling_edges_without_workspace,
+        test_lockfile_dep_kind_direct_and_hashes,
+        test_package_usage_scan_marks_import_sites,
     ]
     for test in tests:
         try:
