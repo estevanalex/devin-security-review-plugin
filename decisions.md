@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.2.0`.
+- **Current version:** `0.3.0`.
 
 ## Decisions Taken
 
