@@ -14,7 +14,7 @@ Why this exists
 ---------------
 The full `arch-graph.json` can be hundreds of thousands of lines. Per-group
 threat-model subagents do not need the whole estate; they need the component
-they are analysing and the nodes reachable across a small number of hops. This
+they are analyzing and the nodes reachable across a small number of hops. This
 script extracts a deterministic, stable sub-graph for one group so the subagent
 has enough context to position actors and controls without being drowned by
 the whole repository.
@@ -200,7 +200,7 @@ def _node_matches_component(node: dict, component: str, repo_path: str,
                         or hint_path.startswith(ev_path)):
                     return True
 
-    # Fallback: normalised token overlap between the component name and the
+    # Fallback: normalized token overlap between the component name and the
     # node's name/id — catches renames like "CI pipeline" vs "GitHub Actions
     # CI — test job" and "PostgreSQL orders store" vs "PostgreSQL — orders".
     comp_toks = _tokens(component)

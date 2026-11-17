@@ -24,10 +24,10 @@ different questions, and neither substitutes for the other:
   data class.
 - Conversely, a fully classified asset with no declared criticality scores
   exactly as before — criticality is optional human input, absent means
-  current behaviour, and the report discloses when none was available.
+  current behavior, and the report discloses when none was available.
 
 Discovery never proposes `criticality` itself: it is user-declared business
-judgement, not something inferred from repository evidence.
+judgment, not something inferred from repository evidence.
 
 ## Classes
 
@@ -91,12 +91,12 @@ Sensitive data rarely lives in only one place. For every class, check:
 
 | Location | Question |
 |---|---|
-| **Logs** | Are request bodies, headers, tokens, or entities logged? Search log calls near sensitive handlers. Structured logging with whole-object serialisation is the usual culprit |
+| **Logs** | Are request bodies, headers, tokens, or entities logged? Search log calls near sensitive handlers. Structured logging with whole-object serialization is the usual culprit |
 | **Caches** | Is classified data cached? Same protection as primary? Tenant-scoped keys? |
 | **Message payloads** | Do queue or event messages carry classified data? Broker encryption? Retention? Dead-letter queues persist indefinitely |
 | **Search indices** | Indexed copies with independent access control |
 | **Vector stores / embeddings** | Embeddings of sensitive text are derived sensitive data (`LLM09:2026`). Often provisioned with weaker controls than the source database |
-| **LLM prompts and completions** | Classified data sent to a model provider crosses an organisational boundary. Is it logged provider-side? Used for training? Check the endpoint and any data-processing terms referenced in config |
+| **LLM prompts and completions** | Classified data sent to a model provider crosses an organizational boundary. Is it logged provider-side? Used for training? Check the endpoint and any data-processing terms referenced in config |
 | **Backups and snapshots** | Same encryption standard? Same retention? Same access control? |
 | **Exports and reports** | Generated files — where do they land, who can read them, are they cleaned up? |
 | **Non-production environments** | Is production data copied to dev/test/staging? Is it masked? Search seed and fixture data for realistic values |
@@ -117,7 +117,7 @@ reviewer will read first:
 | Class | Leaves boundary to | Purpose | Control | Evidence |
 |---|---|---|---|---|
 | PII (email) | SendGrid | Transactional email | TLS; API key in env var | `src/services/EmailService.cs:34` |
-| Business-confidential | Azure OpenAI | Document summarisation | TLS; regional endpoint; **no data-processing terms referenced in repo** | `src/ai/Summariser.cs:58`, `appsettings.json#AzureOpenAI.Endpoint` |
+| Business-confidential | Azure OpenAI | Document summarization | TLS; regional endpoint; **no data-processing terms referenced in repo** | `src/ai/Summariser.cs:58`, `appsettings.json#AzureOpenAI.Endpoint` |
 ```
 
 If no classified data crosses the boundary, state that explicitly and cite the

@@ -15,7 +15,7 @@ If you are editing this plugin rather than running it:
 - Keep skill/agent pairs in sync: a guardrail, output contract, or reference instruction changed in a skill should be reflected in the matching `plugin/agents/*-subagent.md` profile.
 - If you change the control families or framework mapping in `plugin/references/discovery/security-control-taxonomy.md`, keep the subject-family checklist in `plugin/agents/threat-model-subagent.md` and `plugin/skills/threat-model/SKILL.md` in sync. Treat the taxonomy as the source of truth for the subject families.
 - A regression test for a script in `plugin/scripts/` lives in `tests/`, not alongside the script — tests never ship. See any existing `tests/test_*.py` for the `sys.path` bootstrap convention that imports the target module from `plugin/scripts/`.
-- **Keep the script catalogue in sync.** `plugin/docs/scripts.md` is the canonical catalogue for every permanent script in `plugin/scripts/`: its purpose, its reads/writes (data flow), and the schema of its output, if any. When a new permanent script is added to `plugin/scripts/`, add a corresponding row to `plugin/docs/scripts.md` and, if the script emits a new machine-readable file, create or update a `plugin/references/*-schema.json` schema for it. When a script is removed or deprecated, remove its row from `plugin/docs/scripts.md` and any obsolete schema it exclusively produced. Treat `scripts.md` as a required deliverable for any script change.
+- **Keep the script catalog in sync.** `plugin/docs/scripts.md` is the canonical catalog for every permanent script in `plugin/scripts/`: its purpose, its reads/writes (data flow), and the schema of its output, if any. When a new permanent script is added to `plugin/scripts/`, add a corresponding row to `plugin/docs/scripts.md` and, if the script emits a new machine-readable file, create or update a `plugin/references/*-schema.json` schema for it. When a script is removed or deprecated, remove its row from `plugin/docs/scripts.md` and any obsolete schema it exclusively produced. Treat `scripts.md` as a required deliverable for any script change.
 - **Never use heredoc strings for git commands in PowerShell.** Shells like PowerShell treat `<<` as a redirection operator, so patterns like `git commit -m "$(cat <<'EOF' ... EOF )"` fail. For any git action that requires a multi-line message or body — commits, PRs, tags, etc. — write the text to a temporary file and pass that file as the action's parameter (e.g., `git commit -F .commitmsg.txt` or `gh pr create --body-file .prbody.txt`). Delete the temporary file once the action succeeds.
 - Run `python tools/validate-sec-review-plugin.py` before committing.
 
@@ -32,7 +32,7 @@ Do not add or duplicate runtime guardrails here. If you need to change how the p
 | Evidence and citation discipline | `plugin/references/evidence-rules.md` |
 | Fail-closed / fail-soft distinction | `plugin/docs/guardrails.md` |
 | Context economy / no full sections in context | `plugin/skills/review/SKILL.md` |
-| Style (UK English, register, banned words) | `plugin/agents/*-subagent.md`, `plugin/skills/*/SKILL.md` |
+| Style (US English, register, banned words) | `plugin/agents/*-subagent.md`, `plugin/skills/*/SKILL.md` |
 | Honesty about coverage | `plugin/agents/*-subagent.md`, `plugin/skills/*/SKILL.md`, `plugin/references/report-template.md` |
 | Default to full coverage / when `sampled` is allowed | `plugin/skills/review/SKILL.md`, `plugin/scripts/preflight.py` |
 

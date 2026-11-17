@@ -74,7 +74,7 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 | `unauthenticated-entry-point` | A reachable surface has no authentication control in path | A01:2025, API2:2023, T1190 | CWE-306 |
 | `boundary-control-bypassable-by-path-shape` | The gate matches on substring, prefix or suffix and a different route slips through | A01:2025 | CWE-647 |
 | `middleware-ordering-defect` | The control runs after the logic it is meant to protect | A01:2025 | CWE-696 |
-| `debug-surface-exposed` | Profiler, swagger, health or developer endpoint reachable without authorisation | A02:2025, API8:2023 | CWE-489 |
+| `debug-surface-exposed` | Profiler, swagger, health or developer endpoint reachable without authorization | A02:2025, API8:2023 | CWE-489 |
 | `unverified-webhook` | Inbound webhook reaches handler logic before signature verification | API8:2023, A08:2025 | CWE-345 |
 | `unpinned-exposure-property` | The repository configures a resource but never pins its exposure or isolation property | A02:2025 | CWE-668 |
 | `disabled-by-config-control` | A boundary control is provably off because its configuration resolves empty or false | A02:2025 | CWE-693 |
@@ -91,7 +91,7 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 > the surface) is the same. Choose by what control is absent, not by what the
 > attacker gains.
 
-## Family 3 — Authorisation Decision
+## Family 3 — Authorization Decision
 
 | ID | Definition | Typical framework IDs | CWE |
 |---|---|---|---|
@@ -101,7 +101,7 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 | `substring-scope-comparison` | Scope or permission compared by substring or case-insensitively | A01:2025 | CWE-697 |
 | `standing-over-grant` | An entitlement is granted that no code requires | A01:2025 | CWE-732 |
 | `vertical-escalation-path` | A lower-privileged principal can reach an administrative function | A01:2025, T1548 | CWE-862 |
-| `authorisation-other` | An authorisation defect not covered above | — | — |
+| `authorisation-other` | An authorization defect not covered above | — | — |
 
 ## Family 4 — Input Validation & Type Safety
 
@@ -188,11 +188,11 @@ ASVS 5.0.0 verification subset — each class maps to the requirement a finding'
 > Dependency findings must rest on locally-checkable properties: pinning,
 > namespace/registry exposure, install-time execution, lockfile presence.
 
-## Family 11 — AI/Agentic Behaviour
+## Family 11 — AI/Agentic Behavior
 
 | ID | Definition | Typical framework IDs | CWE |
 |---|---|---|---|
-| `prompt-injection-surface` | Untrusted content reaches a prompt without separation or sanitisation | LLM01:2026, ASI01 | CWE-1427 |
+| `prompt-injection-surface` | Untrusted content reaches a prompt without separation or sanitization | LLM01:2026, ASI01 | CWE-1427 |
 | `unbounded-agent-loop` | An agent loop has no iteration, cost or wall-clock cap | LLM06:2026, ASI08 | CWE-400 |
 | `overbroad-tool-grant` | An agent holds a tool whose authority exceeds its task | ASI02, LLM03:2026 | CWE-250 |
 | `unvalidated-tool-invocation` | Tool arguments derived from model output are not validated before execution | ASI02, LLM03:2026 | CWE-20 |

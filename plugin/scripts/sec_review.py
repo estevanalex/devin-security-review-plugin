@@ -51,7 +51,7 @@ write -- terminally, so a stray ``next`` cannot walk past the refusal.
 script in this directory (the single entry point).
 
 State lives in ``<work_dir>/driver-state.json``; every ``next`` call recomputes
-from state plus artefact probes, so the run is resumable after interruption.
+from state plus artifact probes, so the run is resumable after interruption.
 """
 
 import argparse
@@ -145,7 +145,7 @@ def _run_action(state: dict, step_id: str, script: str, args: list[str],
                 on_fail: str = "note") -> dict:
     """Emit a run_script action.
 
-    on_fail: "abort" (a missing required artefact after the step ends the
+    on_fail: "abort" (a missing required artifact after the step ends the
     run -- the driver probes ``required_writes`` on the next ``next`` call;
     a non-zero exit alone never aborts), "note" (record a defect note and
     proceed), "retry" (re-emit once).
@@ -306,7 +306,7 @@ def _guard_probe_errors(verdict: dict) -> list[str]:
 
 def _record_guard_probe(state: dict, work_dir: Path, verdict: dict) -> None:
     """Persist the probe verdict as ``<work_dir>/guard-probe.json`` and mark
-    the step done. The artefact is the audit trail for the armed/refused
+    the step done. The artifact is the audit trail for the armed/refused
     decision; a write failure is noted, never fatal."""
     doc = {"ts": _now(), **verdict}
     try:
@@ -319,8 +319,8 @@ def _record_guard_probe(state: dict, work_dir: Path, verdict: dict) -> None:
 
 
 def _ok(state: dict, step_id: str, required: list[Path]) -> bool:
-    """A step is complete when it is marked done and its required artefacts
-    exist.  A done-mark with missing artefacts is a failure handled by the
+    """A step is complete when it is marked done and its required artifacts
+    exist.  A done-mark with missing artifacts is a failure handled by the
     caller's recovery policy, not by repeating the mark check."""
     return _done(state, step_id) and not _missing(required)
 
@@ -379,7 +379,7 @@ finding IDs are real and the boundary/edge claims hold up against the DFD and
 discovery evidence, not merely because the graph makes it structurally possible.
 Also judge whether a confirmed chain's combination genuinely elevates severity
 above any individual step's own rating (rule 8,
-`agents/threat-model-subagent.md`) — that judgement determines the confirmed
+`agents/threat-model-subagent.md`) — that judgment determines the confirmed
 chain's own risk. Emit an `attack_paths[]` array of confirmed chains using
 `AP-PENDING-<random>` ID placeholders, and `terminal_data_class` (with
 `terminal_asset_id` null) for a chain whose destination has no corresponding
@@ -788,11 +788,11 @@ def compute_action(state: dict) -> dict:
                     "header": "DFD gate",
                     "question": "Review the DFD section (flows, trust "
                                 "boundaries, categories, boundary controls). "
-                                "Continue to threat modelling, or supply "
+                                "Continue to threat modeling, or supply "
                                 "corrections?",
                     "options": [
                         {"label": "Continue",
-                         "description": "Proceed to threat modelling"},
+                         "description": "Proceed to threat modeling"},
                         {"label": "Re-run DFD",
                          "description": "Re-invoke the discovery subagent"},
                         {"label": "Correct",
@@ -952,7 +952,7 @@ def compute_action(state: dict) -> dict:
         if _done(state, mark) and not _missing(_group_writes(gdir)):
             continue
         if _done(state, mark):
-            # returned but artefacts missing — recovery first
+            # returned but artifacts missing — recovery first
             rec_id = f"{mark}-recover"
             if not _done(state, rec_id):
                 return _run_action(
@@ -994,7 +994,7 @@ def compute_action(state: dict) -> dict:
             state, "verify_groups", "verify_threat_groups.py",
             ["--work-dir", str(W)], on_fail="note")
 
-    # Groups whose artefacts are still missing after recovery get one
+    # Groups whose artifacts are still missing after recovery get one
     # re-invocation each (driver-detected; SKILL's "re-invoke the offending
     # group" made deterministic).
     for name, gdir in groups.items():
@@ -1394,7 +1394,7 @@ def compute_action(state: dict) -> dict:
                              "package inventory captured in arch-graph.json; "
                              "SBOM export + downstream scanner is the intended "
                              "path), Outstanding QA Defects (placeholder; "
-                             "Step 6 fills it), Artefacts. The exec-call "
+                             "Step 6 fills it), Artifacts. The exec-call "
                              "telemetry disclosure is inserted by "
                              "finalize_report.py at assembly — do not write "
                              "or restate an exec-call count yourself."},

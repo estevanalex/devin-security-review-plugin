@@ -1,11 +1,11 @@
 # Flow Categories and Detection
 
 Implements OUT-10, OUT-10, OUT-10. Flows are documented **once per category**,
-not once per occurrence. Fifty CRUD endpoints sharing one authorisation pattern is
+not once per occurrence. Fifty CRUD endpoints sharing one authorization pattern is
 one flow with a noted count — not fifty diagrams.
 
 This economy applies to flows that **share a control**. It does not license
-summarising a set of endpoints that each *lack* one: those must be enumerated
+summarizing a set of endpoints that each *lack* one: those must be enumerated
 individually, because each is separate remediation work. Counting is for
 conformers, naming is for deviants.
 
@@ -33,7 +33,7 @@ model and the reader use to judge the overall trust posture.
 | Category | Definition |
 |---|---|
 | Authentication | Establishing identity — login, token issuance, refresh, SSO, MFA |
-| Authorisation | Deciding entitlement — role/permission checks, policy evaluation, tenant resolution |
+| Authorization | Deciding entitlement — role/permission checks, policy evaluation, tenant resolution |
 | API consumption / CRUD | Ordinary business data in and out |
 | Webhooks (inbound) | External systems calling in, usually unauthenticated by default |
 | Third-party / SaaS outbound | This system calling out |
@@ -58,21 +58,21 @@ then `grep` for peers and name every deviation.
 
 Record every boundary with a `path:line` citation. A partial validator is a common `A07:2025` finding.
 
-### Authorisation
+### Authorization
 
 **Questions to answer for each auth path:**
 
 - Is the check in the pipeline or per-handler? Pipeline checks are harder to bypass; per-handler checks can be missed on new handlers.
 - What role, scope, permission, or policy is required?
 - Are there anonymous or public exemptions? Enumerate and justify each.
-- How is the tenant or organisation resolved? Is it caller-controlled?
+- How is the tenant or organization resolved? Is it caller-controlled?
 - Are there any modes that disable the check (e.g., `Audit`, `Off`, `local`)?
 
-The critical test: read a sample of handlers and confirm the check is actually present; a middleware that asserts a principal but never calls an authorisation decision is not `Authorisation`.
+The critical test: read a sample of handlers and confirm the check is actually present; a middleware that asserts a principal but never calls an authorization decision is not `Authorization`.
 
 ### API consumption / CRUD
 
-Group by authorisation pattern, not by resource. Produce one diagram per distinct
+Group by authorization pattern, not by resource. Produce one diagram per distinct
 pattern and state the endpoint count it covers. Where one endpoint deviates from
 the group pattern, that deviation is the finding.
 
@@ -114,7 +114,7 @@ An unverified webhook is an unauthenticated write path into the system — treat
 - Timeout, retry, and circuit-breaker settings.
 
 Call out AI/LLM provider calls explicitly: classified data reaching a model
-provider crosses an organisational boundary.
+provider crosses an organizational boundary.
 
 ### MFE / shared runtime
 
@@ -126,7 +126,7 @@ entitlement enforcement, and the OC publish/CI pipeline — is in
 flows" section; do not re-derive it here.
 
 A shared runtime that every MFE trusts is a central trust hinge. If it is missing
-per-module authorisation checks, treat it as a high-value finding.
+per-module authorization checks, treat it as a high-value finding.
 
 ### Tenant lifecycle
 
@@ -142,7 +142,7 @@ Easy to miss because they are not request/response:
 
 - Where are push channels, hubs, message consumers, or producers declared?
 - Is the connection authenticated?
-- Is authorisation enforced **per subscription**, not just per connection?
+- Is authorization enforced **per subscription**, not just per connection?
 - What data travels over the channel or in the message payload?
 
 A hub that authenticates the connection but not the group subscription lets a client
@@ -156,7 +156,7 @@ never touches the database layer.
 
 **Source:** Browser (untrusted)
 **Destination:** `auth` service → identity provider → session store
-**Protocol:** HTTPS; OIDC authorisation code with PKCE
+**Protocol:** HTTPS; OIDC authorization code with PKCE
 **Data classification:** Credentials (transient), PII (profile claims)
 **Candidates:** DC-3, DC-7 *(do not draw these in the Mermaid diagram)*
 **Trust boundaries crossed:**
@@ -165,7 +165,7 @@ never touches the database layer.
 |---|---|---|---|---|
 | 1 | Internet → application | Enforced | TLS termination + WAF at gateway | `infra/gateway.tf:44` |
 | 2 | Unauthenticated → authenticated | Enforced | Token signature, issuer, audience, expiry validation | `src/auth/TokenValidator.ts:38-61` |
-| 3 | Application → identity provider (organisational) | Unpinned | Client secret from key vault; TLS verified | `appsettings.json#Auth.ClientSecretRef` |
+| 3 | Application → identity provider (organizational) | Unpinned | Client secret from key vault; TLS verified | `appsettings.json#Auth.ClientSecretRef` |
 
 **Gap:** no rate limiting identified on the token endpoint. Searched
 `AddRateLimiter`, `RateLimit`, `Throttle` across `src/` and `infra/`; no match.
@@ -180,7 +180,7 @@ flowchart LR
         A[auth service]
         S[(session store)]
     end
-    subgraph idp["Identity provider — organisational boundary"]
+    subgraph idp["Identity provider — organizational boundary"]
         I[Entra ID]
     end
     U -->|"HTTPS OIDC PKCE"| A
@@ -203,7 +203,7 @@ Before finishing, confirm each is documented or explicitly stated absent:
 - [ ] Every inbound webhook, with signature verification status
 - [ ] Every outbound third-party destination, with classification crossing
 - [ ] Every AI/LLM provider call
-- [ ] Realtime/push channels with per-subscription authorisation status
+- [ ] Realtime/push channels with per-subscription authorization status
 - [ ] Message producers and consumers
 - [ ] Tenant provisioning and deprovisioning
 - [ ] Build, deploy, migration, and logging flows (`cicd-trust-boundary.md`)

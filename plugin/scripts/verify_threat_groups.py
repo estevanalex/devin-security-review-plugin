@@ -136,7 +136,7 @@ def verify_aggregation_no_loss(
 
 
 def _cell(text) -> str:
-    """Sanitise a value for a Markdown table cell (escape pipes, one line)."""
+    """Sanitize a value for a Markdown table cell (escape pipes, one line)."""
     s = str(text or "").replace("\n", " ").strip()
     return s.replace("|", "&#124;")
 
@@ -346,7 +346,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
 
         # If the files exist, perform deeper checks. In merged mode
         # (--merged-section, the post-consolidation checkpoint) the group's
-        # own artefacts are frozen provenance already covered by the earlier
+        # own artifacts are frozen provenance already covered by the earlier
         # verify_groups pass -- the consolidated findings.json is what flows
         # downstream and what this pass fields-checks instead.
         summary_path = group_dir / "threat-model-summary.md"
@@ -550,7 +550,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                 findings_data = None
             if isinstance(findings_data, dict):
                 # Field-check the consolidated register itself -- this is the
-                # artefact that flows downstream, so it carries the per-finding
+                # artifact that flows downstream, so it carries the per-finding
                 # requirements in merged mode (group files keep their own,
                 # provenance, coverage from the earlier verify_groups pass).
                 consolidated = findings_data.get("findings")

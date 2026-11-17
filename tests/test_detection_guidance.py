@@ -7,7 +7,7 @@ a finding whose `Mitigation` cell is empty cannot carry the required detection
 clause (a concrete detection signal, or an explicit "no detection surface
 applies" with justification -- see references/evidence-rules.md "Detection
 guidance"). Whether the clause that *is* present names a real, grounded signal
-is judgement work for report-qa-subagent, not a regex -- the same split
+is judgment work for report-qa-subagent, not a regex -- the same split
 Phase 9 drew for every other prose-quality rule.
 
 Asserts:

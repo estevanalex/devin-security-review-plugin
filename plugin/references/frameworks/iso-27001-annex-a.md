@@ -8,7 +8,7 @@ its lifetime.
 **Retrieved:** 2026-10-05
 **Review by:** 2027-04-05
 
-This file is the governance crosswalk, not a threat-modelling lens: it maps each
+This file is the governance crosswalk, not a threat-modeling lens: it maps each
 `defect_class` from `references/defect-classes.md` to the ISO/IEC 27001:2022
 Annex A control the defect defeats, so reports can speak to compliance and
 audit consumers without re-deriving a mapping per finding.
@@ -55,7 +55,7 @@ audit consumers without re-deriving a mapping per finding.
 | `disabled-by-config-control` | A.8.9 | Configuration management |
 | `boundary-other` | A.8.3 | Information access restriction |
 
-## Family 3 — Authorisation Decision
+## Family 3 — Authorization Decision
 
 | Defect class | Control | Control name |
 |---|---|---|
@@ -146,7 +146,7 @@ audit consumers without re-deriving a mapping per finding.
 | `typosquat-adjacent-dependency` | A.5.21 | Managing information security in the ICT supply chain |
 | `supply-chain-other` | A.5.21 | Managing information security in the ICT supply chain |
 
-## Family 11 — AI/Agentic Behaviour
+## Family 11 — AI/Agentic Behavior
 
 | Defect class | Control | Control name |
 |---|---|---|

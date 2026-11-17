@@ -1,12 +1,12 @@
 # CI/CD as a Trust Boundary
 
 Implements OUT-10. The pipeline is **its own trust boundary** and is in scope for
-threat modelling, not documentation only.
+threat modeling, not documentation only.
 
 Why this matters: the pipeline usually holds production credentials and can deploy
 arbitrary code. In most repositories it is the single highest-privilege component,
 and it is frequently the least reviewed. An attacker who can influence the
-pipeline does not need to defeat the application's authorisation model at all.
+pipeline does not need to defeat the application's authorization model at all.
 
 ## Pipeline discovery
 
@@ -65,10 +65,10 @@ yes, name them and cite the location.
 | What can deploy to production? | Deploy job, target environment, credential used |
 | Is there an approval gate? | `environment` protection rules, manual approval stage |
 | Can it be bypassed? | `workflow_dispatch` on the deploy job, direct-push permissions, force-push allowance |
-| Are artefacts verified between build and deploy? | Signing, digest pinning, attestation |
+| Are artifacts verified between build and deploy? | Signing, digest pinning, attestation |
 | Can a pipeline deploy an unreviewed commit? | Branch protection, required reviews, required status checks |
 
-An artefact built in one job and deployed in another without integrity
+An artifact built in one job and deployed in another without integrity
 verification is `A08:2025` Software or Data Integrity Failures.
 
 ### 4. Supply chain within the pipeline
@@ -126,7 +126,7 @@ flowchart LR
     end
     F -->|"pull_request: no secrets"| B
     M -->|"push to main"| B
-    B -->|"artefact — unsigned"| D
+    B -->|"artifact — unsigned"| D
     D -->|"OIDC federated identity"| K
     D -->|"deploy"| A
     D -->|"migrations: elevated DDL credential"| DB
@@ -142,7 +142,7 @@ State plainly, with citations:
 1. Who or what can trigger a production deployment.
 2. Whether the pipeline can reach production secrets, and which.
 3. Whether an untrusted contributor can influence any privileged job.
-4. Whether artefact integrity is verified between build and deploy.
+4. Whether artifact integrity is verified between build and deploy.
 5. Whether migrations run with elevated privileges, and from where.
 
 Where the pipeline can reach production secrets **and** an untrusted actor can

@@ -35,7 +35,7 @@ Two different jobs, and the wrong choice silently breaks a finding.
 
 The test is one question: **would a reader have to re-do the analysis to act on this?**
 
-Fifty endpoints sharing one working authorisation control is illustrative — cite
+Fifty endpoints sharing one working authorization control is illustrative — cite
 three, because the other forty-seven behave identically and nobody will touch
 them. Seven controllers that each need an attribute added is exhaustive — the
 list of seven *is* the deliverable, and citing three leaves four unfindable.
@@ -55,7 +55,7 @@ budget; the machine-readable register does not.
 An exhaustive-scope finding carries one risk rating for the whole group, and that
 rating is derived from the group's worst member. Say which member that is and what
 the others hold, otherwise the reader cannot tell an understated finding from an
-overstated one — and remediation gets prioritised on a number that may not apply
+overstated one — and remediation gets prioritized on a number that may not apply
 to five of the seven items in it.
 
 Give each member its data classification and whether it reads or writes:
@@ -90,7 +90,7 @@ Follows reasonably from evidence but is not directly stated by it. **Must** carr
 
 A control that short-circuits on empty configuration, whose effective value resolves
 to empty, is **disabled** — and that is a *grounded* claim, because two cited lines
-prove it. Labelling it "Inferred, not confirmed" understates a confirmed weakness and
+prove it. Labeling it "Inferred, not confirmed" understates a confirmed weakness and
 invites a reader to discount it.
 
 > The ingress filter returns without checking when the expected header value is empty
@@ -125,9 +125,9 @@ validator flags them.
 | "it is likely that the system…" | Unlabelled speculation | Label **"Inferred, not confirmed"** or omit |
 | "should be following zero trust…" | Architectural sermon, not a finding | Cite the specific boundary lacking a control |
 | "may potentially possibly…" | Hedge stacking to avoid committing | Commit to a claim, or label the inference |
-| "the application is secure/insecure" | Unfalsifiable global judgement | Scope to a component and a property |
+| "the application is secure/insecure" | Unfalsifiable global judgment | Scope to a component and a property |
 | "robust", "comprehensive", "leverages" | Marketing register, carries no information | Delete, or replace with the specific mechanism |
-| "appears to be well-architected" | Aesthetic judgement | Remove — not a security finding |
+| "appears to be well-architected" | Aesthetic judgment | Remove — not a security finding |
 
 ## Code over documentation
 
@@ -166,7 +166,7 @@ Required statements when applicable:
 
 - Which mode was used (full / sampled).
 - Directories or file types not examined.
-- Components identified but not analysed in depth.
+- Components identified but not analyzed in depth.
 - Any analysis blocked by unreadable, generated, or binary content.
 - Dependency-vulnerability scope (**every run**): the deprecated
   `reachable-vulnerable-dependency` and `known-exploited-dependency` defect

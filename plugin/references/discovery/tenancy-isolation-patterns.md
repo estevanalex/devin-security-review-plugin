@@ -24,7 +24,7 @@ Find the discriminator by inspecting migrations and table definitions:
 
 ```
 CREATE TABLE .*                       (in **/migrations/**, **/*.sql)
-(tenant|entity|org|organisation|organization|account|customer|workspace)_id
+(tenant|entity|org|organization|organization|account|customer|workspace)_id
 ```
 
 Then determine how the discriminator reaches the data layer. This is the crux:
@@ -92,7 +92,7 @@ Locate: `**/jobs/**`, `**/workers/**`, `**/tasks/**`, `**/BackgroundService*`, `
 
 ### 5. Administrative, support, and internal endpoints
 
-Deliberately cross-tenant. Verify: are they authorisation-gated to an internal
+Deliberately cross-tenant. Verify: are they authorization-gated to an internal
 role, are they reachable from the public surface, and is their use audited?
 
 Locate: `admin`, `internal`, `support`, `impersonat`, `sudo`, `superuser`, `backoffice`, `/ops/`
@@ -144,7 +144,7 @@ columns:
   assigned a single ID; a later, deterministic step
   (`scripts/link_tenancy_findings.py`, run after Step 3f) fills this in for
   any row whose result reports an unscoped path, by matching your own cited
-  evidence against the finalised register. Never write anything but `—`
+  evidence against the finalized register. Never write anything but `—`
   here yourself.
 
 ### If unscoped paths were found
@@ -189,7 +189,7 @@ deprovisioning, and lifecycle code:
 
 Security questions:
 
-- Who can provision? Is it authenticated and authorised?
+- Who can provision? Is it authenticated and authorized?
 - Does deprovisioning actually delete data, or only flag it? Where does residual data live — backups, caches, search indices, vector stores, logs?
 - Can a suspended tenant still authenticate or reach data?
 - Is tenant deletion atomic across stores, or can it leave partial state?

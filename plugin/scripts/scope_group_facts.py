@@ -23,7 +23,7 @@ mechanically partitions two of `repo-facts.json`'s highest-volume,
 file/line-anchored ranked categories (`secret_candidates`,
 `high_risk_code_patterns` -- the two categories `scout_repo.py`'s own
 `--mode sampled`/`--content-scan-cap` already treat as the expensive ones)
-by which modelled component's `root_path` contains the candidate's `file`.
+by which modeled component's `root_path` contains the candidate's `file`.
 Every other category in `repo-facts.json` is passed through to every group
 unchanged (see "Why only two categories" below).
 
@@ -32,7 +32,7 @@ neither:
 
   - a group whose component's `root_path` is the longest matching prefix
     for that candidate's `file`, or
-  - the `unassigned` bucket, delivered to EVERY group, when no modelled
+  - the `unassigned` bucket, delivered to EVERY group, when no modeled
     component's `root_path` matches at all (a repo-root script, a directory
     Discovery did not carve into its own component, or a component that
     `group_components.py` excluded as test-only and so appears in no group).
@@ -343,8 +343,8 @@ def main(argv: list[str]) -> int:
             "partitioned_categories": categories,
             "basis": (
                 "each candidate's 'file' matched against the longest containing "
-                "modelled component root_path, then that component's group; a "
-                "candidate matching no modelled component is duplicated into "
+                "modeled component root_path, then that component's group; a "
+                "candidate matching no modeled component is duplicated into "
                 "every group's 'unassigned' bucket for this category rather than "
                 "dropped"
             ),

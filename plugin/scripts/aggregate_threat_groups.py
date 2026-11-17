@@ -18,7 +18,7 @@ Usage
 
 The script:
 
-1. Reads the per-group threat-model artefacts under
+1. Reads the per-group threat-model artifacts under
    ``<work_dir>/threat-groups/<name>/``.
 2. Verifies each group produced ``findings.json``, ``threat-model-summary.md`` and
    ``threat-model-manifest.json``.
@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
     # Predicted path for anchor_findings.py, which runs after this script. The
     # QA subagent will read the anchored file, not the raw aggregate.
     findings_anchored_path = work_dir / "findings-anchored.json"
-    # The QA subagent writes its human judgements here; qa_consolidate_findings.py
+    # The QA subagent writes its human judgments here; qa_consolidate_findings.py
     # reads it and produces the final findings.json.
     qa_decisions_path = work_dir / "qa-decisions.json"
 

@@ -3,7 +3,7 @@
 Domain vocabulary for this repository. Development context only — this file
 never ships to `plugin/`.
 
-## Review artefacts and consumers
+## Review artifacts and consumers
 
 **Review**:
 A single plugin run against a target repository, producing one Markdown
@@ -15,7 +15,7 @@ A human consuming the Markdown report, including its embedded diagrams.
 _Avoid_: consumer, user
 
 **Consumer**:
-A downstream process that reads plugin artefacts programmatically —
+A downstream process that reads plugin artifacts programmatically —
 `findings.json` directly, or the output of a bundled export script
 (SARIF, SBOM, work-item payloads, portfolio roll-up).
 _Avoid_: user, reader, pipeline
@@ -135,15 +135,15 @@ Dependency-vulnerability correlation happens in downstream consumers, not
 in the plugin.
 _Avoid_: dependency list, bill of materials
 
-**Deterministic** (artefact property):
+**Deterministic** (artifact property):
 Two runs over identical input produce byte-identical output. The weaker
 property — it says nothing about whether two *review runs* of the same
 repository state produce the same bytes.
 _Avoid_: reproducible, stable
 
-**Reproducible** (artefact property):
+**Reproducible** (artifact property):
 Byte-identical output across separate review runs of an unchanged
-repository state — stronger than deterministic; requires normalising
+repository state — stronger than deterministic; requires normalizing
 run-varying fields such as timestamps. The SBOM export targets this:
 `metadata.timestamp` is omitted so an unchanged dependency set yields an
 unchanged SBOM.
@@ -166,7 +166,7 @@ the `dependsOn` graph. Never `"false"` — an incomplete dependency graph
 cannot prove a package unused. It is *observed usage*, not runtime
 reachability (which needs call-graph analysis the plugin deliberately
 does not attempt — dep-scan's slicers own that tier downstream);
-scanners combine it with advisory data for prioritisation.
+scanners combine it with advisory data for prioritization.
 _Avoid_: used, in-use, exploited
 
 **Usage tiers** (`imports` vs `refs`):

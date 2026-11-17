@@ -20,7 +20,7 @@ is severe enough to block the pipeline. `Persisting`, `Resolved` and
 `Accepted` findings, `New` findings below High, and a
 `delta_summary.previous_missing` flag warn on stderr but never fail.
 
-`--report-status` points at either artefact the verdict lands in: the raw
+`--report-status` points at either artifact the verdict lands in: the raw
 report-QA audit manifest (`.work/report-qa-response.txt`, which carries a
 `- verdict: <PASS|PASS_WITH_DEFECTS|FAIL>` line) or the final Markdown
 report (the Appendix's "Outstanding QA Defects" block records it). A
@@ -93,7 +93,7 @@ def read_verdict(path: Path) -> str | None:
 
 def review_block_verdict(doc: dict) -> str | None:
     """Fallback: findings.json's review block carries no verdict under schema
-    3.0, but probe it so a future field is honoured without a script change."""
+    3.0, but probe it so a future field is honored without a script change."""
     review = doc.get("review")
     if not isinstance(review, dict):
         return None
@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--report-status",
         help="report-QA audit manifest (.work/report-qa-response.txt) or the "
-             "final Markdown report -- the artefact carrying the QA verdict",
+             "final Markdown report -- the artifact carrying the QA verdict",
     )
     args = ap.parse_args(argv)
 
@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         warn(f"report QA verdict is PASS_WITH_DEFECTS ({verdict_source}) -- "
              "see the report's Outstanding QA Defects; warning only")
     elif verdict is None:
-        warn("no machine-readable QA verdict found (no --report-status artefact "
+        warn("no machine-readable QA verdict found (no --report-status artifact "
              "and no verdict in findings.json's review block) -- quality-gate "
              "check skipped")
 

@@ -15,10 +15,10 @@ changelog: >
   v0.1.0 — Initial release.
 chains: []
 description: >
-  Step 3 of the security architecture review — threat modelling and findings
+  Step 3 of the security architecture review — threat modeling and findings
   register. Internal step invoked only by the security-architecture-review
   orchestrator with a generated task file; it cannot run without one. Does NOT
-  trigger on its own for general STRIDE, OWASP, or threat-modelling questions —
+  trigger on its own for general STRIDE, OWASP, or threat-modeling questions —
   use the parent `review` skill for those.
 agent: threat-model-subagent
 argument-hint: "<path-to-task-file>"
@@ -31,7 +31,7 @@ allowed-tools:
   - exec
 ---
 
-Run **Threat Modelling** (Step 3) for the security architecture review.
+Run **Threat Modeling** (Step 3) for the security architecture review.
 
 ## Input
 
@@ -44,7 +44,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `work_dir` | The only directory you may write to |
 | `repo_index_path` | `<work_dir>/repo-index.json` produced by `scout_repo.py` |
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts — the full, repo-wide file |
-| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`: it is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped), every other category unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimisation did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimisation, not a required input |
+| `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`: it is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped), every other category unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimization did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimization, not a required input |
 | `mode` | `"full"` or `"sampled"` |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `discovery_summary_path` | Step 1 output — the Architecture Discovery section |
@@ -63,7 +63,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 |---|---|
 | `section_file` | `<work_dir>/threat-model-summary.md` — the Markdown report section and Active Findings register |
 | `manifest_file` | `<work_dir>/threat-model-manifest.json` — the JSON handoff to the orchestrator |
-| `findings.json` | `<work_dir>/findings.json` — the register before IDs are finalised |
+| `findings.json` | `<work_dir>/findings.json` — the register before IDs are finalized |
 | `SR-PENDING-<suffix>-<random>` | Temporary finding ID you emit. `<suffix>` is `pending_id_suffix`. `<random>` is an 8-character alphanumeric value unique within the group. The orchestrator's consolidation replaces it with a content hash. |
 
 ## Reference files
@@ -126,14 +126,14 @@ The families are:
 
 1. Identity & Trust Establishment
 2. Boundary Enforcement
-3. Authorisation Decision
+3. Authorization Decision
 4. Input Validation & Type Safety
 5. Data Protection
 6. Output & Error Handling
 7. Availability & Resource Limits
 8. Audit & Non-Repudiation
 9. Pipeline & Build Integrity
-10. AI/Agentic Behaviour (where applicable)
+10. AI/Agentic Behavior (where applicable)
 
 Do not pad the narrative. A family with no evidenced finding is recorded once in the
 `### Framework Application` matrix, not as a "no issues" paragraph under each
@@ -154,10 +154,10 @@ fetch during the run:
 
 ## Procedure
 
-The subagent works as a senior application security and threat-modelling
+The subagent works as a senior application security and threat-modeling
 subject-matter expert. Be thorough in the analysis, but concise, sharp, and
 low-verbose in the prose: every sentence must either identify a threat, cite
-evidence, explain scoring or mitigation, or record a coverage gap.
+evidence, explain scoring or mitigation, or record a coverage gap. Use US English spelling.
 
 ### 1. Read the inputs
 
@@ -257,14 +257,14 @@ and move on. The subject families are:
 
 - Identity & Trust Establishment
 - Boundary Enforcement
-- Authorisation Decision
+- Authorization Decision
 - Input Validation & Type Safety
 - Data Protection
 - Output & Error Handling
 - Availability & Resource Limits
 - Audit & Non-Repudiation
 - Pipeline & Build Integrity
-- AI/Agentic Behaviour (where applicable)
+- AI/Agentic Behavior (where applicable)
 
 Follow the per-element and per-category prompts in the reference files rather than
 working from memory.
@@ -281,7 +281,7 @@ the finding scope:
 | Peers were not searched | Which peers were not searched and that the finding is a lower bound | `illustrative` |
 
 A finding that concedes it "may understate scope" without naming which peers were
-skipped cannot be prioritised (rule 6b).
+skipped cannot be prioritized (rule 6b).
 
 **Judge platform-enforced controls from Discovery's Deployment and Configuration
 Plane section.** A control that fails open on empty configuration whose effective
@@ -289,9 +289,9 @@ value is empty is *disabled* — a confirmed `A02:2025` finding, not an inferred
 A resource whose exposure property the repository never pins is a *drift* finding:
 say the repository does not pin it, and never assert the live value (rule 6c).
 
-**Entitlement and identity mismatches are authorisation findings** (rule 6d). An
+**Entitlement and identity mismatches are authorization findings** (rule 6d). An
 entitlement read from a header, body or query rather than a validated token is
-caller-controlled authorisation — `A01:2025`, usually Critical. Disabled issuer,
+caller-controlled authorization — `A01:2025`, usually Critical. Disabled issuer,
 audience, signature or lifetime validation is `A07:2025` with `T1078`. A token
 exchange returning a credential broader than the one presented is escalation by
 design; chain it with whatever that credential reaches.
@@ -370,7 +370,7 @@ checks below instead of ordering rows.
 - **Every `description` reads as narrative, not a restated title.** It is
   rendered directly into the register's own `Narrative` column (`Finding` is
   the bare title) — there is no separate narrative section left for it to
-  summarise into.
+  summarize into.
 - **Write boilerplate once per group.** One Framework Application matrix, one
   Pinned Reference Versions list, one scoring-approach paragraph, and one Evidence
   Log list.
@@ -394,7 +394,7 @@ the findings JSON in your response.
 
 ### Guardrails
 
-- **Never invent IDs, file paths, line numbers, or framework IDs.** Emit only `SR-PENDING-<pending_id_suffix>-<8-char-random>`; the orchestrator's consolidation scripts (`aggregate_threat_groups.py` to collect, the threat-model QA subagent to consolidate, `findings_state.py` to assign stable IDs) compute final IDs. Use exact ATLAS/OWASP/STRIDE IDs from the bundled catalogue.
+- **Never invent IDs, file paths, line numbers, or framework IDs.** Emit only `SR-PENDING-<pending_id_suffix>-<8-char-random>`; the orchestrator's consolidation scripts (`aggregate_threat_groups.py` to collect, the threat-model QA subagent to consolidate, `findings_state.py` to assign stable IDs) compute final IDs. Use exact ATLAS/OWASP/STRIDE IDs from the bundled catalog.
 - **Every claim must be cited.** Use `path:line` or `path#config.key`. If the claim is inferred, prefix it with `Inferred, not confirmed:` and state the nearest evidence.
 - **A caller-controlled dispatch surface's reachability trace is the DFD job's, not yours to redo.** `discovery-subagent.md` Part 2 (`skills/discovery/SKILL.md` step D10) requires the discovery subagent to trace at least one representative downstream consumer for any generic controller, service locator, message-directory lookup, or reflection-based routing surface, and to add the corresponding graph edge — done once, by the step that sees the whole repository, not independently re-derived by every per-group subagent whose scope happens to touch the same dispatcher. Scoring a finding for such a surface (typically `unauthenticated-entry-point` or `type-resolution-from-input`), cite `dfd_summary_path`'s flow narrative and the representative consumer it names rather than re-opening that consumer's code yourself. If `dfd_summary_path` has no resolved trace for it (a "potentially reaching..." hedge or a stated coverage gap instead), do not invent one — score on what is confirmed and name the unresolved reachability question in your own `coverage_gaps`.
 - **No network access.** Where a bundled reference is insufficient or past its `review-by` date, state the gap in the affected finding's rationale — this is not a separate manifest field; nothing downstream reads one.

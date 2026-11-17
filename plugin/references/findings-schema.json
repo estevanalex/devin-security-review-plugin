@@ -72,18 +72,18 @@
           "id": {
             "type": "string",
             "pattern": "^SR-[0-9a-f]{10}$",
-            "description": "Stable content-hash identifier (OUT-3). Derived from defect_class + primary evidence anchor (the schema-3.0 basis) -- excludes component, whose naming drifts run to run, and free-text title, which the QA subagent is expected to rewrite; either in the basis made IDs move and orphan baseline decisions. Findings sharing a defect class and anchor are disambiguated by a deterministic salt on the basis (sorted by normalised component, then title). Must be reproducible across runs; must not be a positional counter. TWO-STAGE CONTRACT: the per-group threat-model step emits 'SR-PENDING-<suffix>-<random>' and the QA subagent rewrites these to fresh 'SR-PENDING-*' IDs; neither satisfies this pattern because subagents cannot compute SHA-256. findings_state.py is the sole authority and always recomputes; it overrides any supplied value that does not match the hash. This pattern therefore applies to the final findings.json, after the ID step has run."
+            "description": "Stable content-hash identifier (OUT-3). Derived from defect_class + primary evidence anchor (the schema-3.0 basis) -- excludes component, whose naming drifts run to run, and free-text title, which the QA subagent is expected to rewrite; either in the basis made IDs move and orphan baseline decisions. Findings sharing a defect class and anchor are disambiguated by a deterministic salt on the basis (sorted by normalized component, then title). Must be reproducible across runs; must not be a positional counter. TWO-STAGE CONTRACT: the per-group threat-model step emits 'SR-PENDING-<suffix>-<random>' and the QA subagent rewrites these to fresh 'SR-PENDING-*' IDs; neither satisfies this pattern because subagents cannot compute SHA-256. findings_state.py is the sole authority and always recomputes; it overrides any supplied value that does not match the hash. This pattern therefore applies to the final findings.json, after the ID step has run."
           },
           "title": { "type": "string", "minLength": 8, "description": "Short imperative statement of the issue." },
           "component": {
             "type": "string",
-            "description": "Component or element from the Architecture Discovery inventory, for the Findings Register's Component cell. May be a composite display string ('X and N peers') when scope.kind is 'exhaustive' across several components -- see 'components' for the exact, matchable list that composite string summarises."
+            "description": "Component or element from the Architecture Discovery inventory, for the Findings Register's Component cell. May be a composite display string ('X and N peers') when scope.kind is 'exhaustive' across several components -- see 'components' for the exact, matchable list that composite string summarizes."
           },
           "components": {
             "type": "array",
             "items": { "type": "string" },
             "minItems": 1,
-            "description": "Every component this finding is attributed to, each an exact name from component-groups.json/the Architecture Discovery inventory -- never a composite or summarised string. Used by scripts/list_assessed_without_findings.py to compute which assessed components carry no finding, so that section is a mechanical set-difference rather than a free-text claim. Optional for backward compatibility with findings.json files written before this field existed; when absent, the coverage script falls back to treating the bare 'component' string as a single (possibly non-matching) name and records the fallback count rather than silently assuming full coverage."
+            "description": "Every component this finding is attributed to, each an exact name from component-groups.json/the Architecture Discovery inventory -- never a composite or summarized string. Used by scripts/list_assessed_without_findings.py to compute which assessed components carry no finding, so that section is a mechanical set-difference rather than a free-text claim. Optional for backward compatibility with findings.json files written before this field existed; when absent, the coverage script falls back to treating the bare 'component' string as a single (possibly non-matching) name and records the fallback count rather than silently assuming full coverage."
           },
           "defect_class": {
             "type": "string",
@@ -231,7 +231,7 @@
               "impact": { "type": "string", "minLength": 20 },
               "asset_id": {
                 "type": ["string", "null"],
-                "description": "ID of the asset (arch-graph.json assets[].id) this impact statement is anchored to. An impact claim naming no asset fails the QA gate -- 'exposes sensitive data' is not verifiable without saying which asset and what it is worth. Null is permitted only for a finding with no data-asset consequence (e.g. a pure availability or integrity defect against infrastructure with no modelled asset) and the rationale text must say so explicitly rather than leaving the reader to infer it."
+                "description": "ID of the asset (arch-graph.json assets[].id) this impact statement is anchored to. An impact claim naming no asset fails the QA gate -- 'exposes sensitive data' is not verifiable without saying which asset and what it is worth. Null is permitted only for a finding with no data-asset consequence (e.g. a pure availability or integrity defect against infrastructure with no modeled asset) and the rationale text must say so explicitly rather than leaving the reader to infer it."
               },
               "graph_node": {
                 "type": ["string", "null"],
@@ -289,7 +289,7 @@
     },
     "attack_paths": {
       "type": "array",
-      "description": "Attack paths: chains of steps, each citing an existing finding ID, that a canonical actor (references/threat-actors.md) can walk to reach a modelled asset. Optional -- an empty array or absent field means no multi-step chain was confirmed, which is a legitimate outcome, not a gap, provided the threat-model QA subagent evaluated chains while correlating findings (see the coverage-honesty rules in the agent profiles and references/report-template.md). A dangling reference (an id or asset_id here matching nothing in findings[] or arch-graph.json assets[]) fails the QA gate (Phase 9).",
+      "description": "Attack paths: chains of steps, each citing an existing finding ID, that a canonical actor (references/threat-actors.md) can walk to reach a modeled asset. Optional -- an empty array or absent field means no multi-step chain was confirmed, which is a legitimate outcome, not a gap, provided the threat-model QA subagent evaluated chains while correlating findings (see the coverage-honesty rules in the agent profiles and references/report-template.md). A dangling reference (an id or asset_id here matching nothing in findings[] or arch-graph.json assets[]) fails the QA gate (Phase 9).",
       "items": {
         "type": "object",
         "required": ["id", "actor", "steps", "terminal_asset_id", "blast_radius", "cheapest_break"],

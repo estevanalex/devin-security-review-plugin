@@ -86,7 +86,7 @@ targetedly for these patterns:
 
 ## File locations worth targeted inspection
 
-The table below is a starter list, not an exhaustive catalogue. Enumerate the
+The table below is a starter list, not an exhaustive catalog. Enumerate the
 equivalent files for every technology in the repository — package feeds, source
 registries, dependency manifests, and build-tool configs often carry credentials
 (`ClearTextPassword`, `_authToken`, `<password>`, `apiKey`, `pat`, `token`, or
@@ -147,7 +147,7 @@ Rules:
 
 - Enumerate the scopes a key defines. A wildcard (`*`, `default`, `all`) with **no** narrower production override applies to production.
 - Never classify by value appearance alone. `Placeholder` requires that no deployed scope resolves to it.
-- Where a sibling key in the same file *does* use a secret indirection (`#SECRET{...}`, key vault, env var) but this one does not, say so — the mechanism exists and was not used, which raises severity and removes the "no better option" defence.
+- Where a sibling key in the same file *does* use a secret indirection (`#SECRET{...}`, key vault, env var) but this one does not, say so — the mechanism exists and was not used, which raises severity and removes the "no better option" defense.
 - Where the effective scope genuinely cannot be determined, use **Live — unknown** and state what you checked. Never default to `Placeholder` to resolve doubt: the cost of over-reporting is a reader's minute, and the cost of under-reporting is an unrotated production credential.
 - Cite the line of the **scope entry** you judged, not just the key name, so the reader can check the resolution themselves.
 

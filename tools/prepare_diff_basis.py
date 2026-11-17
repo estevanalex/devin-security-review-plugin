@@ -56,7 +56,7 @@ DEFAULT_CORPORA_DIR = REPO_ROOT / "evaluation" / "corpora"
 DEFAULT_TAG = "eval-diff-basis"
 FALLBACK_FILE_COUNT = 5
 
-# Anchor/path normalisation delegates to findings_state.py — the sole
+# Anchor/path normalization delegates to findings_state.py — the sole
 # authority (same convention as measure_id_stability.py). This also fixes a
 # real bug: the previous local copy used ``lstrip("./")``, which ate the
 # leading dot of dot-directories ('.github/workflows/x.yml' -> 'github/...')

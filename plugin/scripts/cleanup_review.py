@@ -10,7 +10,7 @@ It also removes the guard's probe-receipt directory
 (``~/.devin/sec-review/exec-calls.log``) — per-run telemetry that is only
 meaningful while a review is armed. Removal is best-effort: a failure to
 clear telemetry never fails the cleanup, since the sentinel is the
-load-bearing artefact.
+load-bearing artifact.
 """
 
 import argparse

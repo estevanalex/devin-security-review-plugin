@@ -174,7 +174,7 @@ def _touch_activity(sentinel: dict) -> None:
 
     Same contract as ``hook_guard._touch_activity``: any delivered exec
     call is proof the review is alive, so the sentinel TTL bounds
-    inactivity, not total session age. Never changes telemetry behaviour.
+    inactivity, not total session age. Never changes telemetry behavior.
     """
     try:
         last_str = sentinel.get("last_activity") or sentinel.get("started")

@@ -14,10 +14,10 @@ start (guard probe: sentinel plus a hook receipt for the session) and aborts
 when it cannot. A review driven by a hosted CI runner is outside
 that surface — honest options are a **self-hosted agent** where the Devin CLI
 runs as a local agent with the plugin installed, or a pipeline that consumes
-`findings.json` produced by a review run elsewhere (the artefact is portable;
+`findings.json` produced by a review run elsewhere (the artifact is portable;
 only the run itself carries the surface constraint). On an unsupported
 surface the run now stops with a guard-probe error instead of proceeding
-unguarded — that abort is the designed behaviour, not a bug to retry around.
+unguarded — that abort is the designed behavior, not a bug to retry around.
 
 `ci_gate.py` and `export_sarif.py` are plain stdlib-Python consumers of
 `findings.json`, and `export_sbom.py` is the same kind of emit-only
@@ -72,7 +72,7 @@ stage).
 |---|---|
 | `0` | Gate passed. |
 | `1` | Gate failed: the report QA verdict is `FAIL`, **or** at least one finding with `status` `New` is rated Critical or High. |
-| `2` | An input could not be read or parsed — fail the step and investigate; a gate that could not read its inputs has made no judgement. |
+| `2` | An input could not be read or parsed — fail the step and investigate; a gate that could not read its inputs has made no judgment. |
 
 Everything else warns on stderr and never fails: `Persisting`, `Resolved`
 and `Accepted` findings, `New` findings below High, a `PASS_WITH_DEFECTS`
@@ -105,7 +105,7 @@ checkout root via `originalUriBaseIds.SRCROOT`; omit it when the consumer
 resolves relative URIs itself. Attack paths are report-only — no clean SARIF
 representation exists — and the exporter reports the skipped count.
 
-- **Azure DevOps** publishes the `.sarif` file as a build artefact
+- **Azure DevOps** publishes the `.sarif` file as a build artifact
   (`PublishBuildArtifacts@1`) for downstream tooling; Microsoft Defender for
   DevOps consumes SARIF directly where it is enabled.
 - **GitHub code scanning** consumes the same file via
@@ -149,7 +149,7 @@ an existing CycloneDX BOM (its `--bom-dir` workflow accepts the `.cdx.json`
 this script emits) as well as scanning the repository directly with
 cdxgen, adds code-level reachability for supported ecosystems, and emits
 VDR / CSAF-VEX attestations. The `sec-review:reachable`/`sec-review:usage`
-properties and `evidence.occurrences` are the prioritisation input:
+properties and `evidence.occurrences` are the prioritization input:
 combine them with dep-scan's advisory data and slicer reachability so
 "vulnerable AND actually called" outranks "vulnerable but merely
 imported" outranks "vulnerable but never referenced" — the plugin
@@ -194,7 +194,7 @@ steps:
 ```
 
 Gate first, then export and publish under `succeededOrFailed()` — a failed
-gate is exactly when the artefacts are most needed. The full report,
-`findings.json` and `findings.sarif` publish as one artefact so the triage
+gate is exactly when the artifacts are most needed. The full report,
+`findings.json` and `findings.sarif` publish as one artifact so the triage
 loop (`/security-architecture-review:triage`) can pick the register up from
 the download.

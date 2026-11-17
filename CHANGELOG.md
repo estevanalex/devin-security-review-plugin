@@ -47,7 +47,7 @@
   the used-package dependency closure `sec-review:reachable` —
   positive signal only, never a "false" that an incomplete dep graph
   cannot prove. Downstream scanners combine this with advisory data
-  and slicer reachability for vulnerable-and-referenced prioritisation.
+  and slicer reachability for vulnerable-and-referenced prioritization.
   Recorded in `decisions.md` §20.
 - **SBOM reproducibility and dependency-classification accuracy.**
   `export_sbom.py` no longer emits `metadata.timestamp`, so two runs
@@ -66,7 +66,7 @@
   Recorded in `decisions.md` §19.
 - **Free-model profiles.** Every shipped `model:` declaration now uses a
   free SWE-2 family tier: `swe-2-max` for the review orchestrator,
-  discovery, per-group threat modelling and threat-model QA; and
+  discovery, per-group threat modeling and threat-model QA; and
   `swe-2-flash-max` for report QA and the `triage` skill. The previous
   `gpt-5.6-luna-high` / `gpt-5.6-terra-medium` / `sonnet` mix is removed —
   no paid model is required to run the plugin. Recorded in `decisions.md`
@@ -75,7 +75,7 @@
   support the key (CFG005 warning, silently ignored), so the deny lists
   were never enforced. Tool restraint remains via `allowed-tools` and
   the profiles' prose rules; the repo validator now checks only the
-  fetch-access prohibition the platform actually honours. Recorded in
+  fetch-access prohibition the platform actually honors. Recorded in
   `decisions.md` §16.
 - **Write-guard hardening batch.** `preflight.py` now verifies the
   review namespace resolves inside the repository before creating it —
@@ -113,16 +113,16 @@
   surfaced in Scope and Context; the report template states the
   git-tracked-files scope bound; `diff-scope.json` gains a
   `changed_components` union that widens `in_diff_scope` to component
-  membership (#24). `finalize_report.py` adds a labelled-heuristic
+  membership (#24). `finalize_report.py` adds a labeled-heuristic
   detection tri-state roll-up plus the cryptographic-properties
   not-assessed sentence to Coverage (#27). Recorded in `decisions.md`
   §18; issues #20, #22–#24, #26, #27.
 
-## v0.2.0 — Findings quality, self-protection and evaluation rigour
+## v0.2.0 — Findings quality, self-protection and evaluation rigor
 
 Second release of the `security-architecture-review` Devin CLI plugin: the
 approved 0.2.0 improvement batch — SBOM export, findings-quality
-improvements, self-protection hardening and evaluation rigour.
+improvements, self-protection hardening and evaluation rigor.
 
 - **SBOM export.** `export_sbom.py` is a fifth bundled consumer: a
   read-only transform of `.work/arch-graph.json` `package` nodes to a
@@ -190,13 +190,13 @@ improvements, self-protection hardening and evaluation rigour.
 ## v0.1.0 — Initial release
 
 First release of the `security-architecture-review` Devin CLI plugin: a
-static, design-time security architecture review and threat-modelling pass
+static, design-time security architecture review and threat-modeling pass
 against a target repository.
 
 - **Driver-orchestrated pipeline.** `scripts/sec_review.py` is the single
   entry point (`init`/`next`/`done`/`status`/`run`/`scripts`) emitting typed
   actions executed by a thin `review` skill loop; state lives in
-  `driver-state.json` plus artefact probes, so interrupted runs resume, with
+  `driver-state.json` plus artifact probes, so interrupted runs resume, with
   driver-detected recovery for missing subagent output, starved groups and
   missing consolidated findings.
 - **Four-subagent roster.** `discovery-subagent` (Architecture Discovery +

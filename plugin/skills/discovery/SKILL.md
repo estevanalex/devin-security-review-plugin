@@ -75,7 +75,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 
 ## Scope handling
 
-| Mode | Behaviour |
+| Mode | Behavior |
 |---|---|
 | `full`, empty `file_scope` | Inspect broadly, manifest-first |
 | `full`, non-empty `file_scope` | Restrict to those files |
@@ -195,7 +195,7 @@ Example component entry for the manifest:
 ```json
 {
   "name": "Order API",
-  "service": "fulfilment",
+  "service": "fulfillment",
   "type": "web-api",
   "root_path": "src/api",
   "entry_point": "src/api/server.ts:42"
@@ -259,7 +259,7 @@ that one live finding, per profile rule 5a — never publish both.
 ### 3. Deployment and configuration plane
 
 Follow `deployment-and-config-plane.md`. Inventorying a pipeline or deploy script is
-not reviewing it — these artefacts declare controls the platform enforces, and the
+not reviewing it — these artifacts declare controls the platform enforces, and the
 declaration is in the repository.
 
 Three checks, each producing a table:
@@ -278,7 +278,7 @@ Watch for a late empty assignment overriding an earlier vault reference; it read
 
 Then follow `entitlement-and-identity.md` for four more tables:
 
-4. **Entitlement reconciliation.** Harvest entitlement tokens from code (policy names, roles, scopes, claim reads) and from declarations (app config, IaC identity resources, pipeline variables, K8s RBAC, committed IdP manifests), then reconcile. Report **both** directions — enforced but never granted, and granted but never checked — plus name near-misses, which usually mean the check never matches. Also check the comparison mechanism: substring matching on scopes, case sensitivity, empty allowlist treated as permit, and **entitlements read from a header, body or query rather than a validated token** (caller-controlled authorisation, `A01:2025`).
+4. **Entitlement reconciliation.** Harvest entitlement tokens from code (policy names, roles, scopes, claim reads) and from declarations (app config, IaC identity resources, pipeline variables, K8s RBAC, committed IdP manifests), then reconcile. Report **both** directions — enforced but never granted, and granted but never checked — plus name near-misses, which usually mean the check never matches. Also check the comparison mechanism: substring matching on scopes, case sensitivity, empty allowlist treated as permit, and **entitlements read from a header, body or query rather than a validated token** (caller-controlled authorization, `A01:2025`).
 5. **Token validation.** Per token-accepting surface: issuer, audience, signing-key source, signature, lifetime, clock skew — and any switch explicitly disabling one (`ValidateAudience = false`, `verify_signature: False`, `InsecureSkipVerify`, `rejectUnauthorized: false`).
 6. **Identity inventory.** Workload identities and what each can reach, shared versus per-service credentials, token-exchange and on-behalf-of endpoints (what authenticates the exchange, and whether the returned credential is narrower), and trust anchors asserted by something outside the code.
 7. **Declared exposure from documentation.** Runbooks, ADRs and READMEs are evidence of intent. Grep for `public`, `anonymous`, `no auth`, `full access`, `temporar`, `bypass`. Mark each corroborated, contradicted (architectural drift — log it) or unverifiable (a platform assumption, quoted).
@@ -289,7 +289,7 @@ blank "not reviewed" entry, and it is what the Appendix draws on. Where one side
 an entitlement reconciliation lives outside the repository, it belongs here too —
 that is coverage, not a finding.
 
-If the repository has no deployment artefacts, state that and give the globs you
+If the repository has no deployment artifacts, state that and give the globs you
 searched — an absence claim needs its method.
 
 ### 4. Trust-boundary diagram (OUT-10)
@@ -501,15 +501,15 @@ rather than re-walking the lists.
 
 In `sampled` mode or under a non-empty `file_scope`, trace only the flows in
 scope. State what you did not trace in `coverage_gaps`. An inferred flow is fine
-if labelled `Inferred, not confirmed` and `verified: false`.
+if labeled `Inferred, not confirmed` and `verified: false`.
 
-### D3. Categorised flows (OUT-10)
+### D3. Categorized flows (OUT-10)
 
 Document one flow per **category**, not per occurrence, using the detection
 questions in `flow-categories.md`:
 
 - Authentication
-- Authorisation
+- Authorization
 - API consumption / CRUD
 - MFE / shared runtime
 - Realtime and async
@@ -520,13 +520,13 @@ Each flow annotates source, destination, protocol, data classification, and ever
 trust boundary crossed with its enforcing control, class, and citation. Where a flow
 corresponds to a `security_finding_candidate`, add the `candidate_id` to the flow's
 `candidate_ids` and the narrative note; do not assign a likelihood or impact — that
-happens in threat modelling, and do not add it to the Mermaid diagram.
+happens in threat modeling, and do not add it to the Mermaid diagram.
 
 Where one endpoint deviates from its category's pattern, that deviation is the
 finding — name it specifically.
 
 Do not skip realtime and async paths (SignalR, WebSockets, SSE, message
-consumers). For push channels, state whether authorisation is enforced
+consumers). For push channels, state whether authorization is enforced
 per-subscription, not just per-connection.
 
 ### D4. Classify every boundary
@@ -569,7 +569,7 @@ trust boundary and answer explicitly, with citations:
 1. What can trigger a production deployment
 2. Whether the pipeline can reach production secrets, and which
 3. Whether an untrusted contributor can influence a privileged job
-4. Whether artefact integrity is verified between build and deploy
+4. Whether artifact integrity is verified between build and deploy
 5. Whether migrations run with elevated privileges, and from where
 
 Also cover build, deploy, schema migration, and logging flows.
@@ -584,10 +584,10 @@ Distinct from inbound webhooks. Per destination: purpose, **data classification
 crossing the boundary**, authentication, TLS verification, timeout, retry.
 
 Check specifically whether TLS verification is ever disabled, and whether any
-outbound URL derives from user input (SSRF — flag for threat modelling).
+outbound URL derives from user input (SSRF — flag for threat modeling).
 
 Call out AI/LLM provider calls explicitly: classified data reaching a model
-provider crosses an organisational boundary.
+provider crosses an organizational boundary.
 
 ### D8. Write the DFD section and finish the manifest
 

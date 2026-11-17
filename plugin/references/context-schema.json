@@ -11,7 +11,7 @@
 
     "fields": {
       "type": "object",
-      "description": "Business context fields. Each carries {value, source, evidence}. Additional application-specific fields may be added by a reviewer; the four listed here are the required minimum for asset/actor modelling to function.",
+      "description": "Business context fields. Each carries {value, source, evidence}. Additional application-specific fields may be added by a reviewer; the four listed here are the required minimum for asset/actor modeling to function.",
       "required": ["application_type", "exposure", "operators", "data_classes"],
       "additionalProperties": {
         "type": "object",
@@ -46,11 +46,11 @@
         },
         "operators": {
           "type": "object",
-          "description": "Who runs this: the reviewed organisation itself, a customer's own infrastructure (on-prem/BYO-cloud), or a third party (managed/reseller). Affects whose responsibility a finding's remediation is, and whether 'declared only, platform enforces it' (the plugin's coverage-honesty rules) is even answerable within this review's scope."
+          "description": "Who runs this: the reviewed organization itself, a customer's own infrastructure (on-prem/BYO-cloud), or a third party (managed/reseller). Affects whose responsibility a finding's remediation is, and whether 'declared only, platform enforces it' (the plugin's coverage-honesty rules) is even answerable within this review's scope."
         },
         "data_classes": {
           "type": "object",
-          "description": "Value should be an array of data classification strings (e.g. ['pii', 'payment', 'credentials']), consistent with the vocabulary used in arch-graph-schema.json's assets[].data_classes and findings-schema.json's evidence[].data_class. This is the seed set; Discovery may find additional classes not yet in context.json -- see 'diverging fields' behaviour below."
+          "description": "Value should be an array of data classification strings (e.g. ['pii', 'payment', 'credentials']), consistent with the vocabulary used in arch-graph-schema.json's assets[].data_classes and findings-schema.json's evidence[].data_class. This is the seed set; Discovery may find additional classes not yet in context.json -- see 'diverging fields' behavior below."
         },
         "assets": {
           "type": "object",
@@ -77,7 +77,7 @@
                   "criticality": {
                     "type": "string",
                     "enum": ["crown-jewel", "standard", "low"],
-                    "description": "Optional human-declared business criticality for this asset. Deliberately NOT high|medium|low -- those words already mean risk ratings in references/risk-matrix.md, and reusing them would collide two different signals. Feeds Impact reasoning in the threat-model/QA passes and the report narrative only; it is never emitted into findings.json. Absent means no criticality adjustment (the pre-field behaviour). 'standard' is equivalent to absent for scoring purposes but records that a human assessed the asset."
+                    "description": "Optional human-declared business criticality for this asset. Deliberately NOT high|medium|low -- those words already mean risk ratings in references/risk-matrix.md, and reusing them would collide two different signals. Feeds Impact reasoning in the threat-model/QA passes and the report narrative only; it is never emitted into findings.json. Absent means no criticality adjustment (the pre-field behavior). 'standard' is equivalent to absent for scoring purposes but records that a human assessed the asset."
                   }
                 }
               }

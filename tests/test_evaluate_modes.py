@@ -200,7 +200,7 @@ def test_diff_happy_path() -> None:
         result.recall_out_of_scope
     assert result.hard_gate_passed(), [
         c for c in result.mode_checks if not c["ok"]]
-    for name in ("review.mode", "diff_scope.artefact", "diff_scope.basis",
+    for name in ("review.mode", "diff_scope.artifact", "diff_scope.basis",
                  "diff_scope.excluded_components",
                  "diff_scope.carry_forward",
                  "diff_scope.no_new_outside_diff",
@@ -213,7 +213,7 @@ def test_diff_happy_path() -> None:
 def test_diff_missing_scope_artefact_fails() -> None:
     result = evaluate.score(CORPUS, _diff_data(), diff_scope=None,
                             previous=DIFF_PREVIOUS)
-    check = _mode_check(result, "diff_scope.artefact")
+    check = _mode_check(result, "diff_scope.artifact")
     assert check is not None and not check["ok"], check
     assert not result.hard_gate_passed()
 
@@ -310,7 +310,7 @@ def test_diff_carried_ids_inconsistent_fails() -> None:
 
 def test_diff_missing_previous_on_rerun_fails() -> None:
     # delta_summary.is_rerun means the run saw a previous register, so the
-    # documented sibling artefact previous-findings.json must exist — its
+    # documented sibling artifact previous-findings.json must exist — its
     # absence leaves carry-forward unverifiable and fails the hard gate.
     result = evaluate.score(CORPUS, _diff_data(), diff_scope=DIFF_SCOPE,
                             previous=None, report_text=_report_diff())
@@ -432,12 +432,12 @@ def test_sampled_without_report_warns_not_fails() -> None:
     data = _findings_doc(SAMPLED_FINDINGS, mode="sampled")
     result = evaluate.score(CORPUS, data, report_text=None)
     assert result.hard_gate_passed()
-    assert any("no report artefact" in w for w in result.warnings), \
+    assert any("no report artifact" in w for w in result.warnings), \
         result.warnings
 
 
 # ---------------------------------------------------------------------------
-# Full-mode regression: unchanged behaviour
+# Full-mode regression: unchanged behavior
 # ---------------------------------------------------------------------------
 def test_full_mode_unchanged() -> None:
     data = _findings_doc(SAMPLED_FINDINGS, mode="full")
@@ -450,7 +450,7 @@ def test_full_mode_unchanged() -> None:
 
 
 # ---------------------------------------------------------------------------
-# CLI / sibling-artefact resolution
+# CLI / sibling-artifact resolution
 # ---------------------------------------------------------------------------
 def _write_dir_bundle(root: Path, data: dict, scope: dict,
                       previous: dict, report: str) -> Path:
@@ -489,7 +489,7 @@ def test_cli_diff_run_fails_without_scope() -> None:
              "--findings", str(findings_path)],
             capture_output=True, text=True)
         assert proc.returncode == 1, proc.stdout + proc.stderr
-        assert "diff_scope.artefact" in proc.stdout, proc.stdout
+        assert "diff_scope.artifact" in proc.stdout, proc.stdout
 
 
 def test_mode_result_dir_regex() -> None:

@@ -1,14 +1,14 @@
-# Security Architecture Review & Threat Modelling Plugin
+# Security Architecture Review & Threat Modeling Plugin
 
 | | | |
 |---|---|---|
 | Plugin | `security-architecture-review` | 0.3.1 |
-| Purpose | Static, design-time security architecture review and threat modelling | |
+| Purpose | Static, design-time security architecture review and threat modeling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams, plus optional SARIF, CycloneDX SBOM, Azure Boards payloads and portfolio roll-up exports | |
 
 ## Why this plugin?
 
-Manual security architecture reviews are expensive, inconsistent and hard to repeat. This Devin CLI plugin automates an **evidence-grounded Security Architecture Review & Threat Modelling** pass against a target repository. It does not modify the target repository, execute its code, or touch live environments.
+Manual security architecture reviews are expensive, inconsistent and hard to repeat. This Devin CLI plugin automates an **evidence-grounded Security Architecture Review & Threat Modeling** pass against a target repository. It does not modify the target repository, execute its code, or touch live environments.
 
 ## What it delivers
 
@@ -18,23 +18,23 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - Scored, citation-backed findings and repo-state-aware mitigations carrying detection guidance.
 - Stack-agnostic discovery guided by a security-control taxonomy, surfacing pre-verified risk candidates for the DFD and threat-model steps.
 - Evidence-first data-flow tracing: flows are read and verified before being drawn, repeated endpoints are sampled as groups, and upstream findings are carried on flows without appearing in the diagrams.
-- Threat modelling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
+- Threat modeling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
 - A deterministic `repo-index.json` plus a `repo-facts.json` produced by `scout_repo.py` that gives every subagent a verified inventory and a starting set of security-relevant facts (secret candidates, credentials, unpinned dependencies, IaC exposure keys, runtime settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files).
-- Always-multi-group threat modelling: even single-component repositories get a per-group run. Discovery, DFD, per-group threat modelling and threat-model QA consolidation run on `swe-2-max`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then the `swe-2-max` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned. All shipped profiles use free SWE-2 family models — no paid model is required.
+- Always-multi-group threat modeling: even single-component repositories get a per-group run. Discovery, DFD, per-group threat modeling and threat-model QA consolidation run on `swe-2-max`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then the `swe-2-max` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned. All shipped profiles use free SWE-2 family models — no paid model is required.
 - Interactive DFD review (`--interactive`).
 - Diff-scoped reviews (`--since [<ref>]`) that derive only new findings from changed files while discovery still describes the whole repository, and explicit sampled coverage (`--sampled`) for large repositories.
 - A fail-loud guard-arming probe: the run aborts rather than proceed unverified when the write guard cannot be confirmed armed on the current surface, and exec-tool calls are counted and disclosed in the report's coverage section.
 - A `triage` skill that records accept-risk / false-positive / resolved decisions — each with reason, owner and date — into the user-owned `baseline.json`, append-only and never overwriting a recorded decision.
-- Deterministic finalisation and QA scripts (`finalize_report.py`, `repair_citations.py`, `sort_findings.py`, `list_assessed_without_findings.py`) keep report assembly and stable ID assignment reproducible.
+- Deterministic finalization and QA scripts (`finalize_report.py`, `repair_citations.py`, `sort_findings.py`, `list_assessed_without_findings.py`) keep report assembly and stable ID assignment reproducible.
 - Git-history secret scanning with default caps (`scan_history.py`).
 - Deterministic deployment/config hygiene signals (`scan_hygiene.py`) — CI/CD supply-chain posture, package-manager controls, env defaults, framework hardening and bounded-state heuristics — feeding discovery's deep sweep alongside per-bug-class SAST checklists.
-- Downstream export scripts covering every artefact a pipeline needs: `findings.json` → SARIF 2.1.0, Azure Boards work-item payloads and a cross-repo portfolio roll-up; `.work/arch-graph.json` → a CycloneDX 1.5 SBOM of the reviewed third-party package inventory for vulnerability scanners.
+- Downstream export scripts covering every artifact a pipeline needs: `findings.json` → SARIF 2.1.0, Azure Boards work-item payloads and a cross-repo portfolio roll-up; `.work/arch-graph.json` → a CycloneDX 1.5 SBOM of the reviewed third-party package inventory for vulnerability scanners.
 
 ## Who it is for
 
 - Security architects and AppSec reviewers needing a repeatable first-pass architecture review.
 - Engineering teams who want to self-assess design before release or after a significant change.
-- Compliance and audit consumers who need a structured, version-controlled artefact.
+- Compliance and audit consumers who need a structured, version-controlled artifact.
 
 ## Quick install
 
@@ -112,7 +112,7 @@ See [`docs/extending.md`](docs/extending.md) for the full contributor guide.
 - [`docs/index.md`](docs/index.md) — documentation index
 - [`docs/install.md`](docs/install.md) — prerequisites and installation
 - [`docs/usage.md`](docs/usage.md) — commands, flags and console output
-- [`docs/output-and-artefacts.md`](docs/output-and-artefacts.md) — generated files and report structure
+- [`docs/output-and-artifacts.md`](docs/output-and-artifacts.md) — generated files and report structure
 - [`docs/plugin-structure.md`](docs/plugin-structure.md) — subagents, pipeline and scripts
 - [`docs/scripts.md`](docs/scripts.md) — purpose, data flow and output schema for every script
 - [`docs/reviewing-platform-controls.md`](docs/reviewing-platform-controls.md) — three-tier control review

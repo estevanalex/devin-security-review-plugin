@@ -22,7 +22,7 @@ files, which only works when both files were produced under the SAME ID
 basis. After a basis change (v1 -> v2 -> v3), stored IDs from older runs
 are not comparable at all -- the ~7% (5/72) measurement that motivated the
 schema-3.0 rebase was taken on the v2 basis and says nothing about whether
-`defect_class | file-anchor` actually stabilised IDs.
+`defect_class | file-anchor` actually stabilized IDs.
 
 This tool closes that gap WITHOUT re-running the pipeline: it feeds each
 run's findings.json through ``plugin/scripts/findings_state.py`` -- the
@@ -44,7 +44,7 @@ What is compared
 ----------------
 * ``findings[].id`` -- the stable ``SR-`` IDs (recomputed).
 * ``attack_paths[].id`` -- the ``AP-`` IDs (recomputed from resolved step
-  finding IDs, so they stabilise only if the underlying findings do).
+  finding IDs, so they stabilize only if the underlying findings do).
 * Per-(defect_class, anchor) basis groups: how many bases were observed in
   BOTH runs and how many produced identical ID *sets*. This separates "the
   same defect got a different ID" (basis instability -- the thing the rebase
@@ -71,7 +71,7 @@ RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 FINDINGS_STATE = REPO_ROOT / "plugin" / "scripts" / "findings_state.py"
 
 # findings_state.py is the sole ID authority; importing it (read-only use of
-# its normalisation helpers) keeps this tool's basis key byte-identical to
+# its normalization helpers) keeps this tool's basis key byte-identical to
 # the one the plugin hashes. The recompute itself always goes through the
 # script as a subprocess so collision salting and attack-path IDs are
 # produced by the real code path, not a re-implementation.

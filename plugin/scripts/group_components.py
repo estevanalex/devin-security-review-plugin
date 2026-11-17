@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Split the discovery manifest component inventory into modelling groups.
+"""Split the discovery manifest component inventory into modeling groups.
 
 Usage
 -----

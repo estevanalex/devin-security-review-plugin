@@ -36,7 +36,7 @@ Consistent shapes let a reader parse the diagram without a legend.
 | Process / service | `S(["auth service"])` | Stadium |
 | Data store | `D[(database)]` | Cylinder |
 | Queue / topic | `Q[/"order events"/]` | Parallelogram |
-| Decision / policy check | `P{"authorised?"}` | Diamond |
+| Decision / policy check | `P{"authorized?"}` | Diamond |
 | Trust boundary | `subgraph name["title"] ... end` | Bounding box |
 
 **Shape delimiters are fixed tokens — never add extra escaping inside them.**

@@ -20,7 +20,7 @@ Why this exists
 The `threat-model-qa-subagent` was producing an ad-hoc `write_outputs.py` helper
 that hardcoded finding drops, rewrites, and IDs. This script replaces that
 ad-hoc curation with a deterministic, testable consolidation step. The QA
-subagent is still responsible for the judgement calls (rejections, correlations,
+subagent is still responsible for the judgment calls (rejections, correlations,
 rewrites, attack-path confirmation), but it expresses them as a JSON
 `qa-decisions` file and this script applies them mechanically.
 
@@ -65,7 +65,7 @@ Input contracts
   }
 
 When `--qa-decisions` is absent, no findings are dropped or rewritten; the
-script only normalises pending IDs and ensures required fields are present.
+script only normalizes pending IDs and ensures required fields are present.
 
 Output contracts
 ----------------
@@ -111,7 +111,7 @@ _TITLE_STOP = {
 
 
 def _title_tokens(title) -> set:
-    """Normalised title word set -- mirrors aggregate_threat_groups.py."""
+    """Normalized title word set -- mirrors aggregate_threat_groups.py."""
     return {
         w for w in re.split(r"[^a-z0-9]+", str(title or "").lower())
         if w and w not in _TITLE_STOP
@@ -324,7 +324,7 @@ def _normalise_finding(finding: dict, index: int) -> tuple[str | None, dict]:
     finding.setdefault("effort", "M")
     finding.setdefault("status", "New")
     finding.setdefault("inferred", False)
-    # Normalise scope so a partially-written scope object cannot sneak through
+    # Normalize scope so a partially-written scope object cannot sneak through
     # with non-integer counts or a missing kind.
     scope = finding.get("scope") if isinstance(finding.get("scope"), dict) else {}
     if "kind" not in scope:
@@ -552,10 +552,10 @@ def main(argv: list[str] | None = None) -> int:
     # Remove non-dicts.
     findings = [f for f in findings if isinstance(f, dict)]
 
-    # Deterministic exact-duplicate merge: same normalised title tokens,
+    # Deterministic exact-duplicate merge: same normalized title tokens,
     # same defect_class AND the same evidence file set -- one defect that
     # two groups each reported. Anything less identical than that is a
-    # judgement call and stays for the QA subagent, which receives
+    # judgment call and stays for the QA subagent, which receives
     # aggregate's duplicate_clusters for adjudication — model-side dedup
     # alone misses near-identical findings.
     merged_findings, merged_exact = [], 0
@@ -611,7 +611,7 @@ def main(argv: list[str] | None = None) -> int:
         finding = _rewrite_finding(finding, rewrites, decisions)
         _fill_rationale_asset_id(finding, graph, file_index)
 
-        # Ensure normalisation again after rewrite.
+        # Ensure normalization again after rewrite.
         original_id, finding = _normalise_finding(finding, i)
 
         # Drop a rationale.asset_id that does not resolve to a graph asset --

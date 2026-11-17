@@ -19,7 +19,7 @@ Usage notes:
 - ``SECRET_PATTERNS`` entries are ``(kind, compiled-regex, confidence)``.
 - ``mask_value`` keeps a few characters at each end for recognition.
 - ``mask_text`` replaces every pattern match in a string with
-  ``<redacted:kind>`` — used on prose and serialised output where the
+  ``<redacted:kind>`` — used on prose and serialized output where the
   matched span *is* the sensitive material (a quoted assignment's whole
   match is safer redacted than partially preserved).
 - ``mask_jsonable`` recursively applies ``mask_text`` to every string in

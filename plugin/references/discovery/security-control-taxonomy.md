@@ -64,7 +64,7 @@ Look for:
 - Public entry points, webhooks, file uploads, admin panels, realtime channels, message consumers, scheduled jobs, and outbound calls.
 - Middleware, filters, guards, attributes, or router-level controls that gate each entry point.
 - Whether the control can be bypassed by path shape, method, header, or query string.
-- Debug, profiler, swagger, or health endpoints that are exposed without authorisation.
+- Debug, profiler, swagger, or health endpoints that are exposed without authorization.
 
 Evidence to capture:
 
@@ -78,22 +78,22 @@ Common anti-patterns:
 - Debug middleware (`MiniProfiler`, `Swagger`, `UseDeveloperExceptionPage`) placed before or outside the auth gate.
 - Webhooks that reach controller logic before signature verification.
 
-### 3. Authorisation Decision
+### 3. Authorization Decision
 
 **Question:** After identity is established, how is entitlement decided?
 
 Look for:
 
 - The code that maps a principal to a role, permission, scope, or resource claim.
-- Whether authorisation is per-object, per-endpoint, or only at the perimeter.
+- Whether authorization is per-object, per-endpoint, or only at the perimeter.
 - How entitlements are compared (exact, prefix, substring, case-sensitive, list membership).
 - Exception or default paths that return `Allow`.
-- Authorisation values read from the request rather than the validated principal.
+- Authorization values read from the request rather than the validated principal.
 
 Evidence to capture:
 
-- The entitlement-grant artefact and the entitlement-check code.
-- The comparison mechanism and any `catch (Exception)` in the authorisation path.
+- The entitlement-grant artifact and the entitlement-check code.
+- The comparison mechanism and any `catch (Exception)` in the authorization path.
 - Any mode or config that disables enforcement (`Permissions.Mode == "Off"`, `Authorization: AuditOnly`).
 
 Common anti-patterns:
@@ -112,7 +112,7 @@ Look for:
 - Deserialisation points that resolve types from user input.
 - Dynamic SQL, NoSQL, or command construction from request values.
 - File upload, download, import, and export paths.
-- Schema validation, allow-lists, and sanitisation.
+- Schema validation, allow-lists, and sanitization.
 - Use of `eval`, `exec`, `Function`, `JObject.ToObject`, `JsonConvert.DeserializeObject` with a runtime type, or `Type.GetType` from input.
 
 Evidence to capture:
@@ -168,7 +168,7 @@ Evidence to capture:
 - The error handling middleware and what it returns to the client.
 - Any `EnableDetailedErrors`, `IncludeExceptionDetailInFaults`, `ShowException`, or equivalent.
 - Swagger / OpenAPI access controls.
-- Log statements that serialise whole objects or payloads containing PII / credentials.
+- Log statements that serialize whole objects or payloads containing PII / credentials.
 
 Common anti-patterns:
 
@@ -257,7 +257,7 @@ is the sole authority.
 |---|---|---|---|---|
 | Identity & Trust Establishment | Spoofing | A07 | — | T1078, T1190 |
 | Boundary Enforcement | — | A01, A05 | API1, API8 | T1190 |
-| Authorisation Decision | Elevation | A01 | API1, API5 | T1078, T1548 |
+| Authorization Decision | Elevation | A01 | API1, API5 | T1078, T1548 |
 | Input Validation & Type Safety | Tampering | A03 | API8, API10 | T1550, T1213 |
 | Data Protection | Information Disclosure | A02, A04 | API2, API3 | T1552, T1530 |
 | Output & Error Handling | Information Disclosure | A05, A06 | API6, API8 | T1530 |
@@ -288,7 +288,7 @@ For every finding, produce a JSON object in the `security_finding_candidates` ar
     }
   ],
   "confidence": "confirmed",
-  "question_to_verify": "Is there an allow-list of permitted types or a safe serialisation binder?",
+  "question_to_verify": "Is there an allow-list of permitted types or a safe serialization binder?",
   "bypass_path": "Attacker supplies an arbitrary assembly-qualified type name"
 }
 ```

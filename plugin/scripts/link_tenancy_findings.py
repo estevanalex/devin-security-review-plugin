@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cross-reference the Tenancy Model negative-test table with the finalised
+"""Cross-reference the Tenancy Model negative-test table with the finalized
 findings register, filling in its ``Finding`` column.
 
 Usage
@@ -44,7 +44,7 @@ never left a bare dash.
 Exit codes
 ----------
 0   ran to completion (with or without matches -- an unscoped row that
-    matched nothing is labelled explicitly, never left as a bare dash)
+    matched nothing is labeled explicitly, never left as a bare dash)
 1   required input missing, malformed, or no Tenancy Model table found
 """
 

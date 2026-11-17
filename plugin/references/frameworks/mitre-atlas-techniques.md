@@ -129,7 +129,7 @@ Grouped by what you are likely to find evidence for in source code and config.
 | AML.T0067 | LLM Trusted Output Components Manipulation |
 | AML.T0050 | Command and Scripting Interpreter |
 | AML.T0102 | Generate Malicious Commands |
-| AML.T0072 | Cyber Communication Channel (generalised from "Reverse Shell" in ATLAS 2026.08) |
+| AML.T0072 | Cyber Communication Channel (generalized from "Reverse Shell" in ATLAS 2026.08) |
 | AML.T0105 | Escape to Host |
 
 ### Availability and cost

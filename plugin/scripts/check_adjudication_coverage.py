@@ -31,7 +31,7 @@ reliable per-group signal). A group with a nonzero scoped candidate count and
 zero `candidates_processed` is "starved" -- exit code 1, one entry per starved
 group with everything needed to re-invoke it.
 
-This is a floor, not a judgement call: it cannot tell you a group's analysis
+This is a floor, not a judgment call: it cannot tell you a group's analysis
 was thorough, only that a group which had candidates did not ignore all of
 them. Both are useful; only the second is mechanically checkable today.
 

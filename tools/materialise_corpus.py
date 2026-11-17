@@ -116,7 +116,7 @@ def apply_git(src_repo: Path, dest: Path, git_spec: dict) -> None:
         run_git(["config", "user.name", GIT_AUTHOR_NAME], dest)
         run_git(["config", "user.email", GIT_AUTHOR_EMAIL], dest)
         # Deterministic default branch name regardless of the local git
-        # install's configured default, so corpus behaviour does not depend
+        # install's configured default, so corpus behavior does not depend
         # on the machine running the harness.
         run_git(["checkout", "-q", "-B", "main"], dest)
 

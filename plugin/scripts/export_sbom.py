@@ -25,7 +25,7 @@ empty `name`, is skipped rather than emitted malformed.
 
 Mapping
 -------
-* `ecosystem` -> purl type: npm->npm, PyPI->pypi (PEP 503-normalised
+* `ecosystem` -> purl type: npm->npm, PyPI->pypi (PEP 503-normalized
   name), Maven->maven (`group:artifact` -> namespace/artifact), NuGet->
   nuget, Go->golang (module path -> namespace/name), crates.io/crates/
   cargo->cargo, RubyGems/gem->gem, Packagist/composer->composer
@@ -72,7 +72,7 @@ Mapping
   packages are marked reachable too. Emitted as
   `sec-review:reachable` = `"true"` only -- the property is never
   `"false"`, because an incomplete dep graph cannot prove a package is
-  unused. This is the prioritisation signal downstream scanners
+  unused. This is the prioritization signal downstream scanners
   combine with advisory data ("vulnerable AND reachable" first);
   dep-scan's slicers remain the authority on true call-graph
   reachability.
@@ -175,7 +175,7 @@ def _split_name(ptype: str, name: str) -> tuple:
             return namespace, short
         return None, name
     if ptype == "pypi":
-        # PEP 503 normalisation: lowercase, runs of -_. collapse to '-'.
+        # PEP 503 normalization: lowercase, runs of -_. collapse to '-'.
         return None, _PYPI_NORMALISE.sub("-", name).lower()
     if ptype == "maven":
         # 'groupId:artifactId' -> namespace groupId, name artifactId.
@@ -369,7 +369,7 @@ def to_sbom(graph: dict, exclude_dev: bool = False) -> tuple:
         return normalised
 
     # resolved_via 'name@version' entries resolve inside the node's own
-    # ecosystem against (eco, normalised name, version). First writer
+    # ecosystem against (eco, normalized name, version). First writer
     # wins; entries arrive in node-id order so the winner is deterministic.
     ref_index: dict = {}
     for entry in entries:

@@ -98,7 +98,7 @@
     },
     "package_source_credentials": {
       "type": "array",
-      "description": "Ranked-candidate category. Declared package/artefact-feed credentials found in NuGet.config, .npmrc, pip.conf, .pypirc, Maven settings.xml, composer.json and package.json publish/registry blocks (see extract_package_source_credentials() in scripts/scout_repo.py). Values are masked via _mask_value() (first/last 4 characters kept) before being written, never stored in full.",
+      "description": "Ranked-candidate category. Declared package/artifact-feed credentials found in NuGet.config, .npmrc, pip.conf, .pypirc, Maven settings.xml, composer.json and package.json publish/registry blocks (see extract_package_source_credentials() in scripts/scout_repo.py). Values are masked via _mask_value() (first/last 4 characters kept) before being written, never stored in full.",
       "items": {
         "type": "object",
         "required": ["file", "line", "credential_kind", "value_preview"],
@@ -255,7 +255,7 @@
     },
     "ai_agentic_signals": {
       "type": "array",
-      "description": "NOT a ranked-candidate category (deliberately -- these are technology-fingerprint signals for framework applicability, not security findings needing prioritisation). Deterministic layer-1 counterpart to Discovery's prose AI/ML-and-agentic fingerprint vocabulary (references/discovery/technology-fingerprints.md). Produced by extract_ai_agentic_signals(): Python/Node manifest dependencies (primary signal), a bounded sample of source-level import statements (secondary, corroborating signal, capped at 300 files), and literal 'mcpServers' JSON-config detection.",
+      "description": "NOT a ranked-candidate category (deliberately -- these are technology-fingerprint signals for framework applicability, not security findings needing prioritization). Deterministic layer-1 counterpart to Discovery's prose AI/ML-and-agentic fingerprint vocabulary (references/discovery/technology-fingerprints.md). Produced by extract_ai_agentic_signals(): Python/Node manifest dependencies (primary signal), a bounded sample of source-level import statements (secondary, corroborating signal, capped at 300 files), and literal 'mcpServers' JSON-config detection.",
       "items": {
         "type": "object",
         "required": ["signal_type", "value", "evidence"],
@@ -269,7 +269,7 @@
     },
     "ai_agentic_detected": {
       "type": "boolean",
-      "description": "bool(ai_agentic_signals) -- true iff ai_agentic_signals is non-empty. Intended for a later orchestrator step to force the OWASP LLM/Agentic Top-10 framework families into applicable_frameworks even if Discovery's own judgement misses the same dependency."
+      "description": "bool(ai_agentic_signals) -- true iff ai_agentic_signals is non-empty. Intended for a later orchestrator step to force the OWASP LLM/Agentic Top-10 framework families into applicable_frameworks even if Discovery's own judgment misses the same dependency."
     },
     "symlinks_skipped": {
       "type": "object",

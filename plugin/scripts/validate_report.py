@@ -118,7 +118,7 @@ TEST_MARKER_RE = re.compile(r"\b(tests?|testing|specs?|fixtures?|mocks?)\b", re.
 RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
 # Only flags absolute paths that carry a citation suffix (:line or #key). A bare
 # absolute path is normally legitimate metadata -- the reviewed repository path in
-# the header, or an artefact location in the Appendix -- and flagging those
+# the header, or an artifact location in the Appendix -- and flagging those
 # produced false positives that trained readers to ignore the warning.
 ABSOLUTE_PATH_RE = re.compile(
     r"`(?:[A-Za-z]:[\\/]|/(?:home|Users|mnt|var|opt)/)[^`\n]*"
@@ -127,7 +127,7 @@ ABSOLUTE_PATH_RE = re.compile(
 
 
 def _strip_markdown(cell: str) -> str:
-    """Normalise a table cell for a content-equality comparison.
+    """Normalize a table cell for a content-equality comparison.
 
     Strips bold/code markers and collapses whitespace so `**Title.**` and
     `Title.` compare equal -- used to catch a 'Narrative' cell that just
@@ -187,7 +187,7 @@ class Report:
 
     @staticmethod
     def _split_md_row(line: str) -> list[str]:
-        """Split a Markdown table row into cells, honouring `\\|` escapes and
+        """Split a Markdown table row into cells, honoring `\\|` escapes and
         backtick code spans. A naive ``split("|")`` miscounts cells that carry
         grep-pattern enumerations like ``SELECT\\|FROM`` or ``a|b`` inside
         backticks -- both render as literal text, not delimiters.
@@ -531,7 +531,7 @@ class Report:
         # is removed. It penalised correctly terse, well-evidenced prose exactly
         # as much as vague, under-cited prose, and fought the senior-SME register
         # guidance to be concise. What is actually checkable -- whether a specific
-        # claim has a citation -- is judgement work for report-qa-subagent, not a
+        # claim has a citation -- is judgment work for report-qa-subagent, not a
         # ratio a script can compute honestly.
         for match in ABSOLUTE_PATH_RE.findall(self.text):
             self.warn(
@@ -695,7 +695,7 @@ class Report:
         if len(hedges) > 5 and labels == 0:
             self.warn(
                 f"{len(hedges)} hedging expressions but no 'Inferred, not "
-                "confirmed' labels. Speculative claims must be labelled (OUT-5)"
+                "confirmed' labels. Speculative claims must be labeled (OUT-5)"
             )
 
     def check_control_characters(self) -> None:
@@ -1314,7 +1314,7 @@ def check_manifests(
 
 
 def _normalised_search_text(findings_data: dict | None) -> str:
-    """Serialise findings.json for substring searches."""
+    """Serialize findings.json for substring searches."""
     if not findings_data:
         return ""
     try:

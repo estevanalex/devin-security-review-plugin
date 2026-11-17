@@ -14,7 +14,7 @@ Usage
   # Score against all corpora that have a findings file in results/
   python scripts/evaluate.py --all
 
-  # Score a diff-mode (--since) run: findings.json plus its sibling artefacts
+  # Score a diff-mode (--since) run: findings.json plus its sibling artifacts
   # (diff-scope.json, previous-findings.json, security-review-*.md) in one dir
   python scripts/evaluate.py --corpus python-fastapi \
       --findings evaluation/results/python-fastapi-diff/findings.json
@@ -39,9 +39,9 @@ usual recall/FP/budget scoring:
              sampled' header disclosure is present.
 
 Mode results are collected under evaluation/results/<corpus>-<mode>/
-containing findings.json plus the sibling artefacts above; --all scores
+containing findings.json plus the sibling artifacts above; --all scores
 them automatically. A flat <corpus>-<mode>.json file is skipped — mode
-runs need their artefact directory.
+runs need their artifact directory.
 
 Matching rules (from evaluation/README.md)
 ------------------------------------------
@@ -88,7 +88,7 @@ REPO_ROOT = pathlib.Path(__file__).parent.parent.resolve()
 CORPORA_DIR = REPO_ROOT / "evaluation" / "corpora"
 RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 
-# findings_state.py is the sole authority for citation/path normalisation and
+# findings_state.py is the sole authority for citation/path normalization and
 # diff-scope semantics; importing it keeps this harness's anchor matching
 # byte-identical to the plugin's (same convention as measure_id_stability.py).
 sys.path.insert(0, str(REPO_ROOT / "plugin" / "scripts"))
@@ -137,9 +137,9 @@ class ScoreResult:
 
 
 # ---------------------------------------------------------------------------
-# Matching helpers — all path/reference normalisation delegates to
+# Matching helpers — all path/reference normalization delegates to
 # plugin/scripts/findings_state.py (the sole authority; see its
-# "Shared path/reference normalisation" section).
+# "Shared path/reference normalization" section).
 # ---------------------------------------------------------------------------
 def _extract_anchor(finding: dict) -> str:
     """Extract the primary file anchor from a finding's evidence[0].reference."""
@@ -174,7 +174,7 @@ _LINE_ANCHOR_RE = re.compile(r"^(.*?):(\d+)(?:-(\d+))?(?:#.*)?$")
 
 
 def _anchor_parts(ref: str) -> tuple[str, "int | None", "int | None"]:
-    """Split a citation into (normalised path, first line, last line).
+    """Split a citation into (normalized path, first line, last line).
 
     Returns (path, None, None) when no line component is present.
     """
@@ -290,7 +290,7 @@ def load_findings(findings_path: pathlib.Path) -> dict:
 
 
 def load_optional_json(path: "pathlib.Path | None") -> tuple:
-    """Load a JSON artefact that may legitimately be absent.
+    """Load a JSON artifact that may legitimately be absent.
 
     Returns (data, error): both None when the path is absent; data None with
     an error string when the file exists but cannot be parsed.
@@ -338,18 +338,18 @@ def _check_review_mode(result: ScoreResult, findings_data: dict, mode: str) -> N
 def _check_diff_scope_artefact(
     result: ScoreResult, diff_scope: "dict | None", scope_error: "str | None"
 ) -> "set | None":
-    """Assert the diff-scope.json disclosure artefact. Returns the normalised
+    """Assert the diff-scope.json disclosure artifact. Returns the normalized
     changed-file set for downstream checks, or None when unusable."""
     if diff_scope is None:
         why = f"unparseable ({scope_error})" if scope_error else "not found"
-        _check(result, "diff_scope.artefact", False,
-               f"diff-mode scoring requires diff-scope.json — artefact {why}")
+        _check(result, "diff_scope.artifact", False,
+               f"diff-mode scoring requires diff-scope.json — artifact {why}")
         return None
     if not isinstance(diff_scope, dict):
-        _check(result, "diff_scope.artefact", False,
+        _check(result, "diff_scope.artifact", False,
                "diff-scope.json is not a JSON object")
         return None
-    _check(result, "diff_scope.artefact", True,
+    _check(result, "diff_scope.artifact", True,
            "diff-scope.json present and parseable")
 
     _check(result, "diff_scope.mode",
@@ -419,7 +419,7 @@ def _check_diff_scope_artefact(
         if ann not in diff_scope:
             result.warnings.append(
                 f"diff-scope.json lacks '{ann}' — findings_state.py "
-                "annotations absent (artefact may predate the findings-state "
+                "annotations absent (artifact may predate the findings-state "
                 "step or come from an older plugin)"
             )
     return changed_set
@@ -461,11 +461,11 @@ def _check_diff_carry_forward(
             _check(result, "diff_scope.carry_forward", False,
                    f"previous findings.json unparseable: {previous_error}")
         else:
-            # previous-findings.json is a required sibling artefact for a
+            # previous-findings.json is a required sibling artifact for a
             # diff *rerun* (evaluation/README.md: it is the prior register the
             # run carried forward from). findings.json's own delta_summary
             # says whether such a register existed: is_rerun means the run
-            # saw previous findings, so an absent artefact leaves the
+            # saw previous findings, so an absent artifact leaves the
             # carry-forward contract unverifiable — a hard failure, not a
             # pass-with-warning. A genuine first run (no is_rerun) has
             # nothing to carry, so the check is not applicable; the warning
@@ -495,7 +495,7 @@ def _check_diff_carry_forward(
         return
     if not isinstance(previous, dict):
         _check(result, "diff_scope.carry_forward", False,
-               "previous findings artefact is not a JSON object")
+               "previous findings artifact is not a JSON object")
         return
     if changed_set is None:
         result.warnings.append(
@@ -548,7 +548,7 @@ def _check_diff_carry_forward(
         else "; ".join(violations),
     )
 
-    # Cross-check the artefact's own carried_forward_ids annotation.
+    # Cross-check the artifact's own carried_forward_ids annotation.
     if isinstance(diff_scope, dict) and "carried_forward_ids" in diff_scope:
         recorded = set(diff_scope.get("carried_forward_ids") or [])
         detected_ids = {
@@ -593,7 +593,7 @@ def _check_sampled_disclosure(
 ) -> None:
     if report_text is None:
         result.warnings.append(
-            "no report artefact found — sampled-mode disclosure verified in "
+            "no report artifact found — sampled-mode disclosure verified in "
             "findings.json review.mode only"
         )
         return
@@ -615,7 +615,7 @@ def _check_diff_report_disclosure(
 ) -> None:
     if report_text is None:
         result.warnings.append(
-            "no report artefact found — diff disclosure verified against "
+            "no report artifact found — diff disclosure verified against "
             "diff-scope.json only"
         )
         return
@@ -999,7 +999,7 @@ def _resolve_mode_artifacts(
     previous_arg: "str | None" = None,
     report_arg: "str | None" = None,
 ) -> tuple:
-    """Resolve the optional artefacts mode assertions consume.
+    """Resolve the optional artifacts mode assertions consume.
 
     Defaults are siblings of the findings file: diff-scope.json,
     previous-findings.json and the newest security-review-*.md. Returns
@@ -1060,7 +1060,7 @@ def main() -> int:
         # Score every corpus that has a corresponding result file — flat
         # <corpus>[-suffix].json files score as full-mode runs, while
         # <corpus>-diff/ and <corpus>-sampled/ directories carry the extra
-        # artefacts (diff-scope.json, previous-findings.json, report) that
+        # artifacts (diff-scope.json, previous-findings.json, report) that
         # mode-scoped assertions consume.
         if not RESULTS_DIR.is_dir():
             print("evaluation/results/ does not exist — no results to score.", file=sys.stderr)

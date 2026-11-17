@@ -57,7 +57,7 @@ sole place where findings are merged, correlated or rewritten.
 | `previous_findings_path` | Previous `findings.json` or `null` |
 | `applicable_frameworks` | Framework files to load |
 | `arch_graph_path` | `arch-graph.json` (nodes, assets, edges, actors, controls) |
-| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — where you write your consolidation judgements; `qa_consolidate_findings.py` reads this file and produces `<output.findings_file>` |
+| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — where you write your consolidation judgments; `qa_consolidate_findings.py` reads this file and produces `<output.findings_file>` |
 | `output.section_file` | Where to write `threat-model-summary.md` |
 | `output.findings_file` | Where to write `findings.json` |
 | `output.manifest_file` | Where to write `threat-model-manifest.json` |
@@ -88,8 +88,8 @@ consolidated Threat Model section and findings register.
    the sequence is plausible given what the code evidences. Also judge
    whether the combination of a confirmed chain's steps genuinely elevates
    severity above any individual step's own rating
-   (`agents/threat-model-subagent.md` rule 8) — that judgement is yours.
-   This is real judgement work, which is why it runs on
+   (`agents/threat-model-subagent.md` rule 8) — that judgment is yours.
+   This is real judgment work, which is why it runs on
    `swe-2-max` rather than being fully mechanical. A chain you
    cannot confirm is dropped entirely — an unconfirmed chain is never
    published in any form. Use `terminal_data_class` (with
@@ -166,7 +166,7 @@ consolidated Threat Model section and findings register.
 
 ## Output contract
 
-1. `qa_decisions_path` — your consolidation judgements (rejected findings, rewrites,
+1. `qa_decisions_path` — your consolidation judgments (rejected findings, rewrites,
    correlations, confirmed `attack_paths[]`, optional prose notes and counts).
 2. `output.findings_file` — produced by `qa_consolidate_findings.py`, not written
    directly.

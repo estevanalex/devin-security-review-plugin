@@ -56,7 +56,7 @@ The per-group Threat Model step triages the candidates and flows before applying
 
 ## Bundled scripts
 
-Every orchestration step is a bundled Python script, reached through the single entry point `scripts/sec_review.py` (`init`/`next`/`done`/`status` for the driver loop, `run <script>` to dispatch to any bundled script). The orchestrator's only shell calls are `python <script>` and plain `git`, so behaviour is identical on Windows, Linux and macOS.
+Every orchestration step is a bundled Python script, reached through the single entry point `scripts/sec_review.py` (`init`/`next`/`done`/`status` for the driver loop, `run <script>` to dispatch to any bundled script). The orchestrator's only shell calls are `python <script>` and plain `git`, so behavior is identical on Windows, Linux and macOS.
 
 | Script | Purpose |
 |---|---|---|
@@ -73,7 +73,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/seed_controls_actors.py` | Pre-populate `arch-graph.json` `controls[]` and `actors[]` from DFD boundary analysis |
 | `scripts/scope_graph.py` | Extract a deterministic, per-group 3-hop scoped graph from the full `arch-graph.json` |
 | `scripts/prepare_threat_tasks.py` | Write one `threat-model-task.json` per group, pointing at its scoped graph |
-| `scripts/group_components.py` | Split the discovery component inventory into per-group modelling sets and exclude test-only components |
+| `scripts/group_components.py` | Split the discovery component inventory into per-group modeling sets and exclude test-only components |
 | `scripts/verify_threat_groups.py` | Validate that every group produced required outputs; reconcile manifest counts against findings; with `--merged-section`, flag findings naming components absent from `component-groups.json` |
 | `scripts/check_adjudication_coverage.py` | Detect starved groups (nonzero scoped candidates, zero processed) and retry once |
 | `scripts/aggregate_threat_groups.py` | Non-destructively collect per-group `findings.json` and threat-model summaries |
@@ -96,7 +96,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/normalize_manifest_counts.py` | Coerce whole-number float counts in a manifest to integers |
 | `scripts/scope_group_facts.py` | Partition `repo-facts.json`'s high-volume categories per component group |
 | `scripts/merge_threat_graph_annotations.py` | Merge per-group `graph-annotations.json` sidecars into `arch-graph.json` |
-| `scripts/link_tenancy_findings.py` | Cross-reference the Tenancy Model table with the finalised register |
+| `scripts/link_tenancy_findings.py` | Cross-reference the Tenancy Model table with the finalized register |
 | `scripts/residual_risk_rollup.py` | Executive Summary residual-risk roll-up from `findings.json` (OUT-10) |
 | `scripts/validate_citations.py` | Validate findings citations resolve to real repository locations |
 | `scripts/plan_sections.py` | Build the section manifest `assemble_report.py` consumes |
@@ -111,7 +111,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/ci_gate.py` | CI hard gate over `findings.json` (exit 0/1/2 contract) |
 | `scripts/record_decision.py` | Single write path for triage decisions into `baseline.json` |
 
-The full script catalogue (purpose, data flow and output schemas for every script in `plugin/scripts/`) lives in [`scripts.md`](scripts.md).
+The full script catalog (purpose, data flow and output schemas for every script in `plugin/scripts/`) lives in [`scripts.md`](scripts.md).
 
 This is not stylistic. The shell versions failed in the field: PowerShell has no heredoc, `&&` is invalid on 5.1, composing the hook command as a shell string fails because it already contains both quote characters, and `Get-Content | Set-Content` on 5.1 rewrites encoding and line endings — which corrupts em dashes and can break a Mermaid fence, producing a QA defect with no obvious cause. One machine also had a home directory containing `$`, a PowerShell sigil. The repo validator now fails the build if a runnable example in `SKILL.md` reintroduces any of these.
 

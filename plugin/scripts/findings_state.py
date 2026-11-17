@@ -41,7 +41,7 @@ Accepted findings are never dropped from the output. Suppression changes how a
 finding is presented, not whether it appears -- hiding triaged risk from a reader
 who did not make the triage decision would be misleading.
 
-After finding IDs are finalised, a second, separate pass assigns stable `AP-`
+After finding IDs are finalized, a second, separate pass assigns stable `AP-`
 IDs for any top-level `attack_paths[]` entries, using the same
 salt-and-rehash collision discipline. An attack path's hash basis is the
 ordered list of its steps' finding IDs (resolved to their FINAL `SR-` value,
@@ -128,7 +128,7 @@ def load_json(path: Path, what: str, required: bool):
 
 
 # ---------------------------------------------------------------------------
-# Shared path/reference normalisation
+# Shared path/reference normalization
 #
 # These helpers are the single implementation of "citation reference ->
 # repo-relative file path" for the whole repository: this script's diff-scope
@@ -166,7 +166,7 @@ def normalise_repo_path(path) -> str:
 
 
 def normalise_ref_path(ref) -> str:
-    """Normalise an evidence/citation reference to a repo-relative file path.
+    """Normalize an evidence/citation reference to a repo-relative file path.
 
     Drops a trailing '#...' fragment and a ':<line>[-<line>]' tail, then
     applies normalise_repo_path. This is the file-level comparison form:
@@ -181,7 +181,7 @@ def normalise_ref_path(ref) -> str:
 
 def normalise_changed_files(changed) -> set:
     """Canonical changed-file set from a diff-scope.json ``changed_files``
-    list — the same normalisation the evidence side gets, so membership
+    list — the same normalization the evidence side gets, so membership
     comparisons are symmetric."""
     out = set()
     for x in changed or []:
@@ -192,7 +192,7 @@ def normalise_changed_files(changed) -> set:
 
 
 def evidence_paths(finding: dict) -> list:
-    """Normalised repo-relative file paths for every evidence[] entry that
+    """Normalized repo-relative file paths for every evidence[] entry that
     names one. Entries may be {'reference': ...} objects or bare strings."""
     paths = []
     for ev in finding.get("evidence") or []:
@@ -216,7 +216,7 @@ def in_diff_scope(
     Component membership widens the anchor rule deliberately: a change can
     newly expose a latent defect anchored in an unchanged file (a changed
     caller reaching a pre-existing unsafe sink), and dropping that finding
-    would under-report new risk. Membership is matched on the normalised
+    would under-report new risk. Membership is matched on the normalized
     component name; an absent/empty component set falls back to the
     anchor-only rule, and a missing or unlocatable anchor stays
     conservatively in scope.
@@ -233,7 +233,7 @@ def in_diff_scope(
 
 
 def _first_evidence(finding: dict) -> str:
-    """The primary evidence anchor, normalised for hashing.
+    """The primary evidence anchor, normalized for hashing.
 
     Line numbers are deliberately stripped: unrelated edits shift line numbers
     constantly, and an ID that changes when a file grows by one line would make
@@ -285,7 +285,7 @@ def _fingerprint(finding: dict) -> str:
 
 
 def _id_basis(finding: dict) -> str:
-    """The normalised `defect_class|file-anchor` string an ID hashes (v3 basis).
+    """The normalized `defect_class|file-anchor` string an ID hashes (v3 basis).
 
     `component` no longer participates: component naming drifts between runs
     while defect_class and the file-level anchor stay stable, and the drift was
@@ -329,7 +329,7 @@ def compute_id(finding: dict) -> str:
 
 
 def _attack_path_id_basis(attack_path: dict, resolved_step_finding_ids: list) -> str:
-    """The normalised basis string an attack-path `AP-` ID hashes.
+    """The normalized basis string an attack-path `AP-` ID hashes.
 
     Composed from the ordered list of (already-remapped-to-final) step finding
     IDs joined with '|', plus `actor`, plus `terminal_asset_id`,
@@ -338,7 +338,7 @@ def _attack_path_id_basis(attack_path: dict, resolved_step_finding_ids: list) ->
     entry (a data_store node with no confirmed asset record) -- without also
     hashing `terminal_data_class`, two distinct chains sharing the same actor
     and step finding IDs but different terminal data classes would collide on
-    an identical basis (both normalise the null terminal_asset_id to the same
+    an identical basis (both normalize the null terminal_asset_id to the same
     empty string). Callers must resolve each step's `finding_id` to its FINAL
     `SR-` value (via the same pending-to-stable lookup built while assigning
     finding IDs) before calling this -- hashing a still-pending
@@ -459,7 +459,7 @@ def main() -> int:
     ):
         changed_files = normalise_changed_files(diff_scope["changed_files"])
     # Component-level widening (written back by group_components): the flat
-    # union of components proven to intersect the diff. Normalised so the
+    # union of components proven to intersect the diff. Normalized so the
     # match against a finding's `component` field survives naming drift.
     changed_components = None
     if isinstance(diff_scope, dict) and isinstance(
@@ -639,7 +639,7 @@ def main() -> int:
                 step_fid = str(step.get("finding_id", "") or "")
                 # Resolve a still-pending placeholder to the FINAL finding ID
                 # assigned above; an already-final SR- id (e.g. on a re-run
-                # that recomputes from a previously-finalised findings.json)
+                # that recomputes from a previously-finalized findings.json)
                 # passes through unchanged.
                 resolved = pending_to_stable.get(step_fid, step_fid)
                 step["finding_id"] = resolved
@@ -840,7 +840,7 @@ def main() -> int:
     out_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
     # ---- record diff-scope disclosures -------------------------------------
-    # diff-scope.json is the diff run's disclosure artefact; the excluded
+    # diff-scope.json is the diff run's disclosure artifact; the excluded
     # candidates and carried-forward IDs are recorded here rather than in
     # findings.json, which gains no fields.
     if changed_files is not None and args.diff_scope:
@@ -857,7 +857,7 @@ def main() -> int:
             warn(f"could not record diff-scope disclosures in "
                  f"{args.diff_scope}: {exc}")
 
-    # ---- write supporting artefacts ----------------------------------------
+    # ---- write supporting artifacts ----------------------------------------
     work_dir = out_path.parent
     if pending_to_stable or attack_path_pending_to_stable:
         map_path = work_dir / "pending-to-stable-id.json"

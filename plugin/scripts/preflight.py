@@ -79,7 +79,7 @@ HOOK_SCRIPTS = (
     "cleanup_review.py",
 )
 
-# One directory in the target repository owns every artefact this plugin writes:
+# One directory in the target repository owns every artifact this plugin writes:
 # <repo>/.devin/sec-review/. A distinctive name lets a user see at a glance which
 # files are ours, and lets the write guard be a single containment test instead of
 # a denylist protecting Devin's own config from us.
@@ -302,7 +302,7 @@ def _resolve_diff_basis(repo: str, since_ref: str | None) -> dict:
 def write_diff_scope(work_dir: Path, basis: dict, changed_files: list,
                      head_sha) -> Path:
     """Write `<work_dir>/diff-scope.json` -- the diff run's disclosure
-    artefact, consumed by grouping, task preparation, findings state and the
+    artifact, consumed by grouping, task preparation, findings state and the
     report without recomputing the diff."""
     scope_path = Path(work_dir) / "diff-scope.json"
     scope_doc = {
@@ -850,10 +850,10 @@ def main(argv: list[str]) -> int:
     triage = classify_services(repo, files)
     service_count = triage["service_dirs"]
 
-    # classify_services() only recognises Dockerfile/Compose/Terraform-dir/
+    # classify_services() only recognizes Dockerfile/Compose/Terraform-dir/
     # executable-csproj/runnable-package.json signals, so it silently returns
     # 0 for repository shapes it has no vocabulary for (e.g. a Kubernetes
-    # monorepo built entirely from Helm charts). derive_units.py recognises a
+    # monorepo built entirely from Helm charts). derive_units.py recognizes a
     # much broader signal set; take the larger (more conservative) of the two
     # counts so such a repo shape is not kept in `full` mode by an undercount,
     # while a repo the old heuristic already counted correctly is unaffected.
@@ -896,7 +896,7 @@ def main(argv: list[str]) -> int:
     # Diff mode scopes only *new-finding derivation*; structural discovery
     # stays full. The resolved basis and changed-file set are written to
     # <work_dir>/diff-scope.json so downstream steps (grouping, findings
-    # state, report) consume one artefact instead of recomputing the diff.
+    # state, report) consume one artifact instead of recomputing the diff.
     if args.since is not None:
         basis = _resolve_diff_basis(str(repo), args.since or None)
         if basis.get("error"):
@@ -939,7 +939,7 @@ def main(argv: list[str]) -> int:
 
     # ---- 5. gitignore coverage ---------------------------------------------
     # The namespace holds user-owned state (baseline.json, context.json,
-    # dfd-corrections.md) plus run artefacts; un-ignored it can be committed
+    # dfd-corrections.md) plus run artifacts; un-ignored it can be committed
     # wholesale — the findings register, triage decisions, the works. Warn,
     # never block: tracking it may be deliberate. The namespace is checked
     # even under --out because baseline/context/corrections stay in the repo.
@@ -967,7 +967,7 @@ def main(argv: list[str]) -> int:
     if args.out and out_ignored is False:
         pf.warn(
             f"the --out directory {out_dir} is inside the repository and not "
-            "covered by .gitignore — review artefacts could be committed."
+            "covered by .gitignore — review artifacts could be committed."
         )
 
     # ---- 5b. target agent-platform config -----------------------------------
@@ -998,7 +998,7 @@ def main(argv: list[str]) -> int:
             "target repository ships executable agent-platform config the "
             f"platform will load during the review: {', '.join(executable_hits)}. "
             "Target hooks run arbitrary commands and target permission/MCP "
-            "config can alter tool behaviour — including disabling this "
+            "config can alter tool behavior — including disabling this "
             "plugin's write guard. Audit the config, or re-run with "
             "--allow-target-agent-config to proceed under explicit override "
             "(disclosed in the report's Scope and Context)."
@@ -1171,7 +1171,7 @@ def main(argv: list[str]) -> int:
             EXEC_CALLS_LOG.write_text("", encoding="utf-8")
             pf.data["exec_calls_log"] = str(EXEC_CALLS_LOG)
         except OSError as exc:
-            pf.warn(f"cannot initialise exec-call telemetry log {EXEC_CALLS_LOG}: {exc}")
+            pf.warn(f"cannot initialize exec-call telemetry log {EXEC_CALLS_LOG}: {exc}")
 
     # ---- 10. test the HOOK, not just the script
     hooks_path = plugin_root / "hooks.json"

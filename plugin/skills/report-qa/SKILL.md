@@ -29,7 +29,7 @@ allowed-tools:
   - glob
 ---
 
-Audit an assembled security architecture review report before it is finalised
+Audit an assembled security architecture review report before it is finalized
 (OUT-17).
 
 ## Input
@@ -65,7 +65,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 
 | File | Purpose |
 |---|---|
-| `references/evidence-rules.md` | The citation and labelling standard you audit against |
+| `references/evidence-rules.md` | The citation and labeling standard you audit against |
 | `references/risk-matrix.md` | Scoring anchors and rationale requirements |
 | `references/report-template.md` | Section and column requirements |
 | `references/frameworks/README.md` | Pinned-version statements |
@@ -190,7 +190,7 @@ classes get one remediation round, so a defect described vaguely cannot be
 fixed. **Citation-level defects** (a wrong or unresolvable `path:line`/`path#key`
 reference) are the exception and get a **second** round, since a citation fix
 is mechanical and cheap to redo — tag these `[citation]` in the DEFECTS list.
-This does not extend to substantive scoring or judgement disagreements; more
+This does not extend to substantive scoring or judgment disagreements; more
 rounds do not resolve those.
 
 ## Constraints

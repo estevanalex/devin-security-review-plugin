@@ -2,7 +2,7 @@
 """Validate user-owned input files before they are consumed by the plugin.
 
 User-owned files live inside the review namespace (<repo>/.devin/sec-review/)
-and can be created or edited by security engineers to tune plugin behaviour.
+and can be created or edited by security engineers to tune plugin behavior.
 A malformed file (accidental or adversarial) can corrupt an entire review run.
 This script gates on the files it can validate before the subagents start.
 

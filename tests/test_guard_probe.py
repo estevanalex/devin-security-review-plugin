@@ -572,7 +572,7 @@ def test_driver_aborts_when_guard_unverifiable() -> None:
         text = " ".join(str(e) for e in action.get("errors", []))
         assert "guard" in text.lower(), action["errors"]
         probe_json = work_dir / "guard-probe.json"
-        assert probe_json.is_file(), "probe verdict artefact missing"
+        assert probe_json.is_file(), "probe verdict artifact missing"
         verdict = json.loads(probe_json.read_text(encoding="utf-8"))
         assert verdict["verdict"] == "inconclusive", verdict
 
@@ -622,7 +622,7 @@ def test_driver_aborts_immediately_when_sentinel_missing() -> None:
         assert action["id"] == "guard_probe", action
         assert "guard_probe_arm" not in seen, seen
         probe_json = work_dir / "guard-probe.json"
-        assert probe_json.is_file(), "probe verdict artefact missing"
+        assert probe_json.is_file(), "probe verdict artifact missing"
         verdict = json.loads(probe_json.read_text(encoding="utf-8"))
         assert verdict["verdict"] == "unarmed", verdict
 
@@ -641,7 +641,7 @@ def test_driver_passes_probe_when_receipt_present() -> None:
         state = sec_review._load_state(work_dir)
         assert "guard_probe" in state["done"], state["done"]
         probe_json = work_dir / "guard-probe.json"
-        assert probe_json.is_file(), "probe verdict artefact missing"
+        assert probe_json.is_file(), "probe verdict artifact missing"
         verdict = json.loads(probe_json.read_text(encoding="utf-8"))
         assert verdict["verdict"] == "armed", verdict
 

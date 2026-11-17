@@ -6,7 +6,7 @@ repo-facts.json trio and asserts:
 
 1. A candidate under a group's own component root_path is scoped to that
    group only.
-2. A candidate under no modelled component's root_path (an orphan) is
+2. A candidate under no modeled component's root_path (an orphan) is
    duplicated into every group's "unassigned" bucket, never dropped.
 3. A candidate whose owning component is not a member of any group (e.g.
    excluded as test-only by group_components.py) is treated the same way
@@ -179,7 +179,7 @@ def test_string_shaped_category_partitions_correctly() -> None:
         worker_scoped = json.loads((tmp_path / "threat-groups" / "orders__worker" / "repo-facts-scoped.json").read_text())
 
         # Each group gets its own file plus the orphan (config/.htpasswd matches
-        # no modelled component's root_path -- see the dedicated orphan test below).
+        # no modeled component's root_path -- see the dedicated orphan test below).
         assert "src/api/.env" in api_scoped["sensitive_material_files"], api_scoped["sensitive_material_files"]
         assert "src/worker/.env" not in api_scoped["sensitive_material_files"], api_scoped["sensitive_material_files"]
         assert "src/worker/.env" in worker_scoped["sensitive_material_files"], worker_scoped["sensitive_material_files"]

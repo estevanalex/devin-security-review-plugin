@@ -119,7 +119,7 @@ references/discovery/tenancy-isolation-patterns.md Step 3. Discovery leaves
 Finding as "—" on every row (it runs before any finding has an ID);
 scripts/link_tenancy_findings.py fills it in after Step 3f for any row an
 unscoped path was found on, from discovery-manifest.json's
-tenancy_negative_test[] matched against the finalised register. -->
+tenancy_negative_test[] matched against the finalized register. -->
 ### Data Classification and Handling
 ### Evidence Log — Architecture Discovery
 
@@ -127,7 +127,7 @@ tenancy_negative_test[] matched against the finalised register. -->
 
 ### Flow Inventory by Category
 ### Authentication Flows
-### Authorisation Flows
+### Authorization Flows
 ### API Consumption / CRUD Flows
 ### MFE / Shared Runtime Flows
 ### Realtime and Async Flows
@@ -174,7 +174,7 @@ agents/threat-model-qa-subagent.md's comment on this heading. -->
 ### Methodology
 ### Coverage and Limitations
 ### Outstanding QA Defects
-### Artefacts
+### Artifacts
 ```
 
 ---
@@ -213,7 +213,7 @@ rather than presenting the inference as settled. If `context.json` does not
 exist yet, state "No confirmed business context — this run used Discovery's
 inference only" rather than omitting the table. Where `fields.assets` entries
 declare `criticality` (`crown-jewel`/`standard`/`low`), state each asset's
-declared value — it is user-owned business judgement that informed Impact
+declared value — it is user-owned business judgment that informed Impact
 reasoning, deliberately distinct from the risk rating, and where no asset
 declares criticality say so rather than letting the reader assume the assets
 were assessed.
@@ -304,7 +304,7 @@ Column order is fixed. `Defect Class` and `Actor` sit after `Category` and befor
 
 ### Components Assessed — No Findings
 
-A component that was modelled and found clean is a legitimate, valuable outcome —
+A component that was modeled and found clean is a legitimate, valuable outcome —
 distinct from a component that was never looked at — and this section is where
 that gets stated, once, compactly, instead of as a heading-and-paragraph per
 component in the body of the Threat Model (retired; see decision in `decisions.md`
@@ -379,7 +379,7 @@ Shared components by consumer fan-in, sourced from `arch-graph.json`
 `shared_library` nodes' `consumed_by[]`, cross-referenced with which findings
 are anchored in that shared component — a finding whose `component` matches the
 shared library affects every listed consumer, not only the deployable under
-direct analysis in a per-group narrative. This is why blast radius is modelled
+direct analysis in a per-group narrative. This is why blast radius is modeled
 once and stated explicitly here, rather than left for a reader to infer from
 several separate per-group sections.
 
@@ -463,11 +463,11 @@ unavailable — structural checks not performed".
 This section exists so the report cannot quietly ship having failed its own
 quality bar.
 
-### Artefacts
+### Artifacts
 
 ```markdown
 - Report: `<output-dir>/security-review-<YYYYMMDD>-<session-id>.md`
-- Session: `<session-id>` (also `sessions/<session-id>/` — this run's archived artefacts)
+- Session: `<session-id>` (also `sessions/<session-id>/` — this run's archived artifacts)
 - Findings register: `<output-dir>/findings.json`
 - Baseline: `<repo-root>/.devin/sec-review/baseline.json`
 - Work directory: `<output-dir>/.work/`
@@ -478,6 +478,6 @@ quality bar.
 See `references/dfd/mermaid-conventions.md`. Every diagram must:
 
 - Open with ` ```mermaid ` and close with ` ``` ` — unbalanced fences fail the validator
-- Use `subgraph` for trust boundaries, labelled with the enforcing control
+- Use `subgraph` for trust boundaries, labeled with the enforcing control
 - Avoid `(`, `)`, `:`, and `,` inside node labels unless quoted, since they break parsing
 - Be preceded by one sentence stating what the diagram shows

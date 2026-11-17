@@ -46,7 +46,7 @@ def load_json(path: Path) -> dict | None:
 # fields.assets[].value[].criticality -- optional human-declared business
 # criticality. Deliberately not the risk-rating words high|medium|low. Only
 # context.json assets may carry it; discovery-proposed assets cannot
-# self-declare criticality (it is user-owned judgement, not model output).
+# self-declare criticality (it is user-owned judgment, not model output).
 CRITICALITY_VALUES = {"crown-jewel", "standard", "low"}
 
 # Closed vocabulary from references/discovery/data-classification.md

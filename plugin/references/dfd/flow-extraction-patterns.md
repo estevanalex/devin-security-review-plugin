@@ -27,14 +27,14 @@ Read the declaration to confirm the exact path/topic, accepted methods/events, a
 
 ### 2. Identify the control at the boundary
 
-Before the handler executes, what checks identity, authorisation, input validation, rate limiting, or size? Trace the middleware/decorator/interceptor/attribute chain:
+Before the handler executes, what checks identity, authorization, input validation, rate limiting, or size? Trace the middleware/decorator/interceptor/attribute chain:
 
 - What runs before the handler?
 - Does it prove identity or only read a token?
 - Does it decide entitlement, or does it only set a principal and leave the decision to the handler?
 - Can it be bypassed by a different path, method, header, or query?
 
-Read the control code. A boundary is only `Enforced` if you can cite the implementation. `Unpinned`, `Disabled`, or `Absent` require the same rigour: cite the empty config, the missing check, or the search that found nothing.
+Read the control code. A boundary is only `Enforced` if you can cite the implementation. `Unpinned`, `Disabled`, or `Absent` require the same rigor: cite the empty config, the missing check, or the search that found nothing.
 
 ### 3. Follow the data from handler to destination
 
@@ -53,7 +53,7 @@ For each destination, capture:
 
 - **Data store:** engine and identifier (e.g., `orders` table, `user-sessions` Redis index).
 - **Message or queue:** topic/exchange/queue name and whether it is encrypted or authenticated.
-- **Realtime channel:** hub name and whether subscription is authorised per group.
+- **Realtime channel:** hub name and whether subscription is authorized per group.
 - **Internal service:** service name and how it authenticates the caller.
 - **Third-party:** hostname/purpose and what data classification is leaving.
 - **File or stream:** path or bucket and access control.

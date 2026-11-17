@@ -9,7 +9,7 @@ Builds a synthetic `arch-graph.json` and asserts:
    node carrying `package_coordinates`. Non-package nodes and package
    nodes without coordinates never appear.
 2. `package_coordinates.ecosystem` maps to the right purl type for every
-   supported ecosystem (npm incl. scoped names, PyPI normalised, Maven
+   supported ecosystem (npm incl. scoped names, PyPI normalized, Maven
    group:artifact, NuGet, Go module paths, crates.io -> cargo, RubyGems
    -> gem, Packagist vendor/package); an unmapped ecosystem still emits a
    component but no `purl`.

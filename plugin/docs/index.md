@@ -4,7 +4,7 @@ This folder contains the detailed documentation for the `security-architecture-r
 
 - [`install.md`](install.md) — prerequisites, Windows symlink privileges, `python` vs `python3`, and install verification.
 - [`usage.md`](usage.md) — command reference, flags, the `triage` skill, console output and cost guidance.
-- [`output-and-artefacts.md`](output-and-artefacts.md) — report sections, `findings.json`, `.work/` contents, triage baseline and DFD corrections.
+- [`output-and-artifacts.md`](output-and-artifacts.md) — report sections, `findings.json`, `.work/` contents, triage baseline and DFD corrections.
 - [`plugin-structure.md`](plugin-structure.md) — the four analysis subagents plus QA, pipeline and bundled Python scripts.
 - [`scripts.md`](scripts.md) — purpose, data flow (reads/writes) and output schema for every script in `plugin/scripts/`.
 - [`reviewing-platform-controls.md`](reviewing-platform-controls.md) — how controls declared in the repository are reviewed, and how platform-enforced controls are treated.

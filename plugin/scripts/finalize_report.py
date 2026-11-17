@@ -174,7 +174,7 @@ def _is_separator(line: str) -> bool:
 
 
 def _normalise_report_tables(report_path: Path) -> int:
-    """Normalise every Markdown table's data rows to its header width.
+    """Normalize every Markdown table's data rows to its header width.
 
     Section authors regularly emit rows with a stray unescaped pipe (too many
     cells) or a truncated row (too few) -- validate_report.py then fails the
@@ -211,7 +211,7 @@ def _normalise_report_tables(report_path: Path) -> int:
         i = j
     if fixed:
         report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"[finalize_report] normalised {fixed} table row(s) to header "
+        print(f"[finalize_report] normalized {fixed} table row(s) to header "
               f"width in {report_path.name}")
     return fixed
 
@@ -353,7 +353,7 @@ def _insert_exec_telemetry(appendix_path: Path,
 # Detection-guidance roll-up (#27). The detection clause lives in
 # `mitigation.recommendation` prose (references/evidence-rules.md
 # "Detection guidance"); there is no schema field, so this classification
-# is a labelled heuristic over that prose, not a verified count.
+# is a labeled heuristic over that prose, not a verified count.
 _DECLARES_NONE_RE = re.compile(
     r"(?i)\bno detection\b|\bnot applicable\b|"
     r"\bno\s+(?:detection\s+)?(?:surface|telemetry|logging|signal|observable)"
@@ -493,7 +493,7 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
         fact_parts.append(
             f"**{facts['symlink_count']}** tracked symlink(s) were skipped "
             "by content scans — links are never followed outside the "
-            "reviewed tree, so their targets were not analysed: "
+            "reviewed tree, so their targets were not analyzed: "
             + (shown + more if shown else "(paths withheld)")
             + "."
         )
@@ -525,7 +525,7 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
 def _copy_artifacts(work_dir: Path, out_dir: Path, findings_path: Path) -> None:
     """Copy the final register and related manifests to the output directory.
 
-    Every JSON artefact is passed through ``mask_jsonable`` on the way out:
+    Every JSON artifact is passed through ``mask_jsonable`` on the way out:
     ``repo-facts.json`` stays raw internal evidence (liveness
     classification needs the context), but the public copies — findings,
     threat-model manifest, QA decisions — never carry a reproduced secret
@@ -623,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4c. Coverage facts + detection roll-up into the same subsection —
     # symlink skips, scope notes, the heuristic detection tri-state and the
-    # cryptographic-properties sentence, all read from artefacts at
+    # cryptographic-properties sentence, all read from artifacts at
     # assembly time so re-assembly refreshes them.
     _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
 
@@ -650,11 +650,11 @@ def main(argv: list[str] | None = None) -> int:
     if _run(assemble_cmd, "assemble_report") != 0:
         return 1
 
-    # 7a. Normalise table row widths before the QA gate scores them.
+    # 7a. Normalize table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
 
     # 7a2. Secret-value masking on the assembled report — the public
-    # artefact never carries a reproduced secret value. Runs before the QA
+    # artifact never carries a reproduced secret value. Runs before the QA
     # gate so validate_report compares masked report prose against the
     # masked findings.json copy consistently.
     try:
@@ -676,7 +676,7 @@ def main(argv: list[str] | None = None) -> int:
         ]
         _run(norm_cmd, "normalize_manifest_counts")
 
-    # 8. Run QA gate.  Pass every optional artefact that may exist; validate_report
+    # 8. Run QA gate.  Pass every optional artifact that may exist; validate_report
     # degrades each corresponding check to a warning when the file is absent.
     if not args.no_validate:
         validate_cmd = [

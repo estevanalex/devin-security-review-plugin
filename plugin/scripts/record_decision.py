@@ -6,9 +6,9 @@ interactive and scripted modes both append through this script, exactly as a
 review run's --update-baseline appends untriaged stubs -- one file, one
 mechanism. The baseline is USER-OWNED and a recorded decision is
 accountability, so this script never silently overwrites one: an id that
-already carries a recognised decision is refused (unless --replace, which
+already carries a recognized decision is refused (unless --replace, which
 prints what it replaced), a decision value findings_state.py would not
-recognise is refused outright, and an untriaged stub (decision null) is
+recognize is refused outright, and an untriaged stub (decision null) is
 completed in place rather than duplicated under a second entry.
 
 Usage
@@ -76,7 +76,7 @@ def index_decisions(baseline: dict) -> dict:
     """Map finding id -> decision record, including each entry's aliases[].
 
     Mirrors findings_state.py's index_baseline: only entries whose 'decision'
-    is a recognised value are indexed; untriaged stubs and malformed entries
+    is a recognized value are indexed; untriaged stubs and malformed entries
     are skipped, so an id absent from this index is still pending triage.
     """
     out = {}
@@ -97,7 +97,7 @@ def index_decisions(baseline: dict) -> dict:
 def find_entry(baseline: dict, fid: str):
     """Return (entry, kind) for the decisions[] entry claiming fid.
 
-    kind is 'decided' (a recognised decision recorded), 'malformed' (a
+    kind is 'decided' (a recognized decision recorded), 'malformed' (a
     non-empty decision value findings_state.py would refuse to index), or
     'stub' (decision null/absent -- the --update-baseline placeholder a human
     is expected to fill in). A decided entry always wins over a stub claiming
@@ -172,7 +172,7 @@ def main() -> int:
         if not isinstance(baseline.get("decisions"), list):
             die(
                 f"baseline has no 'decisions' array ({baseline_path}) -- "
-                "refusing to append to a file that is not a recognised baseline"
+                "refusing to append to a file that is not a recognized baseline"
             )
     else:
         baseline = _skeleton()

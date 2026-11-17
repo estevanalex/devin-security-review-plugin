@@ -12,7 +12,7 @@ Covers:
   needed) and the never-follow read guards.
 - ``findings_state.in_diff_scope`` — component-level widening via
   ``changed_components`` with anchor-rule fallback.
-- ``finalize_report._detection_rollup`` — the labelled-heuristic
+- ``finalize_report._detection_rollup`` — the labeled-heuristic
   tri-state over ``mitigation.recommendation`` prose.
 - ``preflight._scan_target_agent_config`` — executable vs instruction
   config classification.
@@ -192,7 +192,7 @@ def test_in_diff_scope_fallback_without_components():
     f = _finding("Orders API", "src/sink.py")
     assert not findings_state.in_diff_scope(f, changed_files)
     assert not findings_state.in_diff_scope(f, changed_files, set())
-    # Malformed/empty component normalises to no match -> anchor rule.
+    # Malformed/empty component normalizes to no match -> anchor rule.
     f2 = _finding("", "src/sink.py")
     assert not findings_state.in_diff_scope(f2, changed_files, changed_components={"x"})
 

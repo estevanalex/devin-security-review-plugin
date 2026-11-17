@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression test for sec_review.py — the Phase-3 pipeline driver.
 
-Walks the non-interactive state machine end-to-end with synthetic artefacts
+Walks the non-interactive state machine end-to-end with synthetic artifacts
 (no real subagents, no real scripts executed) and asserts:
 
 1. The action sequence is the documented pipeline order — preflight through
@@ -46,7 +46,7 @@ def _run_cli(argv: list[str]) -> tuple[int, dict | None]:
 
 
 def _fake_content(path: Path, work_dir: Path) -> str:
-    """Valid placeholder content for artefacts the driver later parses."""
+    """Valid placeholder content for artifacts the driver later parses."""
     name = path.name
     if name == "preflight.json":
         # guard_dir/sentinel_path stand in for the real ~/.devin locations —

@@ -14,7 +14,7 @@ The 2022 revision changed points of focus, not criterion statements, so the
 **Retrieved:** 2026-11-07
 **Review by:** 2027-05-07
 
-This file is the governance crosswalk, not a threat-modelling lens: it maps
+This file is the governance crosswalk, not a threat-modeling lens: it maps
 each `defect_class` from `references/defect-classes.md` to the Trust Services
 Criterion the defect defeats, so reports can speak to audit and compliance
 consumers without re-deriving a mapping per finding.
@@ -70,7 +70,7 @@ consumers without re-deriving a mapping per finding.
 | `disabled-by-config-control` | CC5.2 | General control activities over technology |
 | `boundary-other` | CC6.1 | Logical access security over protected information assets |
 
-## Family 3 — Authorisation Decision
+## Family 3 — Authorization Decision
 
 | Defect class | Criterion | Criterion summary |
 |---|---|---|
@@ -161,7 +161,7 @@ consumers without re-deriving a mapping per finding.
 | `typosquat-adjacent-dependency` | CC6.8 | Preventing or detecting introduction of unauthorized or malicious software |
 | `supply-chain-other` | CC9.2 | Vendor and business-partner risk assessment and management |
 
-## Family 11 — AI/Agentic Behaviour
+## Family 11 — AI/Agentic Behavior
 
 | Defect class | Criterion | Criterion summary |
 |---|---|---|

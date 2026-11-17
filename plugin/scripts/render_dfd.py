@@ -136,7 +136,7 @@ _TEST_MARKERS = (
 # ("HTTPTestClient" -> "HTTP Test Client"). Without this, a name like
 # `TestBankManager` -- one unbroken token with no `-`/`_`/`.` separator --
 # never exposes "Test" as a `\b`-bounded word, so the hyphen/underscore/dot
-# normalisation below has nothing to split on and the node is missed.
+# normalization below has nothing to split on and the node is missed.
 _CAMEL_BOUNDARY_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 

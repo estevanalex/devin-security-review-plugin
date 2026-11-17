@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Regression tests for the shared citation/path normalisation helpers.
+"""Regression tests for the shared citation/path normalization helpers.
 
 ``plugin/scripts/findings_state.py`` is the sole authority for
-"citation reference -> repo-relative file path" normalisation; the dev
+"citation reference -> repo-relative file path" normalization; the dev
 tooling (``tools/evaluate.py``, ``tools/prepare_diff_basis.py``,
 ``tools/measure_id_stability.py``) delegates to it. These tests pin the
 contract every consumer relies on:
@@ -26,7 +26,7 @@ contract every consumer relies on:
 
 Usage
 -----
-    python tests/test_ref_normalisation.py
+    python tests/test_ref_normalization.py
 """
 
 import sys
@@ -175,10 +175,10 @@ def test_first_evidence_id_basis_unchanged() -> None:
     assert fe(_finding("src/x.py:118")) == "src/x.py"
     assert fe(_finding("src/x.py:10-20")) == "src/x.py"
     assert fe(_finding("src/x.py:10#key")) == "src/x.py:10#key"
-    # Backslashes normalise; whitespace trims.
+    # Backslashes normalize; whitespace trims.
     assert fe(_finding("  src\\x.py:9 ")) == "src/x.py"
     # A leading './' is NOT stripped — the ID basis never had that
-    # normalisation and adding it would re-base stored IDs.
+    # normalization and adding it would re-base stored IDs.
     assert fe(_finding("./src/x.py")) == "./src/x.py"
 
 
@@ -255,7 +255,7 @@ def main() -> int:
             print(f"ERROR: {test.__name__}: {exc!r}", file=sys.stderr)
             return 1
         print(f"passed: {test.__name__}")
-    print("OK: ref-normalisation smoke test passed")
+    print("OK: ref-normalization smoke test passed")
     return 0
 
 

@@ -6,7 +6,7 @@ Asserts:
 1. A decision appends to a fixture baseline's `decisions[]` and round-trips
    through findings_state.py's `index_baseline` (the same index semantics the
    pipeline applies at review time).
-2. An id that already carries a recognised decision is refused (exit 2) with
+2. An id that already carries a recognized decision is refused (exit 2) with
    the existing decision stated; the file is left untouched.
 3. An invalid `--decision` value and a malformed `--id` are refused (exit 2).
 4. An absent baseline is created with the same skeleton findings_state.py's

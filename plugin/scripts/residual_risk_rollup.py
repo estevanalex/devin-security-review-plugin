@@ -10,7 +10,7 @@ Why this exists
 The Executive Summary must state residual risk deterministically: how many
 active findings sit at each risk rating now, and how many would remain if
 every mitigation landed. A hand-written count drifts from the register it
-summarises -- this computes both columns mechanically from findings.json,
+summarizes -- this computes both columns mechanically from findings.json,
 the same file the Findings Register is built from, so the roll-up reconciles
 by construction.
 

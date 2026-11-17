@@ -25,16 +25,16 @@
 | A09:2025 | Security Logging and Alerting Failures | Same rank; "Alerting" replaces "Monitoring" |
 | A10:2025 | Mishandling of Exceptional Conditions | **New** — improper handling of unusual or unpredictable conditions, including race conditions and replay |
 
-Honourable mentions that fell just short and are worth noting if evidenced:
+Honorable mentions that fell just short and are worth noting if evidenced:
 lack of application resilience, memory mismanagement, AI-assisted coding risks.
 
 ## What to check per category
 
-**A01:2025 Broken Access Control** — Per-object authorisation on every data access path, not just per-endpoint. Look for IDs taken from request input and used without an ownership check. Vertical escalation (reaching admin routes). Tenant scoping (cross-reference the tenancy negative test in Discovery). **SSRF now lives here:** any outbound request whose destination is influenced by user input, plus metadata-endpoint reachability.
+**A01:2025 Broken Access Control** — Per-object authorization on every data access path, not just per-endpoint. Look for IDs taken from request input and used without an ownership check. Vertical escalation (reaching admin routes). Tenant scoping (cross-reference the tenancy negative test in Discovery). **SSRF now lives here:** any outbound request whose destination is influenced by user input, plus metadata-endpoint reachability.
 
 **A02:2025 Security Misconfiguration** — Debug or verbose error modes enabled outside development. Default credentials. Permissive CORS. Missing security headers. Over-broad cloud IAM. Publicly-exposed management endpoints, storage buckets, or dashboards. Framework defaults left in place where they are insecure.
 
-**A03:2025 Software Supply Chain Failures** — Unpinned or floating dependency versions. Lockfile absent or not enforced in CI. Dependencies from untrusted registries or forks. Build system able to be influenced by untrusted input (e.g. workflows triggered by fork PRs with secret access). Unsigned or unverified artefacts. No SBOM. Base images pulled by mutable tag rather than digest.
+**A03:2025 Software Supply Chain Failures** — Unpinned or floating dependency versions. Lockfile absent or not enforced in CI. Dependencies from untrusted registries or forks. Build system able to be influenced by untrusted input (e.g. workflows triggered by fork PRs with secret access). Unsigned or unverified artifacts. No SBOM. Base images pulled by mutable tag rather than digest.
 
 **A04:2025 Cryptographic Failures** — Sensitive data in transit without TLS, or with verification disabled. Weak or homegrown algorithms. ECB mode. Static IVs. Hardcoded or derived-from-constant keys. Passwords hashed with a fast algorithm instead of a memory-hard KDF. Secrets stored reversibly. Missing encryption at rest where the data classification requires it.
 
@@ -46,7 +46,7 @@ lack of application resilience, memory mismanagement, AI-assisted coding risks.
 
 **A08:2025 Software or Data Integrity Failures** — Insecure deserialisation. Auto-update or plugin mechanisms without signature verification. CI/CD able to deploy unreviewed code. Missing integrity verification on critical data at rest or in transit.
 
-**A09:2025 Security Logging and Alerting Failures** — Authentication and authorisation decisions not logged. No alerting path from log to responder. Logs lacking a principal, timestamp, or correlation ID. Logs containing secrets or PII (this is a confidentiality finding as well). Logs mutable by the audited principal. No retention sufficient for investigation.
+**A09:2025 Security Logging and Alerting Failures** — Authentication and authorization decisions not logged. No alerting path from log to responder. Logs lacking a principal, timestamp, or correlation ID. Logs containing secrets or PII (this is a confidentiality finding as well). Logs mutable by the audited principal. No retention sufficient for investigation.
 
 **A10:2025 Mishandling of Exceptional Conditions** — Errors swallowed by empty catch blocks. Failure paths that fail **open** (this plugin's own v1.x webfetch hook was a textbook case). Race conditions: TOCTOU, missing idempotency on retryable operations, concurrent update without optimistic concurrency control. Replay-able operations. Partial failure leaving inconsistent state — mutations not wrapped in a transaction. Resource cleanup skipped on the error path.
 

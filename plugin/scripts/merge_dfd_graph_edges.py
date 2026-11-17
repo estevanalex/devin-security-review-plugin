@@ -120,7 +120,7 @@ def load_json(label: str, path: Path) -> dict:
         _err(f"cannot read {label} {path}: {exc}")
         sys.exit(2)
     # Strip C0 control characters that model output can introduce into JSON
-    # strings.  This is a defensive normalisation, not an endorsement of emitting
+    # strings.  This is a defensive normalization, not an endorsement of emitting
     # them: `agents/discovery-subagent.md`'s escaping rules forbid them, and the
     # QA gate still
     # rejects C0 controls in the final Markdown report.

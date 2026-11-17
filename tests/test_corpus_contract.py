@@ -124,13 +124,13 @@ def _anchor_resolves(anchor: str, paths: set) -> bool:
 
     Anchors may be files, directories (trailing ``/`` or a path prefix of
     deeper files) or carry a line window (``path:12`` / ``path:12-40``) and
-    a ``#fragment`` — all normalised the same way evaluate.py does for
+    a ``#fragment`` — all normalized the same way evaluate.py does for
     matching, except that matching is deliberately loose while this check
     verifies the corpus author pointed at a real path.
     """
     ref = anchor.split("#", 1)[0].strip().replace("\\", "/")
     ref = LINE_SUFFIX_RE.sub("", ref)
-    # Normalise a leading './' or absolute '/' prefix only — a bare
+    # Normalize a leading './' or absolute '/' prefix only — a bare
     # lstrip would eat the leading dot of dotfiles like '.env.example'.
     while ref.startswith("./"):
         ref = ref[2:]
