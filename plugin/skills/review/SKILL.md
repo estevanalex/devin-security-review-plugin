@@ -109,7 +109,7 @@ the banner once. Read `model:` from each profile in `<plugin_root>/agents/`
 (do not hardcode) and the rest from `preflight.json`:
 
 ```
-Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id>
+Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
 Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-max)
 
