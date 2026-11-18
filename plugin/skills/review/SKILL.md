@@ -1,6 +1,6 @@
 ---
 name: review
-version: "0.5.0"
+version: "0.5.1"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -109,7 +109,7 @@ the banner once. Read `model:` from each profile in `<plugin_root>/agents/`
 (do not hardcode) and the rest from `preflight.json`:
 
 ```
-Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id>
+Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
 Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-max)
 

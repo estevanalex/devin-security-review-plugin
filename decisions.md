@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.3.1`.
+- **Current version:** `0.5.1`.
 
 ## Decisions Taken
 
@@ -1022,6 +1022,82 @@ that improvement.
   `threat-model-subagent.md` tells subagents to emit it on every finding;
   `docs/findings-baseline-and-quality.md` no longer claims the clause is
   prose-only.
+
+### 28. Every documented flow is drawn — DFD diagrams made a gated contract
+
+Review of shipped reports showed the DFD section's deliverable regressing to
+text: most `### * Flows` subsections carried the annotation block (boundaries,
+classes, citations) with no Mermaid diagram — 2–3 diagrams across ~8
+documented categories. The drawing requirement existed only inside
+`references/dfd/mermaid-conventions.md`'s "Required diagrams" list — framed
+as syntax conventions — and no procedure step or DFD rule invoked it, so the
+subagent treated drawing as optional. The manifest's `diagrams` count was
+undefined and unreconciled.
+
+- **Instructions.** `skills/discovery/SKILL.md` D3/D8 and
+  `agents/discovery-subagent.md` DFD rule D8 now require each flow entry to
+  open with its manifest `flow_id` (`**F1 — name.**`) and every diagram to be
+  followed by an italic `*Covers: F<n>…*` caption naming the `flow_id`s it
+  draws — one diagram may cover several flows sharing a control pattern, and
+  the caption is the reader-visible link between the drawing and `flows[]`
+  (same convention as `candidate_id`s: pointers live in the narrative, never
+  in the drawing). An absent category states "none found" with its
+  search and carries no diagram — the only legitimate no-diagram outcome.
+  `references/dfd/flow-categories.md`, `mermaid-conventions.md` and
+  `report-template.md` state the same contract, the report-qa checklist
+  audits it, and the discovery prompt in `sec_review.py` repeats it.
+- **Gate.** `validate_report.py` `check_dfd_diagrams`: for every category the
+  manifest documents (`flow_categories_documented` ∪ `flows[].category`), the
+  matching `### ` subsection must contain at least one `mermaid` block —
+  an error, since the annotation already carries everything the drawing
+  needs. Coverage is verified through the captions: every `flow_id` in
+  `flows[]` must be named by a `Covers:` line inside its category's
+  subsection (error on an uncovered flow, warning on a caption naming a
+  `flow_id` the manifest does not know). Heading aliases are tolerated
+  (`authorisation`, `MFE`, `CI/CD`); a documented category matching
+  no subsection warns rather than guessing at heading drift. `diagrams` is
+  now defined as the count of `mermaid` blocks in `dfd-summary.md` and errors
+  when it does not reconcile — the `flows_total` convention applied to a
+  previously free-form count.
+- Contract: OUT-10's DFD bullet amended to name the diagram and
+  coverage-caption requirements.
+
+### 29. `## So What? — Recommendations` — a gated synthesis layer
+
+The report told the reader what was wrong but never what to do about it:
+per-finding `mitigation.recommendation` guidance exists, and the
+residual-risk roll-up quantifies the upside, yet nothing aggregates the
+register into a plan — which fixes retire the most risk, which architectural
+lever retires a whole finding class, what can rationally be accepted.
+
+- **Producer.** `threat-model-qa-subagent` is the only stage that sees the
+  whole consolidated register and the confirmed attack paths together, so it
+  owns the section: it writes `<work_dir>/recommendations.md`
+  (`### Priority Actions` ≤5 ordered by leverage, `### Systemic Changes`,
+  `### Acceptance Candidates`, each citing the `SR-*` IDs it retires) and
+  mirrors the entries in the manifest's `recommendations[]` +
+  `recommendations_total`. `aggregate_threat_groups.py` adds
+  `output.recommendations_file` to the QA task; `plan_sections.py` slots the
+  file between `register-extra.md` and `appendix.md`;
+  `remap_pending_ids.py` now rewrites pending IDs in `recommendations.md`
+  **and `threat-model-manifest.json`** (previously unremapped — strictly
+  more correct for every pending ID it carries).
+- **Gate.** `validate_report.py` `check_recommendations`: a cited `SR-*` ID
+  that does not resolve against `findings.json` is an error; every active
+  (`New`/`Persisting`, or unset status) Critical/High finding must be named
+  by at least one recommendation (error), uncovered Mediums warn; unknown
+  `kind` warns; `recommendations_total` reconciles like `flows_total`. The
+  section is `REQUIRED_SECTIONS`-listed between Findings Register and
+  Appendix, so a missing or out-of-order section errors before content is
+  even checked.
+- **Evidence discipline.** The section introduces no new evidence — it is a
+  plan over register fields (`risk_rating`, `risk_after_mitigation`,
+  `effort`, `defect_class`) and confirmed `attack_paths[]`, same
+  no-new-claims posture as the Executive Summary, except the claims here are
+  the plan itself.
+- Contract: new OUT-10 bullet; `references/report-template.md` skeleton +
+  section-requirements paragraph; report-qa checklist audits ID resolution
+  and no-new-evidence.
 
 
 ## Open Items

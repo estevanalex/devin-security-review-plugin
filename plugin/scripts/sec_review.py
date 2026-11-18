@@ -352,7 +352,10 @@ set and exists, read it as additional seed evidence for "### Secrets and Credent
 Material".
 Follow the profile instructions for both parts of the job: write
 "{work_dir}/discovery-summary.md", then trace the data flows (Part 2), propose
-`graph_additions` on `arch_graph_path`, and write "{work_dir}/dfd-summary.md".
+`graph_additions` on `arch_graph_path`, and write "{work_dir}/dfd-summary.md" —
+every documented flow embeds a Mermaid diagram in its `### * Flows` subsection
+followed by a `*Covers: F<n>*` caption naming the `flow_id`s it draws;
+a text-only annotation is not a produced diagram.
 Both sections and all fields land in the single
 "{work_dir}/discovery-manifest.json" (including `flows[]` and `graph_additions`) —
 there is no separate dfd-manifest.json. Return only the discovery-manifest JSON."""
@@ -414,7 +417,10 @@ reference genuinely cannot be repaired, proceed and let the downstream
 citation gate record it. Then write
 the consolidated "{work_dir}/threat-model-summary.md" (including `### Controls
 Observed`, `### Attack Paths`, and `### Blast Radius`
-subsections) and "{work_dir}/threat-model-manifest.json". Emit only
+subsections), "{work_dir}/recommendations.md" (the `## So What? —
+Recommendations` section — every recommendation cites the `SR-PENDING-*` IDs
+it retires; every active Critical/High finding must be named by at least one
+recommendation), and "{work_dir}/threat-model-manifest.json". Emit only
 `SR-PENDING-*` and `AP-PENDING-*` IDs. Return only the threat-model-manifest JSON."""
 
 REPORT_QA_PROMPT = """\
@@ -1191,6 +1197,7 @@ def compute_action(state: dict) -> dict:
     # ---- Step 3e: threat-model QA subagent --------------------------------------
     tm_summary = W / "threat-model-summary.md"
     tm_manifest = W / "threat-model-manifest.json"
+    recommendations_md = W / "recommendations.md"
     findings = W / "findings.json"
     qa_decisions = W / "qa-decisions.json"
     if not _done(state, "threat_qa"):
@@ -1206,9 +1213,10 @@ def compute_action(state: dict) -> dict:
             repo_path=R)
         return _subagent_action(
             state, "threat_qa", "threat-model-qa-subagent", qa_task, prompt,
-            [tm_summary, tm_manifest],
+            [tm_summary, tm_manifest, recommendations_md],
             progress_before="▸ Threat Model QA — threat-model-qa-subagent")
-    recovery = _subagent_gate(state, "threat_qa", [tm_summary, tm_manifest])
+    recovery = _subagent_gate(
+        state, "threat_qa", [tm_summary, tm_manifest, recommendations_md])
     if recovery:
         return recovery
     if not findings.is_file() and not _done(state, "qa_fallback"):
@@ -1270,7 +1278,8 @@ def compute_action(state: dict) -> dict:
         a = _run_action(
             state, "remap_ids", "remap_pending_ids.py",
             ["--map", str(W / "pending-to-stable-id.json"),
-             str(tm_summary), str(findings_delta)],
+             str(tm_summary), str(recommendations_md), str(findings_delta),
+             str(tm_manifest)],
             on_fail="note")
         return a
     if not _done(state, "sort_findings"):

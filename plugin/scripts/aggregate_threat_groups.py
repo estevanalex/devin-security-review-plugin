@@ -294,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
             "section_file": str(work_dir / "threat-model-summary.md"),
             "findings_file": str(work_dir / "findings.json"),
             "manifest_file": str(work_dir / "threat-model-manifest.json"),
+            "recommendations_file": str(work_dir / "recommendations.md"),
         },
     }
 

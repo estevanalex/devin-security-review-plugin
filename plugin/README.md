@@ -2,7 +2,7 @@
 
 | | | |
 |---|---|---|
-| Plugin | `security-architecture-review` | 0.5.0 |
+| Plugin | `security-architecture-review` | 0.5.1 |
 | Purpose | Static, design-time security architecture review and threat modeling | |
 | Output | Markdown report + `findings.json` + Mermaid diagrams, plus optional SARIF, CycloneDX SBOM, Azure Boards payloads and portfolio roll-up exports | |
 
@@ -12,7 +12,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 
 ## What it delivers
 
-- A single Markdown report with fixed sections: Executive Summary, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register and Appendix.
+- A single Markdown report with fixed sections: Executive Summary, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register, So What? — Recommendations and Appendix.
 - Mermaid diagrams showing components, trust boundaries and data flows.
 - A machine-readable `findings.json` register with stable, content-hash IDs and re-run delta tracking (`New`, `Persisting`, `Resolved`, `Accepted`).
 - Scored, citation-backed findings and repo-state-aware mitigations carrying detection guidance.

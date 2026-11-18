@@ -1,6 +1,6 @@
 ---
 name: discovery
-version: "0.5.0"
+version: "0.5.1"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -514,6 +514,18 @@ happens in threat modeling, and do not add it to the Mermaid diagram.
 Where one endpoint deviates from its category's pattern, that deviation is the
 finding — name it specifically.
 
+**Every documented flow is drawn, not only annotated.** Each flow entry opens
+with its manifest `flow_id` (`**F1 — name.**`), and a Mermaid diagram covering
+it sits inside that flow's `### * Flows` subsection immediately after the
+annotation block — `flowchart LR` for hop chains, `sequenceDiagram` for
+multi-step handshakes — per `mermaid-conventions.md`. One diagram may cover
+several flows sharing a control pattern; every diagram is followed by an
+italic `*Covers: F<n>…*` caption naming the `flow_id`s it draws. The
+annotation table is the analysis; the diagram is the deliverable — a flow
+that exists only as text is an unfinished section, not a stylistic choice. A
+category that is genuinely absent states "none found" with its search and
+carries no diagram; that is the only no-diagram outcome the contract allows.
+
 Do not skip realtime and async paths (SignalR, WebSockets, SSE, message
 consumers). For push channels, state whether authorization is enforced
 per-subscription, not just per-connection.
@@ -597,6 +609,13 @@ This detail lives in the section body, not as manifest scalars — the manifest
 carries only `boundaries_without_identified_control` from this list; the rest
 belongs to the section alone. Add `### Trust-boundary Assessment` to
 `dfd_summary_pointers`.
+
+Then count the ` ```mermaid ` fences in `dfd-summary.md` and reconcile before
+writing the manifest: every flow-category subsection that documents a flow
+contains at least one diagram, and the manifest's `diagrams` field is that
+fence count. `validate_report.py` errors on a documented category with no
+diagram and on a `diagrams` count that does not match. A documented flow with
+no diagram is incomplete — draw it now; do not ship the gap.
 
 Then finish `discovery-manifest.json`: the `flows[]` array (every flow, verified
 and inferred, `candidate_ids` mapped), `flows_total`, `flow_categories_documented`,
