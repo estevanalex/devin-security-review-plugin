@@ -72,6 +72,7 @@ REQUIRED_SECTIONS = [
     "Data Flow Diagrams",
     "Threat Model",
     "Findings Register",
+    "So What? — Recommendations",
     "Appendix",
 ]
 
@@ -1312,6 +1313,97 @@ def check_manifests(
                 rep.error(f"threat-model-manifest.json: flows_used={flows_used} > dfd flows[]={len(flows)}")
 
     check_dfd_diagrams(report_text, discovery, rep)
+    check_recommendations(report_text, threat, findings_data, rep)
+
+
+def check_recommendations(report_text: str, threat: dict | None,
+                          findings_data: dict | None, rep: Report) -> None:
+    """The synthesis layer: every cited finding ID resolves; every active
+    Critical/High is covered.
+
+    `## So What? — Recommendations` is a required section -- check_sections
+    already errors when it is absent; this checks its content against
+    findings.json. Every `SR-*` ID cited in the section must name a real
+    findings[] entry (error -- a recommendation may only retire real
+    findings). Every active (New/Persisting, or unset status) Critical/High
+    finding must be named by at least one recommendation (error -- a register
+    with no plan for its top findings is the defect the section exists to
+    prevent); uncited Medium findings warn. The manifest's recommendations[]
+    entries get the same ID-resolution check, and `recommendations_total`
+    reconciles like `flows_total`. `--findings` is optional: without a
+    register there is nothing to resolve against, so citation and coverage
+    checks are skipped while kind/total reconciliation still runs.
+    """
+    m = re.search(
+        r"^##\s+So\s+What\?\s*[-—]\s*Recommendations\s*$(.*?)(?=^##\s+.*$)",
+        report_text, re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
+    if not m:
+        return  # missing section already errors in check_sections
+    section = m.group(1)
+
+    findings = (findings_data or {}).get("findings") or []
+    known_ids = {
+        f["id"] for f in findings
+        if isinstance(f, dict) and isinstance(f.get("id"), str)
+    }
+    cited = set(re.findall(r"\bSR-[0-9a-zA-Z][0-9a-zA-Z\-]*", section))
+    if findings_data is not None:
+        for fid in sorted(cited - known_ids):
+            rep.error(
+                f"Recommendations cites '{fid}' which is not in findings.json "
+                "-- a recommendation may only retire real findings"
+            )
+
+        active = [
+            f for f in findings
+            if isinstance(f, dict) and isinstance(f.get("id"), str)
+            and f.get("status") not in ("Resolved", "Accepted")
+        ]
+        missing_high = [
+            f["id"] for f in active
+            if f.get("risk_rating") in ("Critical", "High")
+            and f["id"] not in cited
+        ]
+        if missing_high:
+            rep.error(
+                "Recommendations: active Critical/High finding(s) named by no "
+                f"recommendation: {', '.join(missing_high)}"
+            )
+        missing_medium = [
+            f["id"] for f in active
+            if f.get("risk_rating") == "Medium" and f["id"] not in cited
+        ]
+        if missing_medium:
+            rep.warn(
+                "Recommendations: active Medium finding(s) covered by no "
+                f"recommendation: {', '.join(missing_medium)}"
+            )
+
+    recs = (threat or {}).get("recommendations") or []
+    if not isinstance(recs, list):
+        rep.error("threat-model-manifest.json: recommendations is not a list")
+        recs = []
+    for i, r in enumerate(recs):
+        if not isinstance(r, dict):
+            continue
+        if r.get("kind") not in ("priority", "systemic", "acceptance"):
+            rep.warn(f"recommendations[{i}] has unknown kind '{r.get('kind')}'")
+        if findings_data is not None:
+            for fid in r.get("finding_ids") or []:
+                if fid not in known_ids:
+                    rep.error(
+                        f"threat-model-manifest.json: recommendations[{i}] "
+                        f"cites finding_id '{fid}' not in findings.json"
+                    )
+    if threat:
+        total = _optional_int(threat, "recommendations_total",
+                              "threat-model-manifest.json", rep)
+        if total is not None and total != len(recs):
+            rep.error(
+                f"threat-model-manifest.json: recommendations_total={total} "
+                f"but recommendations[] has {len(recs)} entries"
+            )
 
 
 def _normalised_search_text(findings_data: dict | None) -> str:

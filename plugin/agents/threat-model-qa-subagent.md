@@ -80,6 +80,7 @@ It contains at least:
 | `output.section_file` | Where to write the final `threat-model-summary.md` |
 | `output.findings_file` | Where to write the final `findings.json` |
 | `output.manifest_file` | Where to write the final `threat-model-manifest.json` |
+| `output.recommendations_file` | Where to write the `## So What? — Recommendations` section (`recommendations.md`) |
 
 Read `findings_aggregated_path` first, then the
 merged discovery manifest (which carries the DFD `flows[]`),
@@ -600,6 +601,8 @@ Use the counts from `qa_consolidate_findings.py`'s stdout for
 | `greenfield_mitigations` | Count |
 | `coverage_gaps` | Components or flows that could not be assessed |
 | `rejected_candidates` | Merged per-group candidate-rejection records (bounded ~50; class rollups permitted); `rejected_candidates_total` when trimmed |
+| `recommendations` | Array of `{"kind": "priority"|"systemic"|"acceptance", "summary": "...", "finding_ids": ["SR-PENDING-*", ...]}` — one entry per recommendation written to `recommendations.md` (step 10a) |
+| `recommendations_total` | `len(recommendations)` — `validate_report.py` reconciles it |
 | `ids_pending` | Equal to `findings_total` |
 | `attack_paths_candidates` | Number of chains you considered while correlating (step 4) |
 | `attack_paths_confirmed` | Number confirmed and written to `attack_paths[]` |
@@ -616,12 +619,58 @@ many attack paths you confirmed versus considered, how many findings you
 merged) would ever be visible to a reader. `coverage_gaps` is read separately
 by the Appendix's "Candidates Not Fully Reviewed" note.
 
+### 10a. Write `recommendations.md` — the report's synthesis layer
+
+The register tells the reader what is wrong; this section tells them what to
+do about it. You are the only stage that sees the whole consolidated register
+and the confirmed attack paths together — write `<output.recommendations_file>`
+with this exact structure:
+
+```markdown
+## So What? — Recommendations
+
+### Priority Actions
+### Systemic Changes
+### Acceptance Candidates
+```
+
+- `### Priority Actions` — at most five numbered actions, ordered by leverage
+  (risk retired per fix), not severity alone. Each names the concrete action,
+  the `SR-PENDING-*` finding IDs it retires, the expected risk delta (from
+  `risk_after_mitigation`), and why it lands first — a confirmed attack
+  path's `cheapest_break` step outranks a lone High. One action may retire
+  several findings when they share a fix.
+- `### Systemic Changes` — a recurring `defect_class` or component pattern
+  mapped to the single architectural lever that retires it (e.g. per-handler
+  authorization gaps → enforce at middleware), citing every finding the lever
+  covers. "None — no pattern repeats across the register" is the legitimate
+  empty state.
+- `### Acceptance Candidates` — findings where acceptance may be rational,
+  each with the compensating control or monitoring that implies. "None —
+  every active finding warrants remediation" is the legitimate empty state.
+
+Rules: every recommendation cites the `SR-PENDING-*` finding IDs it retires —
+`remap_pending_ids.py` rewrites them to stable IDs at assembly. The section
+introduces **no new evidence**: leverage derives from register fields
+(`risk_rating`, `risk_after_mitigation`, `effort`, `defect_class`) and the
+confirmed `attack_paths[]`; it is a plan over evidence, not a fourth section
+of findings. Coverage is the contract: every active (`New`/`Persisting`)
+Critical/High finding in `findings[]` must be named by at least one
+recommendation — `validate_report.py` errors on an uncovered top finding and
+on a cited ID that does not resolve. Mirror each entry in the manifest's
+`recommendations[]` (`{"kind", "summary", "finding_ids"}`) and count them in
+`recommendations_total`.
+
 ### 11. Final self-check
 
 Before returning, verify:
 
-- `<output.section_file>`, `<output.findings_file>`, and `<output.manifest_file>`
-  exist and are non-empty.
+- `<output.section_file>`, `<output.findings_file>`, `<output.manifest_file>`,
+  and `<output.recommendations_file>` exist and are non-empty.
+- Every `SR-PENDING-*` ID cited in `recommendations.md` and in
+  `recommendations[].finding_ids` names a real `findings[]` entry, and every
+  active (`New`/`Persisting`) Critical/High finding is named by at least one
+  recommendation — the validator gates both.
 - Every finding's `components[]` names are exact matches against `component_groups`
   — the orchestrator's Step 5 coverage computation (`scripts/list_assessed_without_findings.py`)
   depends on this, not on a Markdown heading.

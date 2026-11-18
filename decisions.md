@@ -1062,6 +1062,43 @@ undefined and unreconciled.
 - Contract: OUT-10's DFD bullet amended to name the diagram and
   coverage-caption requirements.
 
+### 29. `## So What? — Recommendations` — a gated synthesis layer
+
+The report told the reader what was wrong but never what to do about it:
+per-finding `mitigation.recommendation` guidance exists, and the
+residual-risk roll-up quantifies the upside, yet nothing aggregates the
+register into a plan — which fixes retire the most risk, which architectural
+lever retires a whole finding class, what can rationally be accepted.
+
+- **Producer.** `threat-model-qa-subagent` is the only stage that sees the
+  whole consolidated register and the confirmed attack paths together, so it
+  owns the section: it writes `<work_dir>/recommendations.md`
+  (`### Priority Actions` ≤5 ordered by leverage, `### Systemic Changes`,
+  `### Acceptance Candidates`, each citing the `SR-*` IDs it retires) and
+  mirrors the entries in the manifest's `recommendations[]` +
+  `recommendations_total`. `aggregate_threat_groups.py` adds
+  `output.recommendations_file` to the QA task; `plan_sections.py` slots the
+  file between `register-extra.md` and `appendix.md`;
+  `remap_pending_ids.py` now rewrites pending IDs in `recommendations.md`
+  **and `threat-model-manifest.json`** (previously unremapped — strictly
+  more correct for every pending ID it carries).
+- **Gate.** `validate_report.py` `check_recommendations`: a cited `SR-*` ID
+  that does not resolve against `findings.json` is an error; every active
+  (`New`/`Persisting`, or unset status) Critical/High finding must be named
+  by at least one recommendation (error), uncovered Mediums warn; unknown
+  `kind` warns; `recommendations_total` reconciles like `flows_total`. The
+  section is `REQUIRED_SECTIONS`-listed between Findings Register and
+  Appendix, so a missing or out-of-order section errors before content is
+  even checked.
+- **Evidence discipline.** The section introduces no new evidence — it is a
+  plan over register fields (`risk_rating`, `risk_after_mitigation`,
+  `effort`, `defect_class`) and confirmed `attack_paths[]`, same
+  no-new-claims posture as the Executive Summary, except the claims here are
+  the plan itself.
+- Contract: new OUT-10 bullet; `references/report-template.md` skeleton +
+  section-requirements paragraph; report-qa checklist audits ID resolution
+  and no-new-evidence.
+
 
 ## Open Items
 

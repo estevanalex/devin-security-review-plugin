@@ -175,6 +175,19 @@ agents/threat-model-qa-subagent.md's comment on this heading. -->
 ### Accepted and Suppressed Findings
 ### Resolved Since Last Review
 
+## So What? — Recommendations
+<!-- The report's synthesis layer: what to do about the register. Written by
+threat-model-qa (the only stage that sees the whole register and attack paths
+together) into <work_dir>/recommendations.md. Every recommendation cites the
+`SR-*` finding IDs it retires — this section introduces no new evidence, only
+a plan over evidence already in the register. `validate_report.py` errors on
+a cited ID that does not resolve and on an active Critical/High finding no
+recommendation names. See agents/threat-model-qa-subagent.md's
+recommendations step. -->
+### Priority Actions
+### Systemic Changes
+### Acceptance Candidates
+
 ## Appendix
 
 ### Methodology
@@ -433,6 +446,31 @@ triage decision needs to see what was accepted, by whom, and why.
 ### Resolved Since Last Review
 Present only on re-runs, and only when at least one finding resolved. Confirms
 remediation landed.
+
+### So What? — Recommendations
+The report's synthesis layer — written by threat-model-qa into
+`recommendations.md`, placed after the Findings Register it summarizes. Every
+recommendation cites the `SR-*` finding IDs it retires; the section introduces
+no new evidence — it is a plan over evidence already in the register.
+
+- `### Priority Actions` — at most five, ordered by leverage (risk retired
+  per fix), not severity alone. Each names the action, the finding IDs it
+  retires, the expected risk delta (from `risk_after_mitigation`), and why it
+  lands first — a confirmed attack path's `cheapest_break` outranks a lone
+  High.
+- `### Systemic Changes` — a recurring `defect_class` or component pattern
+  mapped to the single architectural lever that retires it, citing every
+  finding covered. "None — no pattern repeats across the register" is the
+  legitimate empty state.
+- `### Acceptance Candidates` — findings where acceptance may be rational,
+  each with the compensating control or monitoring that implies. "None —
+  every active finding warrants remediation" is the legitimate empty state.
+
+`validate_report.py` gates it: a cited `SR-*` ID that does not resolve
+against `findings.json` is an error, and every active (`New`/`Persisting`)
+Critical/High finding must be named by at least one recommendation —
+a register with no plan for its top findings is the defect this section
+exists to prevent.
 
 ### Coverage and Limitations
 States: any analysis degradation encountered (unreadable sources, a content

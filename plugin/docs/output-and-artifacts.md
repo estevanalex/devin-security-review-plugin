@@ -71,7 +71,7 @@ Each subagent writes its section file and a short manifest to the work directory
 |---|---|---|---|
 | Discovery (incl. DFD) | `<output-dir>/.work/discovery-summary.md` and `<output-dir>/.work/dfd-summary.md` | `<output-dir>/.work/discovery-manifest.json` — one merged manifest for both sections | `security_finding_candidates[]`, `summary_pointers`, `applicable_frameworks`, `flows[]` (with `candidate_ids` and `verified`), `dfd_summary_pointers`, `graph_additions` (nodes/edges/node_updates proposed for `arch-graph.json`, merged in place by `scripts/merge_dfd_graph_edges.py` at Step 2c) |
 | Threat Model | `<output-dir>/.work/threat-groups/<name>/threat-model-summary.md` | `<output-dir>/.work/threat-groups/<name>/threat-model-manifest.json` | `candidates_processed`, `candidates_confirmed`, `candidates_rejected`, `candidates_unverified`, `flows_used`; findings use group-suffixed `SR-PENDING-*` IDs. Each group may also write a `graph-annotations.json` sidecar — graph deltas it proposes — merged into `arch-graph.json` by `merge_threat_graph_annotations.py` |
-| Threat Model QA | `<output-dir>/.work/threat-model-summary.md` | `<output-dir>/.work/threat-model-manifest.json` | Consolidated findings count, ratings, `citations_verified`, `deduplicated_findings`, `correlated_findings`; findings use new `SR-PENDING-*` IDs |
+| Threat Model QA | `<output-dir>/.work/threat-model-summary.md` and `<output-dir>/.work/recommendations.md` | `<output-dir>/.work/threat-model-manifest.json` | Consolidated findings count, ratings, `citations_verified`, `deduplicated_findings`, `correlated_findings`, `recommendations[]`/`recommendations_total`; findings use new `SR-PENDING-*` IDs |
 | Report QA | — | `<output-dir>/.work/report-qa-response.txt` (also returned inline) | `citations_verified`, `candidates_reconciled`, `flows_reconciled`, `summary_pointers_valid` |
 
 Threat modeling is always run per component group, and `scripts/group_components.py`
@@ -94,10 +94,12 @@ the discovery subagent returned — so
 the `threat-model-qa-subagent` reads the aggregated findings against a graph with
 real runtime hops, correlates them, and confirms any multi-hop attack paths it
 identifies organically against the actual code, writing a consolidated `findings.json`
-(including an `attack_paths[]` array for confirmed chains) and `threat-model-summary.md`
+(including an `attack_paths[]` array for confirmed chains), `threat-model-summary.md`
+and `recommendations.md` (the `## So What? — Recommendations` synthesis section)
 with fresh `SR-PENDING-*` and `AP-PENDING-*` IDs. `scripts/findings_state.py` assigns stable
 IDs and delta for both finding and attack-path IDs, `scripts/remap_pending_ids.py` rewrites
-both placeholder families in the Markdown, and `scripts/sort_findings.py` sorts the final
+both placeholder families in the Markdown and the threat-model manifest, and
+`scripts/sort_findings.py` sorts the final
 register before `scripts/list_assessed_without_findings.py` computes the
 "### Components Assessed — No Findings" subsection (`component-groups.json` minus every
 component named in a surviving finding's `components[]`/`component` — a mechanical
@@ -118,7 +120,8 @@ The Markdown report is produced in this fixed order:
 4. Data Flow Diagrams
 5. Threat Model — including Controls Observed, Attack Paths, and Blast Radius
 6. Findings Register — including Defect Class and Actor columns, and a Components Assessed — No Findings subsection
-7. Appendix
+7. So What? — Recommendations — priority actions, systemic changes, and acceptance candidates, each citing the `SR-*` findings it retires
+8. Appendix
 
 ## Manifest handoff
 

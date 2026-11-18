@@ -174,6 +174,14 @@ Work through every item and report against each.
   and reconciles the `diagrams` count — treat its errors as already proven;
   your reading pass covers categories the mechanical check could not match to
   a subsection.
+- `## So What? — Recommendations` — the synthesis layer, not a fourth findings
+  section: `### Priority Actions` (≤5, ordered by leverage, each naming the
+  `SR-*` IDs it retires and the expected delta), `### Systemic Changes`
+  (recurring defect classes mapped to one architectural lever), `###
+  Acceptance Candidates` (or "None"). Every cited ID resolves against
+  `findings.json`, every active Critical/High finding is covered, and no
+  recommendation introduces evidence absent from the register —
+  `validate_report.py` gates the first two mechanically; the last is yours.
 - `## Data Flow Diagrams` documents `Micro-Frontend / Shared Runtime Flows` and
   `Realtime and Async Flows` categories where the repository contains such surfaces,
   or explicitly states their absence. The DFD section should not omit a relevant

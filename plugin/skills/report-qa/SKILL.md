@@ -40,7 +40,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `repo_facts_path` | `<work_dir>/repo-facts.json` — extracted security-relevant facts |
 | `discovery_manifest_path` | `discovery-manifest.json` — merged discovery+DFD manifest: `security_finding_candidates`, `summary_pointers`, `flows[]`, `flows_total`, `dfd_summary_pointers`, `candidate_ids` |
 | `dfd_summary_path` | `dfd-summary.md` — the Data Flow Diagrams section |
-| `threat_model_manifest_path` | `threat-model-manifest.json` — for `findings_total`, `candidates_*`, `flows_used` |
+| `threat_model_manifest_path` | `threat-model-manifest.json` — for `findings_total`, `candidates_*`, `flows_used`, `recommendations_total` |
 
 ## Key terms
 

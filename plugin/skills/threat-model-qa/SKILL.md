@@ -53,6 +53,7 @@ sole place where findings are merged, correlated or rewritten.
 | `output.section_file` | Where to write `threat-model-summary.md` |
 | `output.findings_file` | Where to write `findings.json` |
 | `output.manifest_file` | Where to write `threat-model-manifest.json` |
+| `output.recommendations_file` | Where to write the `## So What? — Recommendations` section (`recommendations.md`) |
 
 Read `<findings_aggregated_path>` first, then the
 Discovery and DFD manifests, `repo-facts.json`, `arch_graph_path`, and the
@@ -164,6 +165,23 @@ consolidated Threat Model section and findings register.
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.
+13. **Write `recommendations.md` to `<output.recommendations_file>`** — the
+    report's synthesis layer, with exactly `## So What? — Recommendations`
+    and the `### Priority Actions` / `### Systemic Changes` / `### Acceptance
+    Candidates` subsections. Priority actions are at most five, ordered by
+    leverage (risk retired per fix — a confirmed attack path's
+    `cheapest_break` outranks a lone High), not severity; systemic changes
+    map each recurring `defect_class` pattern to the single architectural
+    lever that retires it; acceptance candidates name the compensating
+    control each implies. Every entry cites the `SR-PENDING-*` finding IDs
+    it retires — `remap_pending_ids.py` rewrites them at assembly — and the
+    section introduces no new evidence: it is a plan over register fields
+    and confirmed `attack_paths[]`. Every active (`New`/`Persisting`)
+    Critical/High finding must be named by at least one recommendation —
+    `validate_report.py` errors on an uncovered top finding and on a cited
+    ID that does not resolve. Mirror each entry in the manifest's
+    `recommendations[]` (`{"kind": "priority"|"systemic"|"acceptance",
+    "summary", "finding_ids"}`) and count them in `recommendations_total`.
 
 ## Output contract
 
@@ -174,6 +192,8 @@ consolidated Threat Model section and findings register.
 3. `output.section_file` — the consolidated Markdown Threat Model section (including
    `### Attack Paths`) and Active Findings register, plus any affected-locations tables.
 4. `output.manifest_file` — the handoff manifest with counts and QA notes.
+5. `output.recommendations_file` — the `## So What? — Recommendations`
+   synthesis section (step 13).
 
 ## ID contract
 

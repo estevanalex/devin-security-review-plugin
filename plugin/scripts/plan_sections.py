@@ -35,6 +35,7 @@ SECTION_ORDER = [
     "dfd-summary.md",
     "threat-model-summary.md",
     "register-extra.md",
+    "recommendations.md",
     "appendix.md",
 ]
 

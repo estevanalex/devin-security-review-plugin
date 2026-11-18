@@ -1,9 +1,35 @@
 # Changelog
 
-## v0.5.1 — DFD diagrams enforced: every documented flow is drawn
+## v0.5.1 — DFD diagrams enforced + So What? — Recommendations
+
+Two report-contract changes, both gated by `validate_report.py`.
+
+### `## So What? — Recommendations` — a new gated synthesis section
+
+The report produced evidence but no plan: per-finding mitigations and the
+residual-risk roll-up existed, yet nothing aggregated the register into
+priorities, architectural levers, or rational acceptances.
+
+- `threat-model-qa-subagent` writes `<work_dir>/recommendations.md` —
+  `### Priority Actions` (≤5, ordered by leverage), `### Systemic Changes`
+  (recurring defect classes mapped to one lever), `### Acceptance
+  Candidates` — every entry citing the `SR-*` IDs it retires — plus
+  `recommendations[]`/`recommendations_total` in its manifest.
+- Pipeline: `aggregate_threat_groups.py` adds `output.recommendations_file`;
+  `plan_sections.py` slots the file between `register-extra.md` and
+  `appendix.md`; `remap_pending_ids.py` rewrites pending IDs in
+  `recommendations.md` and `threat-model-manifest.json`.
+- `validate_report.py` `check_recommendations` + `REQUIRED_SECTIONS`:
+  dangling cited IDs error; every active Critical/High must be named by at
+  least one recommendation (error), uncovered Mediums warn; the total
+  reconciles.
+- Contract: new OUT-10 bullet, template skeleton + requirements paragraph,
+  report-qa checklist. Recorded in `decisions.md` §29.
+
+### DFD diagrams enforced — every documented flow is drawn
 
 The Data Flow Diagrams section could document flows as text annotations with
-no Mermaid diagram — shipped reports showed most flow categories undrawn,
+no Mermaid diagram — shipped reports showed most flow categories undrawn —
 because no procedure step or DFD rule made drawing a requirement and the
 manifest's `diagrams` count was unreconciled.
 
