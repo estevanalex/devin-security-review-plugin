@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.3.1`.
+- **Current version:** `0.5.1`.
 
 ## Decisions Taken
 
@@ -1022,6 +1022,45 @@ that improvement.
   `threat-model-subagent.md` tells subagents to emit it on every finding;
   `docs/findings-baseline-and-quality.md` no longer claims the clause is
   prose-only.
+
+### 28. Every documented flow is drawn — DFD diagrams made a gated contract
+
+Review of shipped reports showed the DFD section's deliverable regressing to
+text: most `### * Flows` subsections carried the annotation block (boundaries,
+classes, citations) with no Mermaid diagram — 2–3 diagrams across ~8
+documented categories. The drawing requirement existed only inside
+`references/dfd/mermaid-conventions.md`'s "Required diagrams" list — framed
+as syntax conventions — and no procedure step or DFD rule invoked it, so the
+subagent treated drawing as optional. The manifest's `diagrams` count was
+undefined and unreconciled.
+
+- **Instructions.** `skills/discovery/SKILL.md` D3/D8 and
+  `agents/discovery-subagent.md` DFD rule D8 now require each flow entry to
+  open with its manifest `flow_id` (`**F1 — name.**`) and every diagram to be
+  followed by an italic `*Covers: F<n>…*` caption naming the `flow_id`s it
+  draws — one diagram may cover several flows sharing a control pattern, and
+  the caption is the reader-visible link between the drawing and `flows[]`
+  (same convention as `candidate_id`s: pointers live in the narrative, never
+  in the drawing). An absent category states "none found" with its
+  search and carries no diagram — the only legitimate no-diagram outcome.
+  `references/dfd/flow-categories.md`, `mermaid-conventions.md` and
+  `report-template.md` state the same contract, the report-qa checklist
+  audits it, and the discovery prompt in `sec_review.py` repeats it.
+- **Gate.** `validate_report.py` `check_dfd_diagrams`: for every category the
+  manifest documents (`flow_categories_documented` ∪ `flows[].category`), the
+  matching `### ` subsection must contain at least one `mermaid` block —
+  an error, since the annotation already carries everything the drawing
+  needs. Coverage is verified through the captions: every `flow_id` in
+  `flows[]` must be named by a `Covers:` line inside its category's
+  subsection (error on an uncovered flow, warning on a caption naming a
+  `flow_id` the manifest does not know). Heading aliases are tolerated
+  (`authorisation`, `MFE`, `CI/CD`); a documented category matching
+  no subsection warns rather than guessing at heading drift. `diagrams` is
+  now defined as the count of `mermaid` blocks in `dfd-summary.md` and errors
+  when it does not reconcile — the `flows_total` convention applied to a
+  previously free-form count.
+- Contract: OUT-10's DFD bullet amended to name the diagram and
+  coverage-caption requirements.
 
 
 ## Open Items

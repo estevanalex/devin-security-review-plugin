@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.5.1 — DFD diagrams enforced: every documented flow is drawn
+
+The Data Flow Diagrams section could document flows as text annotations with
+no Mermaid diagram — shipped reports showed most flow categories undrawn,
+because no procedure step or DFD rule made drawing a requirement and the
+manifest's `diagrams` count was unreconciled.
+
+- `skills/discovery/SKILL.md` D3/D8 and `agents/discovery-subagent.md` DFD
+  rule D8: every documented flow embeds a Mermaid diagram in its category
+  subsection; "none found" categories state their search instead. Flow
+  entries open with their manifest `flow_id` and each diagram carries a
+  `*Covers: F<n>…*` caption naming the flows it draws — the visible link
+  between the drawing and `flows[]`.
+- `validate_report.py` `check_dfd_diagrams` gates it: each manifest-
+  documented category must have a matching subsection with at least one
+  `mermaid` block (error); every `flow_id` must be named by a `Covers:`
+  caption in its category's subsection (error on an uncovered flow, warning
+  on captions naming unknown ids); the `diagrams` manifest count must equal
+  the actual block count.
+- Contract: OUT-10's DFD bullet names the diagram requirement;
+  `references/dfd/flow-categories.md`, `mermaid-conventions.md`,
+  `report-template.md`, the discovery prompt and the report-qa checklist
+  carry it in sync. Recorded in `decisions.md` §28.
+
 ## v0.5.0 — Evaluation-driven reliability: deterministic backstops, signal plumbing, schema detection field
 
 Three workstreams from a full-plugin evaluation run (`componode`), each

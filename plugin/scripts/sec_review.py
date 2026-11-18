@@ -352,7 +352,10 @@ set and exists, read it as additional seed evidence for "### Secrets and Credent
 Material".
 Follow the profile instructions for both parts of the job: write
 "{work_dir}/discovery-summary.md", then trace the data flows (Part 2), propose
-`graph_additions` on `arch_graph_path`, and write "{work_dir}/dfd-summary.md".
+`graph_additions` on `arch_graph_path`, and write "{work_dir}/dfd-summary.md" —
+every documented flow embeds a Mermaid diagram in its `### * Flows` subsection
+followed by a `*Covers: F<n>*` caption naming the `flow_id`s it draws;
+a text-only annotation is not a produced diagram.
 Both sections and all fields land in the single
 "{work_dir}/discovery-manifest.json" (including `flows[]` and `graph_additions`) —
 there is no separate dfd-manifest.json. Return only the discovery-manifest JSON."""

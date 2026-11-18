@@ -101,11 +101,19 @@ internal hop dropping to plain HTTP are both visible.
 
 ## Required diagrams
 
+Every documented flow is drawn — the annotation and the diagram ship together.
+An annotation without a diagram is an unfinished flow, not a summary choice;
+the section is named Data Flow *Diagrams*. The required set:
+
 - One high-level component and trust-boundary diagram — entry points, exit points, runtime components
-- One per flow **category**, not per occurrence
+- One per documented flow (one per flow **category** per distinct control pattern, not per occurrence), embedded in that flow's `### * Flows` subsection immediately after its annotation block
+- Every diagram followed by an italic `*Covers: F<n>…*` caption naming the manifest `flow_id`s it draws — the reader-visible link between the drawing and the `flows[]` entries
 - Tenant provisioning and deprovisioning, showing every store touched
 - CI/CD pipeline with the pipeline as an explicit boundary
 - Third-party/SaaS outbound, with data classification on each edge
+
+A category that genuinely does not exist states "none found" with the search
+performed and carries no diagram — that is the only no-diagram outcome.
 
 ## Annotating edges
 

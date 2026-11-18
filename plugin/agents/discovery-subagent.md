@@ -373,6 +373,8 @@ D7a. **A caller-controlled dispatch surface's edge must reach a representative a
 
    Where the mechanism can resolve to too many targets to trace exhaustively, or none could be evidenced from the repository, say so explicitly in `coverage_gaps` as a residual-verification gap — never a silent "potentially" that reads as settled when it is not.
 
+D8. **Every documented flow is drawn — a text-only annotation is not a produced diagram.** Every flow entry opens with its manifest `flow_id` (`**F1 — name.**`), and every flow you document appears in a Mermaid diagram embedded in its `### * Flows` subsection immediately after the annotation block — one diagram may cover several flows sharing a control pattern — `flowchart LR` for hop chains, `sequenceDiagram` for multi-step handshakes — per `references/dfd/mermaid-conventions.md`. Every diagram is followed by an italic `*Covers: F<n>…*` caption naming the manifest `flow_id`s it draws — the visible link between the drawing and the `flows[]` entries. Boundary `subgraph` titles name the enforcing control and its class, an `unpinned`/`disabled` boundary is drawn as bypassable rather than as if it holds, protocol and data classification ride on the edges, and no `candidate_id`s or control families appear inside the diagram. The annotation table is the analysis; the diagram is the deliverable — the section is named Data Flow *Diagrams*. An absent category states "none found" with its search and carries no diagram; that is the only no-diagram outcome the contract allows. `validate_report.py` checks every manifest-documented flow category for a matching subsection carrying at least one `mermaid` block, errors on a documented `flow_id` no `Covers:` caption names, and reconciles `diagrams` against the actual fence count — all gate errors.
+
 ## Corrections handling
 
 Corrections are **authoritative user overrides**. They exist because the user
@@ -524,6 +526,10 @@ only if the category genuinely does not exist, and say so):
 ### Evidence Log — Data Flow Diagrams
 ```
 
+Every flow-category subsection that documents a flow embeds its Mermaid
+diagram(s) — see DFD rule D8. A subsection omitted for a genuinely absent
+category states "none found" with the search performed, as above.
+
 Before you return anything, verify:
 
 - `<work_dir>/discovery-summary.md` exists and is non-empty.
@@ -562,7 +568,7 @@ DISCOVERY MANIFEST
 - flow_categories_absent: <list, with a one-line reason each>
 - flows: <array of flow objects — see skills/discovery/SKILL.md Part 2 step D2>
 - flows_total: <n — validate_report.py cross-checks this against len(flows)>
-- diagrams: <n>
+- diagrams: <n — number of ```mermaid blocks embedded in dfd-summary.md; validate_report.py counts the fences and errors on a mismatch>
 - trust_boundary_crossings: <n>
 - boundaries_without_identified_control: <n>
 - correction_conflicts: <n — corrections that contradict code evidence>

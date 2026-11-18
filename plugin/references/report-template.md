@@ -121,7 +121,16 @@ tenancy_negative_test[] matched against the finalized register. -->
 ### Evidence Log — Architecture Discovery
 
 ## Data Flow Diagrams
-
+<!-- Every `### * Flows` subsection that documents a flow embeds at least one
+Mermaid diagram covering its documented flows, immediately after the
+annotation block (flowchart LR; sequenceDiagram for multi-step handshakes).
+Flow entries open with their manifest flow_id (`**F1 — name.**`) and every
+diagram is followed by a `*Covers: F<n>…*` caption naming the flow_ids it
+draws. The annotation table is the analysis; the diagram is the deliverable —
+a flow documented only as text is a gate failure, not a summary style. An
+absent category states "none found" with its search and carries no diagram.
+See references/dfd/mermaid-conventions.md "Required diagrams" and
+agents/discovery-subagent.md DFD rule D8. -->
 ### Flow Inventory by Category
 ### Authentication Flows
 ### Authorization Flows

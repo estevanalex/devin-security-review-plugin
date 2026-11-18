@@ -19,7 +19,11 @@ Every flow must annotate: source, destination, protocol, data classification
 each boundary with a citation.
 
 Use `references/dfd/flow-extraction-patterns.md` to trace each flow in the code,
-and `references/dfd/mermaid-conventions.md` to draw it.
+and `references/dfd/mermaid-conventions.md` to draw it. Drawing is not optional:
+every documented flow embeds a `mermaid` block — the per-flow annotation format
+below shows the pairing. An annotation without a diagram is an unfinished flow,
+not a summary choice; a category that genuinely does not exist states "none
+found" with its search and needs no diagram.
 
 After all flows are documented, produce a consolidated `### Trust-boundary
 Assessment` section that rolls up the per-flow boundary work: counts by class
@@ -151,8 +155,12 @@ never touches the database layer.
 
 ## Per-flow annotation format
 
+Each flow entry lives inside its `### <Category> Flows` subsection and opens
+with its manifest `flow_id`, so a `*Covers:*` caption can tie a diagram back
+to it:
+
 ```markdown
-### Authentication — interactive user login
+**F1 — interactive user login.**
 
 **Source:** Browser (untrusted)
 **Destination:** `auth` service → identity provider → session store
@@ -188,6 +196,15 @@ flowchart LR
     A -->|"session write"| S
 ```
 
+*Covers: F1*
+
+**Caption rule:** every diagram is followed by an italic `*Covers: F<n>…*`
+line naming the manifest `flow_id`(s) it draws — `*Covers: F1*` for a single
+flow, `*Covers: F1, F4, F5*` when one diagram covers several flows sharing a
+control pattern. The caption is the reader-visible link between the drawing
+and the `flows[]` entries; `validate_report.py` errors on a documented
+`flow_id` that no caption names.
+
 **Candidate handling rule:** Every `security_finding_candidate` that belongs to a
 flow must appear in the flow's `candidate_ids` and the Markdown `**Candidates:**`
 list. It must **never** appear inside the Mermaid `subgraph` or arrow labels. The
@@ -210,3 +227,4 @@ Before finishing, confirm each is documented or explicitly stated absent:
 - [ ] File upload and download paths
 - [ ] Any administrative or support access path
 - [ ] Every `security_finding_candidate` from Discovery is either mapped to a flow's `candidate_ids` or explicitly stated as not diagrammable
+- [ ] Every flow documented above embeds a Mermaid diagram in its category subsection — a flow that exists only as annotation text is unfinished — and each diagram carries a `*Covers: F<n>*` caption naming the flow_ids it draws

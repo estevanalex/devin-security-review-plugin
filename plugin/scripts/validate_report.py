@@ -1311,6 +1311,8 @@ def check_manifests(
             if flows_used > len(flows):
                 rep.error(f"threat-model-manifest.json: flows_used={flows_used} > dfd flows[]={len(flows)}")
 
+    check_dfd_diagrams(report_text, discovery, rep)
+
 
 def _normalised_search_text(findings_data: dict | None) -> str:
     """Serialize findings.json for substring searches."""
@@ -1422,6 +1424,179 @@ def check_dfd_categories(report_text: str, facts: dict | None, rep: Report) -> N
             "DFD section missing '### Micro-Frontend / Shared Runtime Flows' despite "
             "repo-facts MFE/shared-runtime signals"
         )
+
+
+# Canonical DFD flow categories -> regex matched against a manifest category
+# string or a "###" subsection heading. Aliases cover the heading drift real
+# reports show: UK "authorisation", the "MFE /" alias of "Micro-Frontend /",
+# and "CI/CD" for the pipeline category.
+_DFD_CATEGORY_PATTERNS = [
+    ("authentication", re.compile(r"authentication", re.IGNORECASE)),
+    ("authorization", re.compile(r"authori[sz]ation", re.IGNORECASE)),
+    ("api consumption / crud", re.compile(r"api[\s-]*consumption|\bcrud\b", re.IGNORECASE)),
+    ("micro-frontend / shared runtime", re.compile(r"micro[\s-]?frontend|\bmfe\b|shared\s*runtime", re.IGNORECASE)),
+    ("realtime and async", re.compile(r"real[\s-]?time|\basync\b", re.IGNORECASE)),
+    ("webhooks", re.compile(r"webhook", re.IGNORECASE)),
+    ("third-party / saas outbound", re.compile(r"third[\s-]?party|\bsaas\b|outbound", re.IGNORECASE)),
+    ("tenant lifecycle", re.compile(r"tenant[\s-]*lifecycle|deprovision|provisioning", re.IGNORECASE)),
+    ("operational / pipeline", re.compile(r"operational|pipeline|ci[\s/]*cd|\bcicd\b", re.IGNORECASE)),
+]
+
+
+def _dfd_category_key(text: str) -> str | None:
+    for key, pattern in _DFD_CATEGORY_PATTERNS:
+        if pattern.search(text):
+            return key
+    return None
+
+
+def check_dfd_diagrams(report_text: str, discovery: dict | None, rep: Report) -> None:
+    """Every documented DFD flow category is drawn, not only annotated.
+
+    The annotation table is the analysis; the Mermaid diagram is the
+    deliverable -- evaluation reports showed most `### * Flows` subsections
+    shipping annotation-only because nothing made the diagram a gate. For
+    each category the manifest documents (`flow_categories_documented` plus
+    every `flows[].category`), the matching `### ` subsection must contain at
+    least one mermaid block -- an error, since the annotation already carries
+    everything the drawing needs. Coverage is verified through the
+    `*Covers: F<n>*` captions: every `flow_id` in `flows[]` must be named by
+    a caption inside its category's subsection (error on an uncovered flow;
+    warning on a caption naming a flow_id the manifest does not know). A
+    category diagram may cover several flows sharing a control pattern -- the
+    caption is what makes that auditable. The manifest `diagrams` count must
+    equal the actual fence count, same convention as `flows_total` vs
+    `flows[]`.
+    """
+    section_match = re.search(
+        r"^##\s+Data\s+Flow\s+Diagrams\s*$(.*?)(?=^##\s+.*$)",
+        report_text,
+        re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
+    if not section_match:
+        return
+    section = section_match.group(1)
+
+    parts = re.split(r"(?m)^(### .+?)\s*$", section)
+    subsections = [(parts[i], parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
+
+    documented: list[str] = []
+    for c in (discovery or {}).get("flow_categories_documented") or []:
+        if isinstance(c, str) and c not in documented:
+            documented.append(c)
+    flows = (discovery or {}).get("flows") or []
+    if not isinstance(flows, list):
+        flows = []
+    for f in flows:
+        if isinstance(f, dict):
+            cat = f.get("category")
+            if isinstance(cat, str) and cat and cat not in documented:
+                documented.append(cat)
+
+    all_flow_ids = {
+        f["flow_id"] for f in flows
+        if isinstance(f, dict) and isinstance(f.get("flow_id"), str)
+    }
+
+    patterns = dict(_DFD_CATEGORY_PATTERNS)
+    unmatched: list[str] = []
+    seen: set[str] = set()
+    for cat in documented:
+        key = _dfd_category_key(cat)
+        norm = key or re.sub(r"[^a-z0-9]+", "", cat.lower())
+        if norm in seen:
+            continue
+        seen.add(norm)
+        if key is not None:
+            matched = [(h, b) for h, b in subsections if patterns[key].search(h)]
+            cat_flow_ids = [
+                f["flow_id"] for f in flows
+                if isinstance(f, dict) and isinstance(f.get("flow_id"), str)
+                and isinstance(f.get("category"), str)
+                and _dfd_category_key(f["category"]) == key
+            ]
+        else:
+            matched = [
+                (h, b) for h, b in subsections
+                if norm and norm in re.sub(r"[^a-z0-9]+", "", h.lower())
+            ]
+            cat_flow_ids = [
+                f["flow_id"] for f in flows
+                if isinstance(f, dict) and isinstance(f.get("flow_id"), str)
+                and isinstance(f.get("category"), str)
+                and norm
+                and (
+                    norm in re.sub(r"[^a-z0-9]+", "", f["category"].lower())
+                    or re.sub(r"[^a-z0-9]+", "", f["category"].lower()) in norm
+                )
+            ]
+        if not matched:
+            unmatched.append(cat)
+            continue
+        blocks = sum(b.count("```mermaid") for _, b in matched)
+        if blocks == 0:
+            rep.error(
+                f"DFD: flow category '{cat}' is documented but its "
+                f"subsection '{matched[0][0]}' embeds no Mermaid diagram -- "
+                "every documented flow is drawn, not only annotated "
+                "(references/dfd/mermaid-conventions.md 'Required diagrams')"
+            )
+            continue
+        if not cat_flow_ids:
+            continue
+        caption_lines = [
+            line for _, body in matched for line in body.splitlines()
+            if re.match(r"\s*\**\s*covers\s*\**\s*:", line, re.IGNORECASE)
+        ]
+        if not caption_lines:
+            rep.error(
+                f"DFD: '{matched[0][0]}' documents {len(cat_flow_ids)} flow(s) "
+                f"({', '.join(cat_flow_ids)}) but no diagram carries a "
+                "'*Covers: F<n>*' caption -- each diagram names the manifest "
+                "flow_ids it draws"
+            )
+            continue
+        covered = {
+            fid for fid in cat_flow_ids
+            if any(
+                re.search(
+                    rf"(?<![A-Za-z0-9]){re.escape(fid)}(?![A-Za-z0-9])", line
+                )
+                for line in caption_lines
+            )
+        }
+        if len(covered) < len(cat_flow_ids):
+            missing = [f for f in cat_flow_ids if f not in covered]
+            rep.error(
+                f"DFD: '{matched[0][0]}' Covers caption(s) omit documented "
+                f"flow(s) {', '.join(missing)} -- every documented flow_id "
+                "must be named by a caption"
+            )
+        stray = sorted({
+            tok for line in caption_lines
+            for tok in re.findall(r"\bF\d+\b", line)
+            if tok not in all_flow_ids
+        })
+        if stray:
+            rep.warn(
+                f"DFD: '{matched[0][0]}' Covers caption names flow_id(s) "
+                f"absent from the manifest: {', '.join(stray)}"
+            )
+    if unmatched:
+        rep.warn(
+            "DFD: manifest documents flow categories matching no '### ' "
+            f"subsection heading: {', '.join(unmatched)}"
+        )
+
+    if discovery:
+        diagrams = _optional_int(discovery, "diagrams", "discovery-manifest.json", rep)
+        if diagrams is not None:
+            actual = section.count("```mermaid")
+            if diagrams != actual:
+                rep.error(
+                    f"discovery-manifest.json: diagrams={diagrams} but the DFD "
+                    f"section contains {actual} mermaid block(s)"
+                )
 
 
 # =====================================================================

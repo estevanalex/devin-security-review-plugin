@@ -164,6 +164,16 @@ Work through every item and report against each.
 - Finding IDs unique, and each present in both the Markdown register and `findings.json`.
 - No C0 control characters (`\x07` bell, `\x0b` vertical tab, `\x0c` form feed, or other `\x00`–`\x1f` bytes except tab/newline) appear in prose, paths, or citations. `validate_report.py` now mechanically gates on these; if present, they fail the gate.
 - Mermaid blocks: fences balanced, `subgraph`/`end` balanced, labels with punctuation quoted.
+- `## Data Flow Diagrams` — every `### * Flows` subsection that documents a
+  flow embeds at least one Mermaid diagram covering its documented flows,
+  immediately after the annotation block, each followed by a `*Covers: F<n>…*`
+  caption naming the `flow_id`s it draws. A flow that exists only as annotated
+  text is a defect (major — the section's deliverable is the diagram, not the
+  table); a caption omitting a documented flow means that flow is not drawn.
+  `validate_report.py` checks every manifest-documented category mechanically
+  and reconciles the `diagrams` count — treat its errors as already proven;
+  your reading pass covers categories the mechanical check could not match to
+  a subsection.
 - `## Data Flow Diagrams` documents `Micro-Frontend / Shared Runtime Flows` and
   `Realtime and Async Flows` categories where the repository contains such surfaces,
   or explicitly states their absence. The DFD section should not omit a relevant
