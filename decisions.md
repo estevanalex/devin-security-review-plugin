@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.5.1`.
+- **Current version:** `0.6.0`.
 
 ## Decisions Taken
 
@@ -534,17 +534,23 @@ is authoritative because first-party->package edges cannot appear in
 
 Every shipped `model:` declaration now names a free SWE-2 tier:
 `swe-2-max` for the review orchestrator (`skills/review`), discovery,
-per-group threat modeling and threat-model QA consolidation;
-`swe-2-flash-max` for the bounded report-QA audit and the interactive
-`triage` skill. The previous mix (`gpt-5.6-luna-high`,
+per-group threat modeling, threat-model QA consolidation and the
+report-QA audit; `swe-2-flash-max` only for the interactive `triage`
+skill. The previous mix (`gpt-5.6-luna-high`,
 `gpt-5.6-terra-medium`, `sonnet`, and the `swe` family alias) is gone —
 no paid model is required to run the plugin. The tier rationale is
 unchanged: max-tier models carry the reasoning-heavy steps
 (consolidation, deduplication, citation verification), flash-tier
-covers bounded audits and interactive turns. `VALID_MODELS` in
+covers interactive turns. `VALID_MODELS` in
 `tools/validate-sec-review-plugin.py` recognizes the `swe-2*` aliases.
 A maintainer may still override `model` per profile; the orchestrator
 must not.
+
+Report-QA moved `swe-2-flash-max` → `swe-2-max` in v0.6.0: it started on
+flash as a "fast bounded audit," but the audit is the last quality gate
+before the report ships — a defect it misses (an unsupported citation, a
+missing inference label, a framework gap) ships as a false clean bill,
+which costs more than the tokens a cheaper tier saves.
 
 ### 16. Agent `permissions:` frontmatter removed — unsupported key
 
@@ -1099,6 +1105,103 @@ lever retires a whole finding class, what can rationally be accepted.
   section-requirements paragraph; report-qa checklist audits ID resolution
   and no-new-evidence.
 
+
+### 30. `--full` — explicit-request uncapping of the internal cost bounds
+
+The pipeline's coverage caps were mandatory: above the scale thresholds
+(`file_count > 150,000` or `service_count > 20`) the run was forced into
+`sampled` mode with no way back to complete coverage, and several internal
+caps (bounded git-history scan, hygiene fact cap, subagent read/
+adjudication budgets) applied in every mode. `--full` is the explicit
+opt-out, designed as the mirror of `--sampled` (explicit-request narrowing)
+rather than as tunable cap flags — OUT-18 already rejected
+`--content-scan-cap`/`--max-history-*` numerics, and a single boolean keeps
+the cost signal binary: capped by default, uncapped only when the user
+asked.
+
+- **Plumbing mirrors `--sampled`.** `sec_review.py init --full` records
+  `config.full` and forwards `--full` to `preflight.py` (mutually exclusive
+  with `--sampled` at init, `pf.fail` at preflight). `_select_mode` gains a
+  `forced_full` arm that overrides the thresholds to `full`; the triage
+  record gains `forced_full` provenance beside `forced_sampled`, plus a
+  warning and a `scope_notes` entry so the lifted caps are disclosed, never
+  silent — the scope note flows into Scope and Context and the Coverage and
+  Limitations roll-up unchanged.
+- **What it lifts.** The driver reads `triage.forced_full` and runs
+  `scan_history.py` with `--no-max-commits --no-max-seconds`,
+  `scan_hygiene.py` with the new `--no-max-facts`, and writes
+  `coverage: "exhaustive"` into `discovery-task.json` and every
+  `threat-model-task.json` (new `--coverage` flag on
+  `prepare_threat_tasks.py`). The two subagent profiles and their skills
+  gate the read, deep-sweep and adjudication budgets on that field:
+  `exhaustive` means every candidate is read/adjudicated and
+  `coverage_gaps` may only hold genuinely unresolvable items.
+- **What it does not lift.** `--max-per-group 10`, `scope_graph --max-hops`,
+  `SUBAGENT_BATCH`, per-file read limits, the per-signal hygiene dedup
+  bound and the report-qa citation sample are context-window, anti-hang or
+  audit budgets — not coverage economics. They stay in every mode, and
+  OUT-18 now says so explicitly.
+- **Explicit-request boundary.** The flag is documented as
+  higher-cost-by-request everywhere it surfaces (SKILL argument table,
+  usage.md, README, preflight warning), and `skills/review/SKILL.md`'s
+  Coverage-and-cost rule forbids the orchestrator from passing it — a run
+  that tripped the thresholds is supposed to stay sampled unless the user
+  asked for the expensive thing.
+- Contract: OUT-16 amended (`forced_full` disclosure), OUT-18 amended (new
+  flag bullet + "not supported" line clarified).
+
+### 31. Deterministic attack-path diagrams; grammar-level Mermaid gate; `.work` run isolation (v0.7.0)
+
+Report-format review of a real shipped report surfaced three defects that
+shaped this change:
+
+1. **One authored Mermaid block did not render at all** — a `sequenceDiagram`
+   message carried a `;`, which Mermaid reads as a statement separator, so
+   the fence produced a syntax wall. The structural gate (fence balance,
+   `subgraph`/`end` matching, `Covers:` captions) had no way to see it.
+2. **The artifact set on disk mixed two runs** — a later, aborted re-run
+   (`init --force` over the same output dir, dead at `verify_groups`)
+   regenerated `.work/` manifests while the previous run's report stayed
+   shipped, so re-validating scored a report against inputs written a day
+   later. `init --force` reset `driver-state` but left every generated
+   artifact in place.
+3. **Confirmed attack paths were prose-only** — a reader had to reconstruct
+   each chain from numbered lists, yet `attack_paths[]` already carries the
+   whole chain graph (actor, ordered finding-cited steps, terminal asset or
+   data class, cheapest break).
+
+Decisions:
+
+- **Attack-path diagrams are generated, never authored.**
+  `render_attack_paths.py` splices a marked `flowchart LR` under every
+  `#### AP-<id>` subsection at finalize time (after `assemble_report`,
+  before secret masking), derived solely from `attack_paths[]` plus the
+  register's own titles. This does not reopen the earlier "no candidate-walk
+  machinery" decision — detection and confirmation stay organic (QA
+  consolidation); only the *drawing* is mechanical. Authored Mermaid inside
+  an AP subsection is a validator warning, precisely because a hand-drawn
+  chain could add an edge the register does not evidence — the exact defect
+  class that motivated deterministic DFD rendering.
+- **The Mermaid gate checks grammar, not just fences.** `check_mermaid` now
+  errors on `;` outside quotes (the actual render-breaker), counts every
+  block-opening keyword (`loop`/`alt`/`opt`/`par`/`rect`/`critical`/`break`/
+  `box`, not only `subgraph`) toward `end` balance — fixing a false-positive
+  where a legal `loop..end` read as unbalanced — and warns on non-ASCII.
+  Conventions doc gained the matching rules plus the attack-path diagram
+  contract.
+- **A confirmed path's diagram is a gated contract, like the DFD `Covers:`
+  grammar.** `check_attack_path_diagrams` errors when a confirmed path has
+  no `#### AP-<id>` subsection, no injected marker block, or no
+  `*Covers: AP-<id>*` caption; it warns on `####` headings citing paths the
+  register does not know.
+- **`init --force` archives `.work/` rather than mixing into it.** The
+  previous run's whole work dir moves to `.work.archive-<utc-timestamp>`
+  (non-destructive; the shipped report in the output dir is untouched), so
+  `.work/` always holds exactly one run's artifacts. As belt-and-braces,
+  `validate_report.py` warns when any checked input is newer than the
+  report — the signature of a mixed artifact set.
+- Contract: OUT-10 amended (confirmed attack paths carry their generated
+  diagram); OUT-17's Mermaid gate now covers the grammar checks above.
 
 ## Open Items
 

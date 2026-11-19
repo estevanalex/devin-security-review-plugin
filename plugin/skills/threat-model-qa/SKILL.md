@@ -1,6 +1,6 @@
 ---
 name: threat-model-qa
-version: "0.5.1"
+version: "0.7.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -114,7 +114,9 @@ consolidated Threat Model section and findings register.
    listed consumer.
 9. **Rewrite the consolidated `threat-model-summary.md`** with one `## Threat Model`
    section, `### Controls Observed`, a `### Attack Paths` subsection (confirmed
-   chains, or an explicit "None identified"),
+   chains under `#### AP-<id>` headings, or an explicit "None identified" — no
+   authored Mermaid: `render_attack_paths.py` injects each chain's diagram
+   under its heading at assembly time),
    `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
    and `Actor` columns, `Finding` rendered as the bare `**title**` and a
    separate `Narrative` column carrying `description`, followed by the actor

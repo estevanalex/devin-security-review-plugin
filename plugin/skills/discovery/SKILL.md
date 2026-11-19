@@ -1,6 +1,6 @@
 ---
 name: discovery
-version: "0.5.1"
+version: "0.7.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -48,6 +48,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `previous_dfd_summary_path` | Existing `dfd-summary.md` to correct, or `null` (Part 2 interactive re-run only) |
 | `feedback` | Corrections from the current interactive session, or `null` |
 | `mode` | `"full"` or `"sampled"` |
+| `coverage` | `"bounded"` (default) or `"exhaustive"`. `"exhaustive"` is set only on a `--full` run — it lifts your read and deep-sweep budgets: every ranked candidate is read, all ten families sweep every component, and `coverage_gaps` may only hold genuinely unresolvable items |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `plugin_root` | Plugin root, for resolving `references/` paths |
 
@@ -122,7 +123,9 @@ candidate in a category of 20 or fewer, otherwise read the top 20 by
 `rank_score` in full plus a sample of the tail, and declare what was not read
 in `coverage_gaps` with the count and score range skipped. This mirrors the
 same exhaustive-top/sampled-tail budget `threat-model-subagent.md` already
-uses, so the two steps' read discipline is consistent.
+uses, so the two steps' read discipline is consistent. When the task file's
+`coverage` is `"exhaustive"` (a `--full` run), the budget does not apply —
+read every candidate in all six categories.
 
 **Component and Technology Inventory is a table, not free-text paragraphs.** One row per distinct component — every entry in the
 `components` array you are also building for the manifest (services, bounded

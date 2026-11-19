@@ -408,7 +408,13 @@ terminal asset (or terminal data class, for a chain with no matching
 arch-graph.json asset), blast radius, and cheapest break -- see
 `references/report-template.md`'s "Attack Paths" section requirement for the
 exact shape. If nothing was confirmed, state "None identified" -- never
-omit the section. -->
+omit the section.
+
+Do NOT draw Mermaid here. At assembly time, `render_attack_paths.py` injects a
+deterministic `flowchart LR` under each `#### AP-<final-id>` heading, generated
+from `attack_paths[]` alone -- an authored diagram could invent an edge the
+register does not evidence, which is exactly what the generated one exists to
+prevent. The `#### AP-<id>` heading form is the splice point: keep it exact. -->
 
 ### Blast Radius
 <!-- Shared-library consumer fan-in from arch-graph.json, cross-referenced with

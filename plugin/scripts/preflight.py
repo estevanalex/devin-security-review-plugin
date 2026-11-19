@@ -5,7 +5,7 @@ Usage
 -----
     preflight.py --repo <path> [--plugin-root <path>] [--out <dir>]
                  [--preflight-json <path>] [--skip-sentinel] [--since [<ref>]]
-                 [--sampled]
+                 [--sampled] [--full]
 
 Emits a JSON object on stdout describing everything the orchestrator needs, and
 exits non-zero when the review must not proceed. When `--preflight-json` is given,
@@ -323,12 +323,16 @@ def write_diff_scope(work_dir: Path, basis: dict, changed_files: list,
 
 # ------------------------------------------------------------------- triage
 def _select_mode(file_count: int, service_count: int,
-                 forced_sampled: bool = False) -> str:
+                 forced_sampled: bool = False,
+                 forced_full: bool = False) -> str:
     """Effective review mode: 'sampled' when the scale thresholds trip or
-    --sampled forces it, else 'full'. 'diff' is applied separately by the
-    --since block, which only scopes new-finding derivation."""
+    --sampled forces it, else 'full'. --full overrides the thresholds back to
+    'full' — the explicit-request uncapping; 'diff' is applied separately by
+    the --since block, which only scopes new-finding derivation."""
     if forced_sampled:
         return "sampled"
+    if forced_full:
+        return "full"
     if (file_count > FILE_COUNT_THRESHOLD
             or service_count > SERVICE_COUNT_THRESHOLD):
         return "sampled"
@@ -689,12 +693,22 @@ def main(argv: list[str]) -> int:
              "to files changed since the merge-base of <ref> and HEAD; bare "
              "--since resolves the basis from the upstream branch",
     )
-    ap.add_argument(
+    mode_group = ap.add_mutually_exclusive_group()
+    mode_group.add_argument(
         "--sampled",
         action="store_true",
         help="force sampled review mode regardless of the scale thresholds "
              "(explicit-request narrowing and evaluation runs); the report "
              "still discloses partial coverage",
+    )
+    mode_group.add_argument(
+        "--full",
+        action="store_true",
+        help="force full coverage: keep 'full' mode even when the scale "
+             "thresholds would select 'sampled', and lift the internal caps "
+             "(unbounded history scan, no hygiene fact cap, subagent budgets "
+             "disabled). Explicit-request uncapping — significantly higher "
+             "cost; mutually exclusive with --sampled",
     )
     ap.add_argument(
         "--allow-target-agent-config",
@@ -870,7 +884,8 @@ def main(argv: list[str]) -> int:
         effective_service_count = max(service_count, derived_unit_count)
 
     scale_mode = _select_mode(file_count, effective_service_count)
-    mode = _select_mode(file_count, effective_service_count, args.sampled)
+    mode = _select_mode(file_count, effective_service_count, args.sampled,
+                        args.full)
     if args.sampled and scale_mode == "full":
         pf.warn(
             "--sampled: forced sampled mode although the scale thresholds "
@@ -878,6 +893,25 @@ def main(argv: list[str]) -> int:
             f"{effective_service_count}) would select 'full'. Coverage is "
             "partial by request — the report must disclose it."
         )
+    if args.full:
+        if scale_mode == "sampled":
+            pf.warn(
+                "--full: forced full coverage although the scale thresholds "
+                f"alone (file_count={file_count}, effective_service_count="
+                f"{effective_service_count}) would select 'sampled'. Every "
+                "internal cap is lifted — unbounded git-history scan, no "
+                "hygiene fact cap, subagent read/adjudication budgets "
+                "disabled. This run is significantly more expensive and "
+                "proceeds only because it was explicitly requested."
+            )
+        else:
+            pf.warn(
+                "--full: internal caps lifted by explicit request — "
+                "unbounded git-history scan, no hygiene fact cap, subagent "
+                "read/adjudication budgets disabled. The scale thresholds "
+                "already selected 'full'; the flag widens coverage, not "
+                "the mode."
+            )
     pf.data["triage"] = {
         "file_count": file_count,
         "service_count": service_count,
@@ -889,6 +923,7 @@ def main(argv: list[str]) -> int:
         "mode": mode,
         "scale_mode": scale_mode,
         "forced_sampled": bool(args.sampled),
+        "forced_full": bool(args.full),
     }
     pf.data["mode"] = mode
 
@@ -980,6 +1015,22 @@ def main(argv: list[str]) -> int:
     # overridden; instruction files (AGENTS.md etc.) are already handled as
     # untrusted evidence and only earn a scope note.
     scope_notes: list[str] = []
+    if args.full:
+        if scale_mode == "sampled":
+            scope_notes.append(
+                "repository exceeds the scale limits "
+                f"({file_count} files, {effective_service_count} services) "
+                "but full coverage was explicitly requested with --full: "
+                "content and git-history scans ran unbounded and subagent "
+                "read/adjudication budgets were lifted — higher cost by "
+                "request"
+            )
+        else:
+            scope_notes.append(
+                "--full requested: internal caps lifted (unbounded "
+                "git-history scan, no hygiene fact cap, subagent "
+                "read/adjudication budgets disabled)"
+            )
     executable_hits, instruction_hits = _scan_target_agent_config(repo)
 
     pf.data["target_agent_config"] = {

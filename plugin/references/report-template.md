@@ -366,6 +366,13 @@ cheapest break. Chains considered and rejected are listed beneath the
 confirmed subsections with their one-line rejection reasons — an unexplained
 candidate count is an audit-trail defect.
 
+Each `#### AP-<id>` subsection gets a `flowchart LR` diagram of its chain,
+injected under the heading at assembly time by `render_attack_paths.py` —
+the drawing is generated from `attack_paths[]` so every node and edge stays
+inside the register's evidence. Do not author Mermaid in this section, and
+keep the `#### AP-<id>` heading exactly in that form: the injector and the
+QA gate both key on it.
+
 ```markdown
 #### AP-3a7c02f19b — ci_principal to Financial Data Store
 

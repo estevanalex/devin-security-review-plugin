@@ -64,6 +64,7 @@ from pathlib import Path
 # than duplicating it.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_citations  # noqa: E402
+import render_attack_paths  # noqa: E402  (marker constants shared with the injector)
 
 REQUIRED_SECTIONS = [
     "Executive Summary",
@@ -309,32 +310,68 @@ class Report:
                 "An unclosed fence renders the rest of the report as raw text."
             )
 
-        # Per-block subgraph/end balance
+        # Per-block checks: `end` balance against every block-opening keyword
+        # (subgraph in flowcharts; loop/alt/opt/par/rect/critical/break/box in
+        # sequenceDiagram -- counting only 'subgraph' read a legal `loop..end`
+        # pair as unbalanced), `;` outside quotes (it terminates a Mermaid
+        # statement, so a semicolon inside message text or a label renders a
+        # syntax wall instead of a diagram -- the defect a real run shipped),
+        # and non-ASCII content (renderer support varies).
         in_block, start, depth = False, 0, 0
+        diagram_type = None
+        nonascii_reported = False
         for i, line in enumerate(self.lines, 1):
             s = line.strip()
             if s.startswith("```mermaid"):
                 in_block, start, depth = True, i, 0
+                diagram_type, nonascii_reported = None, False
                 continue
             if in_block and s.startswith("```"):
                 if depth != 0:
                     self.error(
                         f"mermaid block at line {start}: {depth} unclosed "
-                        f"'subgraph' block(s) -- the diagram will not render"
+                        "block(s) ('subgraph', 'loop', 'alt', ...) -- the "
+                        "diagram will not render"
                     )
                 in_block = False
                 continue
             if in_block:
-                if re.match(r"^subgraph\b", s):
+                if diagram_type is None and s and not s.startswith("%%"):
+                    if s.startswith("sequenceDiagram"):
+                        diagram_type = "sequence"
+                    elif re.match(r"^(flowchart|graph)\b", s):
+                        diagram_type = "flowchart"
+                    else:
+                        diagram_type = "other"
+                if re.match(r"^(subgraph|loop|opt|alt|par|rect|critical|break|box)\b", s):
                     depth += 1
                 elif s == "end":
                     depth -= 1
                     if depth < 0:
                         self.error(
                             f"mermaid block at line {start}: 'end' without a "
-                            f"matching 'subgraph' at line {i}"
+                            "matching block opener ('subgraph', 'loop', "
+                            f"'alt', ...) at line {i}"
                         )
                         depth = 0
+                if ";" in re.sub(r'"[^"\n]*"', '""', s) and not s.startswith("%%"):
+                    kind = "sequence-diagram" if diagram_type == "sequence" else "mermaid"
+                    self.error(
+                        f"line {i}: {kind} line carries ';' outside quotes -- a "
+                        "semicolon terminates the statement, so text after it "
+                        "parses as a new (usually invalid) statement and the "
+                        "diagram fails to render. Write one statement per line "
+                        "and keep ';' inside quoted labels only "
+                        "(references/dfd/mermaid-conventions.md)"
+                    )
+                if not nonascii_reported and any(ord(c) > 127 for c in s):
+                    nonascii_reported = True
+                    self.warn(
+                        f"mermaid block at line {start} contains non-ASCII "
+                        f"character(s) (first at line {i}) -- renderer support "
+                        "varies; prefer ASCII in labels and edge text "
+                        "(references/dfd/mermaid-conventions.md)"
+                    )
                 # Unquoted punctuation in labels is the most common render failure
                 for label in re.findall(r"\[([^\]\n]*)\]", s):
                     if label and not label.startswith(('"', "(", "/", "\\", "[")):
@@ -1966,6 +2003,108 @@ def check_attack_paths_integrity(
                 )
 
 
+def check_attack_path_diagrams(
+    report_text: str, findings_data: dict, rep: Report
+) -> None:
+    """Every confirmed attack path carries the injected Mermaid diagram.
+
+    `render_attack_paths.py` splices a marked `flowchart LR` under each
+    confirmed path's `#### AP-<id>` subsection at finalize time; the marker
+    plus a `*Covers: AP-<id>*` caption are what make the drawing checkable
+    rather than decorative. A confirmed chain with no subsection, no diagram,
+    or no caption is a contract error -- the reader cannot see the chain the
+    register asserts. Mermaid found inside an AP subsection *outside* the
+    injected markers is warned on: authored diagrams in this section bypass
+    the deterministic renderer's evidence boundary (every node/edge derives
+    from `attack_paths[]`), which is the reason the diagrams are generated.
+    """
+    attack_paths = [
+        ap for ap in (findings_data.get("attack_paths") or [])
+        if isinstance(ap, dict) and isinstance(ap.get("id"), str)
+    ]
+    confirmed = [ap for ap in attack_paths if ap.get("confirmed") is not False]
+    if not confirmed:
+        return
+
+    m = re.search(
+        r"^###\s+Attack\s+Paths\s*$(.*?)(?=^#{2,3}\s|\Z)",
+        report_text,
+        re.MULTILINE | re.DOTALL | re.IGNORECASE,
+    )
+    if m is None:
+        rep.error(
+            f"findings.json confirms {len(confirmed)} attack path(s) but the "
+            "report has no '### Attack Paths' section -- confirmed chains "
+            "are reported individually (references/report-template.md)"
+        )
+        return
+    section = m.group(1)
+
+    parts = re.split(r"(?m)^(####\s+AP-[0-9a-f]{10}\b[^\n]*)$", section)
+    bodies: dict[str, str] = {}
+    for i in range(1, len(parts) - 1, 2):
+        apid_m = re.search(r"AP-[0-9a-f]{10}", parts[i])
+        if apid_m:
+            bodies[apid_m.group(0)] = parts[i + 1]
+
+    known = {ap["id"] for ap in attack_paths}
+    for ap in confirmed:
+        apid = ap["id"]
+        body = bodies.get(apid)
+        if body is None:
+            rep.error(
+                f"attack_paths[{apid}] is confirmed but no '#### {apid}' "
+                "subsection exists under ### Attack Paths -- confirmed "
+                "chains are reported individually"
+            )
+            continue
+        marker = render_attack_paths.MARK_OPEN.format(apid=apid)
+        if marker not in body or "```mermaid" not in body:
+            rep.error(
+                f"#### {apid}: confirmed attack path carries no injected "
+                "Mermaid diagram -- render_attack_paths.py splices one under "
+                "every confirmed path's subsection at finalize time"
+            )
+        else:
+            if not re.search(
+                rf"(?im)^\s*\**\s*covers\s*:\s*{re.escape(apid)}\s*\**\s*$",
+                body,
+            ):
+                rep.error(
+                    f"#### {apid}: injected diagram has no '*Covers: {apid}*' "
+                    "caption -- the caption ties the drawing to the register "
+                    "entry"
+                )
+            outside = re.sub(
+                r"<!--\s*attack-path-diagram:AP-[0-9a-f]{10}\s*-->"
+                r".*?<!--\s*/attack-path-diagram\s*-->",
+                "",
+                body,
+                flags=re.DOTALL,
+            )
+            if "```mermaid" in outside:
+                rep.warn(
+                    f"#### {apid}: an unmarked (authored) Mermaid block sits "
+                    "inside the subsection -- attack-path diagrams are "
+                    "generated by render_attack_paths.py so every node/edge "
+                    "stays inside the attack_paths[] evidence boundary"
+                )
+        for step in ap.get("steps") or []:
+            fid = step.get("finding_id") if isinstance(step, dict) else None
+            if fid and fid not in body:
+                rep.warn(
+                    f"#### {apid}: step finding {fid} is not cited anywhere "
+                    "in the subsection -- the prose and diagram should name "
+                    "every step's finding_id"
+                )
+    for heading_id in bodies:
+        if heading_id not in known:
+            rep.warn(
+                f"#### {heading_id}: subsection cites an attack path absent "
+                "from findings.json attack_paths[]"
+            )
+
+
 def check_citation_line_ranges(findings_data: dict, repo_path: Path | None, rep: Report) -> None:
     """Fold validate_citations.py's prose-scanning logic into this validator.
 
@@ -2077,6 +2216,40 @@ def main() -> int:
         return 2
 
     rep = Report(text)
+
+    # An input newer than the report means the artifact set mixes runs -- a
+    # re-run regenerated .work/ artifacts after the report shipped (observed
+    # in a real run: the shipped report was then scored against a manifest
+    # written a day later). Warn so a surprising verdict is explainable
+    # rather than looking like a defect the report committed.
+    try:
+        report_mtime = report_path.stat().st_mtime
+    except OSError:
+        report_mtime = None
+    if report_mtime is not None:
+        for label, cand in (
+            ("--findings", args.findings),
+            ("--repo-facts", args.repo_facts),
+            ("--discovery-manifest", args.discovery_manifest or args.dfd_manifest),
+            ("--threat-model-manifest", args.threat_model_manifest),
+            ("--findings-delta", args.findings_delta),
+            ("--arch-graph", args.arch_graph),
+            ("--review-plan", args.review_plan),
+        ):
+            if not cand:
+                continue
+            cpath = Path(cand).expanduser()
+            try:
+                newer = cpath.is_file() and cpath.stat().st_mtime > report_mtime + 1.0
+            except OSError:
+                newer = False
+            if newer:
+                rep.warn(
+                    f"{label} input {cpath.name} was modified after the "
+                    "report -- the artifact set may mix two runs; re-run "
+                    "finalize before trusting this verdict"
+                )
+
     rep.check_sections()
     rep.check_table_column_counts()
     rep.check_table_well_formed()
@@ -2154,6 +2327,7 @@ def main() -> int:
         check_cve_fabrication(findings_data, rep)
         check_asset_ids(findings_data, arch_graph_data, rep)
         check_attack_paths_integrity(findings_data, arch_graph_data, rep)
+        check_attack_path_diagrams(text, findings_data, rep)
         check_citation_line_ranges(findings_data, repo_path, rep)
 
     check_arch_graph_integrity(arch_graph_data, review_plan_data, findings_data, rep)
