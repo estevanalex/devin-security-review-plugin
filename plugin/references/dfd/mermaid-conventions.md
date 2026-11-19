@@ -22,6 +22,7 @@ actually break rendering in practice.
 | No Markdown inside labels | `**bold**` renders literally |
 | Avoid emoji and non-ASCII in labels | Renderer support varies |
 | Keep to ~15 nodes per diagram | Beyond that, split by category — an unreadable diagram communicates nothing |
+| Never put `;` outside a quoted label | A semicolon terminates the Mermaid statement. Inside message text or a label it splits the line at parse time and the whole fence fails — write one statement per line and quote labels that need a literal `;` |
 
 Fences must be balanced: open with ` ```mermaid `, close with ` ``` `. The report
 validator counts fences and fails on a mismatch.
@@ -150,7 +151,40 @@ sequenceDiagram
 
 Use `Note over` to attach the control citation to the step it applies to.
 
-## Every diagram needs a sentence
+Two sequence-diagram traps worth singling out:
+
+- **A `;` inside a message splits it.** `A->>B: verify user; store session hash`
+  parses `verify user` as the message and `store session hash` as a second,
+  invalid statement — the diagram fails to render. Split compound messages
+  into two arrows (`A->>B: verify user` then `A->>B: store session hash`) or
+  compress them into one phrase. One statement per line, always.
+- **`loop`, `alt`, `opt`, `par`, `rect`, `critical`, `break`, and `box` each
+  need their own `end`.** The block keywords nest like `subgraph` does in a
+  flowchart — an unclosed `alt` swallows the rest of the diagram, and a bare
+  `end` with no opener fails to parse.
+
+## Attack-path diagrams
+
+Confirmed chains under `### Attack Paths` are drawn **deterministically** —
+`render_attack_paths.py` splices a `flowchart LR` under every `#### AP-<id>`
+subsection at assembly time, from `attack_paths[]` alone. Do not author
+Mermaid in that section: a hand-drawn chain can invent an edge the register
+does not evidence, which is exactly what the generated diagrams exist to
+prevent. The contract the generator follows (and the QA gate checks):
+
+- One `flowchart LR` per confirmed path, marked
+  `<!-- attack-path-diagram:AP-<id> -->` … `<!-- /attack-path-diagram -->`,
+  followed by a `*Covers: AP-<id>*` caption.
+- Actor as a plain rectangle with the canonical actor id; one step node per
+  `steps[]` entry labelled `SR-<finding_id><br/><finding title>`; terminal as
+  a cylinder — the asset name plus data class, or the data class with a
+  `no graph asset` line when `terminal_asset_id` is null.
+- Plain `-->` edges in step order; the `cheapest_break.step_finding_id` step
+  carries a `:::cheapest` class for a heavier stroke. No invented relation
+  verbs on edges — sequence is all the record evidences.
+
+A confirmed path's diagram failing to appear means its `#### AP-<id>`
+subsection is missing or mis-keyed — fix the heading, not the drawing.
 
 Precede each diagram with one sentence stating what it shows and, where relevant,
 what it reveals. A reader skimming for risk should not have to reverse-engineer

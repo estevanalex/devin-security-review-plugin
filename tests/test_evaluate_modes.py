@@ -681,6 +681,55 @@ def test_driver_init_without_sampled_defaults_false() -> None:
 
 
 # ---------------------------------------------------------------------------
+# init --force work-dir archiving (run isolation)
+# ---------------------------------------------------------------------------
+
+
+def _seed_stale_work(repo: Path) -> Path:
+    work = repo / ".devin" / "sec-review" / ".work"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "driver-state.json").write_text(
+        json.dumps({"version": 1, "config": {}, "done": {"preflight": {}},
+                    "notes": [], "answers": {}, "retries": {}}),
+        encoding="utf-8")
+    (work / "discovery-manifest.json").write_text("{}", encoding="utf-8")
+    return work
+
+
+def test_driver_init_without_force_refuses_existing_state() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _make_repo(Path(tmp) / "repo")
+        work = _seed_stale_work(repo)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc = sec_review.main(["init", "--repo", str(repo)])
+        assert rc == 2, rc
+        assert not list((repo / ".devin" / "sec-review").glob(".work.archive-*")), \
+            "archive created without --force"
+        assert (work / "discovery-manifest.json").is_file()
+
+
+def test_driver_init_force_archives_work_dir() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = _make_repo(Path(tmp) / "repo")
+        work = _seed_stale_work(repo)
+        err = io.StringIO()
+        out = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = sec_review.main(["init", "--repo", str(repo), "--force"])
+        assert rc == 0, (rc, err.getvalue())
+        archives = list((repo / ".devin" / "sec-review").glob(".work.archive-*"))
+        assert len(archives) == 1, archives
+        # the previous run's artifacts moved wholesale -- no mixing
+        assert (archives[0] / "discovery-manifest.json").is_file()
+        assert (archives[0] / "driver-state.json").is_file()
+        # fresh state in a clean work dir
+        assert (work / "driver-state.json").is_file()
+        assert not (work / "discovery-manifest.json").exists()
+        assert "archived" in err.getvalue()
+
+
+# ---------------------------------------------------------------------------
 # baseline.json mode-scoped entries
 # ---------------------------------------------------------------------------
 def test_baseline_mode_entries_are_pending_not_fabricated() -> None:
@@ -736,6 +785,8 @@ def main() -> int:
         test_select_mode_thresholds_and_forced,
         test_driver_init_plumbs_sampled,
         test_driver_init_without_sampled_defaults_false,
+        test_driver_init_without_force_refuses_existing_state,
+        test_driver_init_force_archives_work_dir,
         test_baseline_mode_entries_are_pending_not_fabricated,
     ]
     for test in tests:

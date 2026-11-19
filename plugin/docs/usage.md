@@ -60,6 +60,11 @@ Why both matter:
 # Force sampled coverage on a repository of any size (explicit-request narrowing)
 /security-architecture-review:review --sampled /path/to/repo
 
+# Force full coverage above the scale limits — explicit-request uncapping,
+# significantly higher cost (unbounded history scan, no fact caps, no
+# subagent budgets). Mutually exclusive with --sampled
+/security-architecture-review:review --full /path/to/repo
+
 # Combined
 /security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo
 
@@ -203,6 +208,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 | `--out <path>` | Write the report, work directory, and `findings.json` here instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repository regardless. |
 | `--since <ref>` | Diff-scoped review: new-finding derivation is scoped to the files changed since the merge-base of `<ref>` and `HEAD`. With no ref, the basis defaults to the merge-base against the upstream branch; a repo with no upstream must pass an explicit ref. Discovery and the DFD still describe the whole repository — only *new* findings are diff-scoped, and the run fails at preflight (rather than silently running full) when no basis resolves. No fetch is performed; only local refs are consulted. The report's Scope and Context records the basis ref, resolved SHA and the components excluded from new-finding derivation. |
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Content scanning is bounded exactly as a threshold-selected sampled run, and the report discloses partial coverage and its basis. |
+| `--full` | Force full coverage above the scale limits — the explicit-request uncapping. Keeps `full` mode even when `file_count > 150,000` or `service_count > 20` would select `sampled`, and lifts every internal cap: the git-history scan runs unbounded (`--no-max-commits --no-max-seconds`), the hygiene fact cap is removed, and the subagent read/adjudication budgets are disabled (`coverage: exhaustive` in the task files). The report still discloses the mode and records `triage.forced_full` — a capped run is never confused with a complete one. Significantly higher cost; use it only when complete coverage is worth it. Mutually exclusive with `--sampled`. |
 
 ## Positional argument
 
@@ -215,7 +221,7 @@ plus the sorted Critical/High ID list, with totals across the portfolio.
 The run prints a banner, two lines per phase, and a close-out. This is **console only** — the report contains findings, never run telemetry. (The Coverage and Limitations exec-call disclosure is a guardrail boundary statement inserted mechanically at assembly, not run telemetry.)
 
 ```
-Security Architecture Review — acme-api @ 4f2a1cd · session a1b2c3d4 · plugin 0.5.1
+Security Architecture Review — acme-api @ 4f2a1cd · session a1b2c3d4 · plugin 0.6.0
 Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
 
 Phase              Subagent                    Model
@@ -230,7 +236,7 @@ Threat Model QA    threat-model-qa-subagent    swe-2-max
 Findings state     scripts/findings_state.py   —
 Remap              scripts/remap_pending_ids.py  —
 Sort               scripts/sort_findings.py    —
-Report QA          report-qa-subagent          swe-2-flash-max
+Report QA          report-qa-subagent          swe-2-max
 
 Threat model QA runs on `swe-2-max` — the deepest reasoning pass in this run. Even single-component
 repositories run one threat-model group; the orchestrator always verifies,
@@ -246,13 +252,13 @@ non-destructively aggregates, and then consolidates the per-group outputs.
 ▸ Threat Model QA — threat-model-qa-subagent (swe-2-max)
 ✓ Threat Model QA — 24 findings · C2 H7 M11 L4 · 5 frameworks · 3 groups consolidated
 ✓ Findings delta — 6 new · 16 persisting · 2 resolved · 1 accepted
-▸ Report QA — report-qa-subagent (swe-2-flash-max)
+▸ Report QA — report-qa-subagent (swe-2-max)
 ✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
 
 Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-a1b2c3d4.md
 Session: a1b2c3d4 — quote this for a follow-up DFD correction or a comment on a
 specific finding.
-Models used: discovery swe-2-max · dfd swe-2-max · threat-model swe-2-max · threat-model-qa swe-2-max · qa swe-2-flash-max
+Models used: discovery swe-2-max · dfd swe-2-max · threat-model swe-2-max · threat-model-qa swe-2-max · qa swe-2-max
 Run cost: run /session-stats to see the credits / ACUs this session consumed.
 ```
 
@@ -264,4 +270,4 @@ The **orchestrator** — the session running the skill — is expected to be a S
 
 `/session-stats` (alias `/stats`) is the accurate source, and only you can run it. The CLI exposes no quota or usage API to a skill: there is no `devin usage` command, the session store records context tokens rather than cost, and the transcripts that do carry per-step ACU are not reliably written. The orchestrator is therefore **forbidden from stating or estimating any ACU, credit, or currency figure** — a plugin built on refusing unevidenced claims should not attach a guessed number to its own output. Reasoning in `decisions.md`.
 
-Every shipped profile uses a free SWE-2 family model: discovery, DFD, per-group threat modeling and threat-model QA consolidation run on `swe-2-max`; report QA and the `triage` skill run on `swe-2-flash-max`. No paid model is required. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.
+Every shipped profile uses a free SWE-2 family model: discovery, DFD, per-group threat modeling, threat-model QA consolidation and report QA all run on `swe-2-max`; only the `triage` skill runs on `swe-2-flash-max` (interactive responsiveness). No paid model is required. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.

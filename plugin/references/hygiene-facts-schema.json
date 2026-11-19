@@ -13,7 +13,7 @@
     "commit_sha": { "type": ["string", "null"], "description": "git rev-parse HEAD at scan time; null when the repo is not a git worktree." },
     "facts": {
       "type": "array",
-      "description": "Sorted by (category, signal, path, line, detail). Bounded: at most 800 facts total and 100 per (detector, signal) pair; truncation is disclosed in coverage.per_detector.",
+      "description": "Sorted by (category, signal, path, line, detail). Bounded by default: at most 800 facts total and 100 per (detector, signal) pair; the 800-fact cap lifts under --no-max-facts (a --full run) while the per-signal bound always applies. The effective cap is disclosed in coverage.max_facts, truncation in coverage.facts_truncated and coverage.per_detector.",
       "items": {
         "type": "object",
         "required": ["id", "category", "signal", "polarity", "confidence", "path", "line", "detail"],
@@ -55,6 +55,7 @@
         "files_skipped_unreadable_or_sensitive": { "type": "integer", "description": "Files never opened: binary, oversized, symlinked, or secret-bearing names (.env non-example, keys, certs, tfstate)." },
         "facts_total": { "type": "integer" },
         "facts_truncated": { "type": "boolean", "description": "True when the global or per-signal fact cap was hit -- a stated coverage gap, not silent loss." },
+        "max_facts": { "type": ["integer", "null"], "description": "The global fact cap in effect for this run (default 800); null when the driver passed --no-max-facts on a --full run, meaning the collector was unbounded." },
         "per_detector": {
           "type": "object",
           "description": "Detector name -> {files examined, facts emitted, truncated flag}.",

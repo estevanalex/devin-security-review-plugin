@@ -13,7 +13,8 @@ Usage
       --repo-index <repo-index.json> \
       --repo-facts <repo-facts.json> \
       --output-dir <output-dir> \
-      [--mode full|sampled] [--diff-scope <diff-scope.json>] \
+      [--mode full|sampled] [--coverage bounded|exhaustive] \
+      [--diff-scope <diff-scope.json>] \
       [--applicable-frameworks <json-array>] \
       [--use-scoped-graph]
 
@@ -100,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo-facts", required=True)
     ap.add_argument("--output-dir", required=True)
     ap.add_argument("--mode", default="full")
+    ap.add_argument("--coverage", default="bounded",
+                    choices=["bounded", "exhaustive"],
+                    help="'exhaustive' when the run passed --full: tells the "
+                         "threat-model subagent its read/adjudication budgets "
+                         "are lifted and every candidate must be adjudicated")
     ap.add_argument("--diff-scope", default=None,
                     help="diff-scope.json from a --since run; embeds the "
                          "basis ref and per-group changed-component marks in "
@@ -201,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
             "repo_facts_path": str(Path(args.repo_facts).expanduser()),
             "repo_facts_scoped_path": repo_facts_scoped_path,
             "mode": args.mode,
+            "coverage": args.coverage,
             "file_scope": file_scope,
             "previous_findings_path": previous_findings,
             "discovery_summary_path": str(work_dir / "discovery-summary.md"),

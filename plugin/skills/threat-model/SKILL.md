@@ -1,6 +1,6 @@
 ---
 name: threat-model
-version: "0.5.1"
+version: "0.7.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -37,6 +37,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts — the full, repo-wide file |
 | `repo_facts_scoped_path` | `<work_dir>/threat-groups/<name>/repo-facts-scoped.json` produced by `scripts/scope_group_facts.py`, or `null`. When set, read this **instead of** `repo_facts_path`. It is the same data with `secret_candidates`/`high_risk_code_patterns` partitioned to this group's components' `root_path` (plus an `unassigned` set duplicated to every group, never dropped); every other category is unchanged. Consult `repo_facts_path` directly only to double-check a candidate you suspect was misclassified elsewhere. `null` means the optimization did not run this time — read `repo_facts_path` in full exactly as before; this is a cost optimization, not a required input |
 | `mode` | `"full"` or `"sampled"` |
+| `coverage` | `"bounded"` (default) or `"exhaustive"`. `"exhaustive"` is set only on a `--full` run — it lifts your adjudication budget: every candidate is adjudicated, nothing is deferred to `coverage_gaps` for budget reasons |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
 | `discovery_summary_path` | Step 1 output — the Architecture Discovery section |
 | `discovery_manifest_path` | Steps 1–2 merged structured manifest (JSON) — components plus `flows[]` |

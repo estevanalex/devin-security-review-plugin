@@ -47,7 +47,7 @@ The argument is the path to a task file written by the orchestrator. Read it fir
 It contains the absolute paths and settings for this step (`repo_path`, `work_dir`,
 `plugin_root`, `repo_index_path`, `repo_facts_path`, `arch_graph_path`,
 `arch_graph_diagram_path`, `history_secrets_path`, `hygiene_facts_path`,
-`mode`, `file_scope`,
+`mode`, `coverage`, `file_scope`,
 `corrections_path`, `previous_dfd_summary_path`, `feedback`). Do not guess or
 recompute these values. `corrections_path`, `previous_dfd_summary_path`, and
 `feedback` are only set on an `--interactive` correction re-run (see "Corrections
@@ -100,6 +100,12 @@ not in the index, and record them before producing the structured output.
 
 ### Read budget: ranked-candidate categories
 
+When the task file's `coverage` is `"exhaustive"` (a `--full` run), this
+budget does not apply: read **every** candidate in all six ranked
+categories — the run's cost budget was explicitly waived, so there is no
+top-20 cutoff and no tail sample, and `coverage_gaps` may only record
+candidates that could not be resolved, never an unread tail.
+
 Six of `repo-facts.json`'s categories (`secret_candidates`,
 `unpinned_dependency_manifests`, `iac_exposure_keys`,
 `package_source_credentials`, `high_risk_code_patterns`,
@@ -138,6 +144,11 @@ list, and the existing "read at least one representative file per
 high-count category" guidance above still applies to those.
 
 ### Deep-sweep budget
+
+When `coverage` is `"exhaustive"` (a `--full` run), this budget is lifted:
+all ten families apply to **every** component in your inventory — there is
+no sampled remainder, and the only legitimate `coverage_gaps` entries are
+combinations genuinely unresolvable, not unexamined for budget. Otherwise:
 
 The security-control deep sweep (skill Step 7) applies ten families across
 every component in your own inventory — the one step in the procedure with

@@ -7,7 +7,7 @@ sequence.  The orchestrator (the LLM running ``skills/review/SKILL.md``) is a
 thin loop:
 
     python sec_review.py init --repo <repo> [--out <dir>] [--interactive]
-                              [--since [<ref>]] [--sampled]
+                              [--since [<ref>]] [--sampled | --full]
     repeat:
         python sec_review.py next --work-dir <w>     -> one action as JSON
         execute the action verbatim
@@ -551,6 +551,8 @@ def compute_action(state: dict) -> dict:
             args += ["--since", cfg["since"]]
         if cfg.get("sampled"):
             args += ["--sampled"]
+        if cfg.get("full"):
+            args += ["--full"]
         return _run_action(
             state, "preflight", "preflight.py", args,
             required_writes=[preflight_json], on_fail="abort",
@@ -569,6 +571,12 @@ def compute_action(state: dict) -> dict:
     # still come from the triage decision.
     scan_mode = (pf.get("triage") or {}).get("mode") or (
         "full" if mode == "diff" else mode)
+    # forced_full is preflight's authoritative record of an explicit --full
+    # request: it lifts every internal cap downstream — history/hygiene scan
+    # bounds and the subagent read/adjudication budgets carried in the task
+    # files' `coverage` field.
+    forced_full = bool((pf.get("triage") or {}).get("forced_full"))
+    coverage = "exhaustive" if forced_full else "bounded"
     diff_scope_path = W / "diff-scope.json"
     has_diff = mode == "diff" and diff_scope_path.is_file()
     session_id = pf.get("session_id", "unknown")
@@ -664,19 +672,23 @@ def compute_action(state: dict) -> dict:
 
     history = W / "history-secrets.json"
     if not _done(state, "scan_history"):
+        hargs = ["--repo", R, "--work-dir", str(W),
+                 "--repo-facts", str(facts)]
+        if forced_full:
+            hargs += ["--no-max-commits", "--no-max-seconds"]
         return _run_action(
-            state, "scan_history", "scan_history.py",
-            ["--repo", R, "--work-dir", str(W),
-             "--repo-facts", str(facts)],
+            state, "scan_history", "scan_history.py", hargs,
             optional_writes=[history], on_fail="note")
 
     # Deterministic deployment/config hygiene signals -- additive
     # evidence for discovery, fail-soft like the history scan.
     hygiene = W / "hygiene-facts.json"
     if not _done(state, "scan_hygiene"):
+        hy_args = ["--repo", R, "--work-dir", str(W)]
+        if forced_full:
+            hy_args += ["--no-max-facts"]
         return _run_action(
-            state, "scan_hygiene", "scan_hygiene.py",
-            ["--repo", R, "--work-dir", str(W)],
+            state, "scan_hygiene", "scan_hygiene.py", hy_args,
             optional_writes=[hygiene], on_fail="note")
 
     # ---- Steps 1+2: Discovery subagent (discovery + DFD, one job) ------------
@@ -694,7 +706,8 @@ def compute_action(state: dict) -> dict:
             "arch_graph_diagram_detailed_path": None,
             "history_secrets_path": str(history) if history.is_file() else None,
             "hygiene_facts_path": str(hygiene) if hygiene.is_file() else None,
-            "mode": scan_mode, "file_scope": _file_scope(state),
+            "mode": scan_mode, "coverage": coverage,
+            "file_scope": _file_scope(state),
             "diff_scope_path": str(diff_scope_path) if has_diff else None,
             "corrections_path": str(corrections) if corrections.is_file() else None,
             "previous_dfd_summary_path": None,
@@ -961,6 +974,7 @@ def compute_action(state: dict) -> dict:
                 "--discovery-manifest", str(disc_manifest),
                 "--repo-index", str(index), "--repo-facts", str(facts),
                 "--output-dir", str(O), "--mode", scan_mode,
+                "--coverage", coverage,
                 "--auto-scope",
                 "--applicable-frameworks", json.dumps(frameworks)]
         if has_diff:
@@ -1592,12 +1606,31 @@ def cmd_init(args: argparse.Namespace) -> int:
                   else repo / ".devin" / "sec-review")
     work_dir = output_dir / ".work"
     work_dir.mkdir(parents=True, exist_ok=True)
-    if _state_path(work_dir).is_file() and not args.force:
-        print(f"[sec_review] a driver state already exists at "
-              f"{_state_path(work_dir)} — this looks like a resumable run; "
-              "use `next`/`status`, or pass --force to start over",
+    if _state_path(work_dir).is_file():
+        if not args.force:
+            print(f"[sec_review] a driver state already exists at "
+                  f"{_state_path(work_dir)} — this looks like a resumable run; "
+                  "use `next`/`status`, or pass --force to start over",
+                  file=sys.stderr)
+            return 2
+        # A fresh run must not mix its generated artifacts with the previous
+        # run's: an aborted re-run once left a report validated against a
+        # manifest a later attempt rewrote, so the shipped artifacts and the
+        # .work/ inputs silently disagreed. Archive the whole work dir
+        # (non-destructive) so .work/ always holds exactly one run's state.
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+        archive = work_dir.parent / f".work.archive-{stamp}"
+        try:
+            work_dir.rename(archive)
+        except OSError as exc:
+            print(f"[sec_review] could not archive the previous work dir "
+                  f"{work_dir} -> {archive}: {exc}. Close whatever holds a "
+                  "file there and retry, or remove the directory yourself.",
+                  file=sys.stderr)
+            return 2
+        work_dir.mkdir(parents=True, exist_ok=True)
+        print(f"[sec_review] archived prior work dir -> {archive}",
               file=sys.stderr)
-        return 2
     plugin_root = Path(__file__).resolve().parent.parent
     orchestrator_model = os.environ.get("DEVIN_MODEL")
     state = {
@@ -1611,6 +1644,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "interactive": bool(args.interactive),
             "since": args.since,
             "sampled": bool(args.sampled),
+            "full": bool(args.full),
             "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
             "orchestrator_model": orchestrator_model,
         },
@@ -1751,10 +1785,17 @@ def main(argv: list[str] | None = None) -> int:
                         "derivation is scoped to files changed since the "
                         "merge-base of <ref> and HEAD; bare --since resolves "
                         "the basis from the upstream branch")
-    p.add_argument("--sampled", action="store_true",
+    mode_group = p.add_mutually_exclusive_group()
+    mode_group.add_argument("--sampled", action="store_true",
                    help="force sampled review mode regardless of the scale "
                         "thresholds (explicit-request narrowing and "
                         "evaluation runs); coverage stays disclosed")
+    mode_group.add_argument("--full", action="store_true",
+                   help="force full coverage: keep 'full' mode even above "
+                        "the scale thresholds and lift every internal cap "
+                        "(unbounded history scan, no hygiene fact cap, "
+                        "subagent budgets disabled). Explicit-request "
+                        "uncapping — significantly higher cost")
     p.add_argument("--force", action="store_true",
                    help="overwrite an existing driver state (restart the run)")
 

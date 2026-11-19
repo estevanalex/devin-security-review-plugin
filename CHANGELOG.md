@@ -1,5 +1,73 @@
 # Changelog
 
+## v0.7.0 — generated attack-path diagrams; grammar-level Mermaid gate; `.work` run isolation
+
+A format review of a real shipped report found an authored Mermaid block
+that did not render at all, a `.work/` directory silently mixing two runs'
+artifacts, and six confirmed attack paths a reader had to reconstruct from
+prose. This release closes all three.
+
+- `plugin/scripts/render_attack_paths.py` (new, run by `finalize_report.py`
+  between assembly and masking) splices a marked `flowchart LR` under every
+  confirmed path's `#### AP-<id>` subsection, generated from `attack_paths[]`
+  alone — actor, ordered `SR-<id>` step nodes carrying the register's own
+  titles, cylinder terminal (or an honest `no graph asset` terminal when
+  `terminal_asset_id` is null), `:::cheapest` stroke on the cheapest-break
+  step, and a `*Covers: AP-<id>*` caption. Idempotent on re-runs; every
+  node/edge stays inside the register's evidence by construction.
+- `validate_report.py`'s Mermaid check now gates grammar, not just fences:
+  `;` outside quotes is an error (it splits Mermaid statements — the exact
+  defect the shipped report carried), `end` balance counts every
+  block-opening keyword (`loop`/`alt`/`opt`/`par`/`rect`/`critical`/`break`/
+  `box`, fixing a false positive that read legal `loop..end` pairs as
+  unbalanced), and non-ASCII diagram content warns. New
+  `check_attack_path_diagrams` errors when a confirmed path lacks its
+  subsection, diagram, or caption, and warns on authored Mermaid inside an
+  AP subsection. The gate also warns when a checked input is newer than the
+  report — the signature of a mixed-run artifact set.
+- `sec_review.py init --force` now archives the entire previous `.work/` to
+  `.work.archive-<utc>` instead of resetting only `driver-state` — a re-run
+  can no longer blend its manifests into a shipped report's inputs.
+- `references/dfd/mermaid-conventions.md` gained the `;` rule, the
+  sequence-diagram block-keyword/`end` rules, and the attack-path diagram
+  contract; `references/report-template.md` and the threat-model-QA
+  skill/agent now state that AP diagrams are injected, never authored.
+
+## v0.6.0 — `--full`: explicit-request uncapping of the internal cost bounds
+
+The coverage caps were mandatory: above the scale thresholds a run was
+forced into `sampled` mode with no way back to complete coverage, and the
+internal caps (bounded git-history scan, hygiene fact cap, subagent
+read/adjudication budgets) applied in every mode. `--full` is the explicit
+opt-out — the mirror of `--sampled`, not a set of tunable cap flags.
+
+- `sec_review.py init --full` (mutually exclusive with `--sampled`)
+  forwards to `preflight.py --full`, which overrides the scale thresholds
+  to `full`, records `triage.forced_full` provenance beside
+  `forced_sampled`, and warns + scope-notes that every cap was lifted by
+  explicit request — the disclosure flows into the report unchanged.
+- The driver reads `forced_full` back and lifts the caps: `scan_history.py`
+  runs unbounded (`--no-max-commits --no-max-seconds`), `scan_hygiene.py`
+  runs with the new `--no-max-facts`, and `coverage: "exhaustive"` is
+  written into `discovery-task.json` and every `threat-model-task.json`
+  (new `--coverage` flag on `prepare_threat_tasks.py`).
+- The discovery and threat-model subagent profiles + skills gate their
+  read, deep-sweep and adjudication budgets on that field — `exhaustive`
+  means every candidate is adjudicated and `coverage_gaps` only holds
+  genuinely unresolvable items. Context-window bounds stay: group
+  chunking, scoped-graph hops, subagent batch size, per-file read limits,
+  the per-signal hygiene dedup bound, and the report-qa citation sample.
+- `skills/review/SKILL.md` forbids the orchestrator from passing `--full`
+  itself — scanning above the caps is an explicit user request and nothing
+  else; a threshold-tripping run is supposed to stay sampled by default.
+- `report-qa-subagent` moved `swe-2-flash-max` → `swe-2-max`, the same
+  tier as threat modeling — the report audit is the last quality gate
+  before shipping, and a missed defect costs more than the saved tokens.
+  Only the interactive `triage` skill stays on flash (`decisions.md` §15).
+- Contract: OUT-16 amended (`forced_full` disclosure) and OUT-18 amended
+  (new flag bullet; the "not supported" line now notes caps are lifted as
+  a set only by `--full`). Recorded in `decisions.md` §30.
+
 ## v0.5.1 — DFD diagrams enforced + So What? — Recommendations
 
 Two report-contract changes, both gated by `validate_report.py`.

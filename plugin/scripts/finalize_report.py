@@ -802,6 +802,23 @@ def main(argv: list[str] | None = None) -> int:
     if _run(assemble_cmd, "assemble_report") != 0:
         return 1
 
+    # 7a0. Splice a deterministic flow diagram under each confirmed attack
+    # path's `#### AP-<id>` subsection. Runs after assembly (the report file
+    # must exist) and before masking (a title carrying a secret value is
+    # masked in the diagram exactly as in the register). Non-fatal: a
+    # confirmed path it cannot draw under a missing heading is left for the
+    # QA gate to report, not hidden.
+    findings_out = out_dir / "findings.json"
+    ap_cmd = [
+        sys.executable, str(scripts / "render_attack_paths.py"),
+        "--report", str(report_path),
+        "--findings", str(findings_out if findings_out.is_file() else findings),
+    ]
+    arch_graph = work_dir / "arch-graph.json"
+    if arch_graph.is_file():
+        ap_cmd += ["--arch-graph", str(arch_graph)]
+    _run(ap_cmd, "render_attack_paths")
+
     # 7a. Normalize table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
 
@@ -831,7 +848,6 @@ def main(argv: list[str] | None = None) -> int:
     # artifact itself, not the work-dir original. qa_consolidate_findings.py
     # already checked pre-mask; this is the last deterministic checkpoint
     # before validate_report scores the report.
-    findings_out = out_dir / "findings.json"
     if findings_out.is_file():
         cite_cmd = [
             sys.executable, str(scripts / "validate_citations.py"),

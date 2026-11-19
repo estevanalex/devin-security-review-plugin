@@ -367,9 +367,11 @@ def _fact_id(category: str, signal: str, path: str, line: int,
 
 
 class _Facts:
-    """Bounded, deduplicated fact collector."""
+    """Bounded, deduplicated fact collector. ``max_facts=None`` unbounds it
+    (--no-max-facts under a --full run); the per-signal dedup bound always
+    applies."""
 
-    def __init__(self, max_facts: int):
+    def __init__(self, max_facts: int | None):
         self.items: list[dict] = []
         self.max_facts = max_facts
         self.seen: set[str] = set()
@@ -379,7 +381,7 @@ class _Facts:
     def add(self, detector: str, category: str, signal: str,
             polarity: str, confidence: str, path: str, line: int,
             detail: str, match: str = "") -> bool:
-        if len(self.items) >= self.max_facts:
+        if self.max_facts is not None and len(self.items) >= self.max_facts:
             return False
         key = (detector, signal)
         if self._signal_counts.get(key, 0) >= _MAX_FACTS_PER_SIGNAL:
@@ -875,6 +877,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-file-bytes", type=int,
                     default=DEFAULT_MAX_FILE_BYTES)
     ap.add_argument("--max-facts", type=int, default=DEFAULT_MAX_FACTS)
+    ap.add_argument("--no-max-facts", action="store_true",
+                    help="emit every fact found (the driver's --full run "
+                         "passes this); --max-file-bytes and the per-signal "
+                         "dedup bound still apply")
     args = ap.parse_args(argv)
 
     repo = Path(args.repo).expanduser().resolve()
@@ -884,7 +890,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    facts = _Facts(args.max_facts)
+    max_facts = None if args.no_max_facts else args.max_facts
+    facts = _Facts(max_facts)
     declared_env: dict[str, tuple[str, int, str]] = {}
     referenced_env: set[str] = set()
     assigned_env: set[str] = set()
@@ -949,7 +956,9 @@ def main(argv: list[str] | None = None) -> int:
             "files_scanned": files_scanned,
             "files_skipped_unreadable_or_sensitive": files_skipped,
             "facts_total": len(facts.items),
-            "facts_truncated": len(facts.items) >= args.max_facts,
+            "facts_truncated": (
+                max_facts is not None and len(facts.items) >= max_facts),
+            "max_facts": max_facts,
             "per_detector": facts.per_detector,
             "env_example_vars_declared": len(declared_env),
             "env_vars_referenced": len(referenced_env),

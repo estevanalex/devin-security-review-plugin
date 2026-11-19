@@ -1,6 +1,6 @@
 ---
 name: review
-version: "0.5.1"
+version: "0.7.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -12,7 +12,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [<repo-path>]"
 user-invocable: true
 model: swe-2-max
 triggers:
@@ -46,7 +46,7 @@ not to decide what runs next.
 2. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
 ```
 
 It prints `<work_dir>` on stderr and the first action as JSON on stdout.
@@ -100,6 +100,7 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--out <path>` | Write the report, findings and work directory there instead of `<repo>/.devin/sec-review/`. The triage baseline (`baseline.json`) and `dfd-corrections.md` stay in the repo — they are per-repository state, not run output |
 | `--since [<ref>]` | Diff-scoped review. New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
+| `--full` | Force full coverage above the scale limits — the explicit-request uncapping. Keeps `full` mode even when the thresholds would select `sampled` and lifts every internal cap: unbounded git-history scan, no hygiene fact cap, subagent read/adjudication budgets disabled. Significantly higher cost — pass it only when the user explicitly asked for a complete scan. Mutually exclusive with `--sampled` |
 | `<repo-path>` | Target repository; defaults to cwd |
 
 ## Run banner
@@ -129,8 +130,10 @@ recommend restarting with `devin --model swe-2-max` — a low-tier orchestrator 
 stalled on large `call_subagents` batches.
 
 Add `Sampled mode — coverage is partial; see the Appendix.` when `mode` is
-`sampled`, or `Diff mode — new-finding derivation scoped to <basis_ref>; see
-Scope and Context.` when `mode` is `diff`. These are the models as configured; the manifests' `model_used`
+`sampled`, `Full coverage — every cap lifted by explicit request (--full);
+see Scope and Context.` when `triage.forced_full` is true, or `Diff mode —
+new-finding derivation scoped to <basis_ref>; see Scope and Context.` when
+`mode` is `diff`. These are the models as configured; the manifests' `model_used`
 fields say what actually ran — surface any difference in the close-out.
 
 Also surface every `preflight.json` `warnings` entry to the user as it stands,
@@ -210,6 +213,12 @@ model, skip a phase, or reduce the framework list to save cost — the only
 legitimate narrowing is preflight's own `mode: sampled` (`file_count >
 150,000` or `service_count > 20`), an explicit `--sampled` request, an
 explicit `--since` diff scope, or an explicit user request.
+
+Symmetrically, never pass `--full` yourself: scanning above the caps is an
+explicit user request and nothing else — it lifts every cost bound the
+pipeline has (unbounded history scan, no fact caps, no subagent budgets),
+so a run that tripped the scale thresholds is *supposed* to stay sampled
+unless the user asked for the expensive thing.
 
 **Context discipline — the core design constraint.** Subagents write section
 files and return short manifests. Never read a full section file into context;
