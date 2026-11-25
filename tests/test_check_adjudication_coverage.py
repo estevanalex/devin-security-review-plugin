@@ -41,6 +41,7 @@ def _write_group(
     secret_candidates: int,
     high_risk_code_patterns: int,
     write_scoped_facts: bool = True,
+    sweep_disposition: list | None = None,
 ) -> None:
     group_dir = work_dir / "threat-groups" / name
     group_dir.mkdir(parents=True)
@@ -59,6 +60,8 @@ def _write_group(
             f"{secret_candidates} scoped secret_candidates not independently adjudicated.",
         ],
     }
+    if sweep_disposition is not None:
+        manifest["sweep_disposition"] = sweep_disposition
     (group_dir / "threat-model-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
     if write_scoped_facts:
@@ -85,9 +88,13 @@ def main() -> int:
         # Real-run defect shape: 18 scoped candidates, zero processed.
         _write_group(work_dir, "starved-group", candidates_processed=0, secret_candidates=18, high_risk_code_patterns=12)
 
-        # Candidates exist and at least one was processed -- not starved,
-        # even though most were rejected.
-        _write_group(work_dir, "healthy-group", candidates_processed=3, secret_candidates=18, high_risk_code_patterns=12)
+        # Candidates exist and at least one was processed plus the sweep
+        # disposition was recorded -- not starved, even though most were
+        # rejected.
+        _write_group(work_dir, "healthy-group", candidates_processed=3,
+                     secret_candidates=18, high_risk_code_patterns=12,
+                     sweep_disposition=[{"family": "canonicalization",
+                                         "disposition": "none"}])
 
         # No candidates existed for this group at all -- zero processed is correct.
         _write_group(work_dir, "genuinely-clean-group", candidates_processed=0, secret_candidates=0, high_risk_code_patterns=0)
@@ -114,6 +121,8 @@ def main() -> int:
             failures.append(f"expected starved-group candidate_count 30, got {starved_entry['candidate_count']}")
         if not starved_entry["coverage_gaps"]:
             failures.append("starved-group entry does not carry its coverage_gaps for the retry/report")
+        if "sweep_disposition" not in starved_entry["starvation_reason"]:
+            failures.append("starved-group should name missing sweep_disposition in its reason")
 
         if result["groups_checked"] != 4:
             failures.append(f"expected groups_checked 4, got {result['groups_checked']}")
@@ -126,6 +135,17 @@ def main() -> int:
         # *scoped* candidates and only the unscoped file happens to have one.
         if "no-scoped-facts-group" in starved_names:
             failures.append("no-scoped-facts-group must not be flagged starved from the unscoped fallback alone")
+
+        # A group that processed candidates but skipped the per-family sweep
+        # is starved on the sweep axis alone.
+        _write_group(work_dir, "sweep-skipped-group", candidates_processed=5,
+                     secret_candidates=4, high_risk_code_patterns=0)
+        groups["sweep-skipped-group"] = ["Swept.Library"]
+        (work_dir / "component-groups.json").write_text(json.dumps(groups), encoding="utf-8")
+        result2 = cac.check(work_dir, work_dir / "component-groups.json")
+        names2 = {g["group"] for g in result2["starved_groups"]}
+        if "sweep-skipped-group" not in names2:
+            failures.append("sweep-skipped-group: processed candidates but no sweep_disposition must be flagged")
 
     # --- unreadable component-groups.json is a hard failure, not a false pass ---
     with tempfile.TemporaryDirectory() as tmp:

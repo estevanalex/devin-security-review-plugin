@@ -266,17 +266,41 @@ run violates the contract.
 ### Controls Observed
 
 A table of every `arch-graph.json` `controls[]` entry with `status: "enforced"`:
-name, `kind`, an evidence citation, and what depends on it — `enforces_edges[]`
-described in terms a reader understands (e.g. "protects the `/admin` route from
-anonymous access") rather than as raw edge-identifier strings.
+name, `kind`, an evidence citation, the **guarantee** it was falsification-
+checked against, and what depends on it — `enforces_edges[]` described in
+terms a reader understands (e.g. "protects the `/admin` route from anonymous
+access") rather than as raw edge-identifier strings.
+
+A control only earns `enforced` — and a row here — when a falsification
+attempt was made and held (`controls[].falsification.result == "verified"`):
+someone tried the input or sequence that would defeat the stated guarantee
+and the code held. A mechanism that is merely *present* is `unverified`, not
+`enforced`; a control that holds on some paths is `partial`. Those two
+statuses are listed separately below — they are coverage disclosures, not
+observed controls.
+
+```markdown
+| Control | Kind | Guarantee | Evidence | Protects |
+|---|---|---|---|---|
+| Session revocation on password reset | authn | "No pre-reset session token survives a successful reset" | `src/auth/service.py:88-120` | Protects all authenticated sessions from stolen-credential persistence |
+```
+
+### Controls Not Fully Verified
+
+`arch-graph.json` `controls[]` entries with `status: "unverified"` or
+`"partial"` are listed here with their guarantee and what was or was not
+falsification-checked — the row states the property that could not be
+verified rather than presenting an untested mechanism as a working control.
+A `partial` control's uncovered path is usually also a finding; name the
+finding ID when one exists.
 
 This section exists so a later re-run can report a control was *removed*, via
 `scripts/diff_graph.py`'s `controls_removed` comparison, as a first-class signal
 rather than something a reader has to notice was silently missing.
 
-A control observed as `unpinned`, `disabled`, or `absent` is **not** listed here
-— that is the absence of a working control, and belongs in the relevant finding,
-not in a section titled "Controls Observed".
+A control observed as `unpinned`, `disabled`, or `absent` is **not** listed
+here — that is the absence of a working control, and belongs in the relevant
+finding, not in a section titled "Controls Observed".
 
 ### Findings Register table
 
@@ -364,7 +388,11 @@ One subsection per confirmed chain: actor, numbered steps each citing a real
 finding ID, terminal asset (or terminal data class), blast radius, and
 cheapest break. Chains considered and rejected are listed beneath the
 confirmed subsections with their one-line rejection reasons — an unexplained
-candidate count is an audit-trail defect.
+candidate count is an audit-trail defect. Rejecting a chain rejects the
+*hand-off composition*, not the defects it stood on: every constituent defect
+of a rejected chain must still be accounted for — either a surviving finding
+ID or a stated not-a-defect reason — and the rejection line states that
+accounting where it is not obvious from the register.
 
 Each `#### AP-<id>` subsection gets a `flowchart LR` diagram of its chain,
 injected under the heading at assembly time by `render_attack_paths.py` —
@@ -510,6 +538,17 @@ counted and disclosed only, and target-code execution remains instruction-bound,
 not mechanically enforced. The orchestrator must not write or restate this
 count itself; `validate_report.py` fails a report whose Coverage and
 Limitations subsection lacks the disclosure.
+
+The same subsection carries the **mechanically rendered coverage accounting**
+inserted at assembly: (a) the per-family sweep disposition — every control
+family and generic defect shape recorded as `hits`, `swept — none found`, or
+`not swept` with the declared reason, aggregated from the manifests'
+`sweep_disposition[]` records; and (b) the flow-property checklist outcome —
+every security-category flow's `flow_checks[]` rows summarized, with
+`violated` rows naming their findings and `not-checked` rows named outright
+rather than silently absent. An empty sweep-disposition table means the
+manifests recorded nothing — the coverage claim is then a gap, not a clean
+bill.
 
 ### Outstanding QA Defects
 Defects the QA gate raised that were not fixed in the remediation round, recorded

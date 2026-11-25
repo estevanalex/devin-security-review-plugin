@@ -101,6 +101,7 @@ Work through every item and report against each.
 - Are there factual claims with **no** citation and no "Inferred, not confirmed" label?
 - Are "Inferred, not confirmed" labels present on claims that are genuinely inferred? Flag both directions: missing labels **and** labels on claims that are in fact directly evidenced (over-hedging reduces the report's authority).
 - **No claim rests on a fetched page.** This pipeline performs no network fetches (the controlled-egress subsystem was removed): any citation that is an external URL rather than a repository path is unverifiable and is a gate failure.
+- **Citation quotes, where extracted.** If `citation_quotes_path` is present in the task file, read it: it carries the verbatim snippet the assembler pulled from each cited location. A quote that does not appear at the cited `path:line` is a defect — the citation points at the wrong line even though it resolves; a quote flagged `STALE` by the extractor means the register was re-scored after the evidence was copied and the line no longer matches. Check the quotes for the sampled findings rather than re-opening every file.
 
 **Citation sampling policy — declare it, do not just do it.** Verify citations for:
 - **100%** of `Critical` and `High` findings, always. Never capped, never sampled.
@@ -113,6 +114,7 @@ Work through every item and report against each.
 - Confirm each step plausibly hands off to the next: does what the actor gains at step *n* actually grant them the position step *n+1* assumes they start from?
 - Confirm `cheapest_break` names a step that genuinely breaks the chain, and that `blast_radius` is not broader than the evidence supports.
 - **An attack path whose steps do not hold up under your own reading is an Outstanding QA Defect that fails the gate — even when `validate_report.py`'s mechanical ID-existence check passed.** Mechanical resolution and narrative coherence are different claims; only the second one is what a reader actually relies on.
+- **Rejected-chain constituent accounting.** Read `qa_decisions_path` if present: every `attack_paths_rejected[]` entry must carry `constituent_defects[]` with every step-level defect dispositioned — `finding` naming a surviving `SR-*` ID, or `not_a_defect` with a reason. A defect that was independently exploitable and silently dropped with the chain is a **major** defect: rejection of the composition never retires the defect itself. The manifest's `attack_paths_rejected[]` in the consolidated threat-model manifest should match.
 
 ### 3. Scope completeness and actionability
 - Where a finding states a count of affected locations ("seven controllers", "thirteen contracts"), count the distinct **affected** citations. Fewer than the stated count is a **major** defect: the reader cannot act on the finding without redoing the analysis. Do not count contrast citations — a "the control that exists but is not applied here" reference is a counter-example, not an affected location.
@@ -125,6 +127,8 @@ Work through every item and report against each.
 - **Dependency-vulnerability disclosure.** The Appendix's Coverage and Limitations must state that dependency-vulnerability assessment is out of scope — the deprecated `reachable-vulnerable-dependency` and `known-exploited-dependency` classes; the plugin performs no advisory lookups — that the third-party package inventory is captured in `arch-graph.json`, and that the SBOM export plus a downstream scanner is the intended path. A missing or watered-down version of this disclosure is a **major** defect: "no dependency findings" must never read as "no vulnerable dependencies". `validate_report.py` already fails the structural gate on a missing disclosure — when its error is in `validator_output` the absence is proven; in every case spend your reading pass on whether the wording actually carries all three elements.
 - **Exec-call telemetry disclosure.** The same subsection must state how many `exec` tool calls the review session made — or an explicit **unavailable on this surface** state — inserted mechanically by `finalize_report.py`, together with the guardrail boundary: exec calls are counted and disclosed only, never blocked; writes are guarded while target-code execution remains instruction-bound, not mechanically enforced. A missing disclosure is a **major** defect (`validate_report.py` already fails the structural gate on it); wording that implies exec calls are blocked, or a count presented without the "unavailable" fallback the surface may require, is likewise a defect — the count must never be a fabricated number.
 - **Credited controls that do not run.** Where a finding's likelihood rationale credits a control, check the DFD did not classify that boundary *unpinned* or *disabled*. Scoring a surface as protected by a control the report elsewhere shows switched off is a **critical** defect — it understates a reachable weakness on the plugin's own evidence.
+- **Control/finding overlap.** `validate_report.py` now flags `control_finding_overlaps[]` — an enforced-claimed control whose evidence range overlaps a finding's evidence range — as a warning. Treat every flagged overlap as unresolved until adjudicated: the same lines cannot both prove the control holds and carry the defect that breaks it. Check `### Controls Observed` rows against the register: an `enforced` row with no `falsification` record, or listed without the `guarantee` it was checked against, is a defect (`unverified`/`partial` controls belong under `### Controls Not Fully Verified`, not `### Controls Observed`).
+- **Documented control vs code.** Reverse direction too: where a runbook, ADR, or README claims a control exists ("all requests are authenticated", "tenant isolation enforced"), `grep` the code for the mechanism. A documented control the code never implements is a finding, not a confirmation — documentation describes intent, not enforcement. Discovery step 7 table 7's corroborated/contradicted verdicts are the first check; any "corroborated" verdict resting on the document alone is a defect.
 - **Entitlement claims.** Where the report asserts a policy or role is unmatched, check both halves are cited. "Enforced but never granted" is only a finding where the repository owns the grants; asserting it when the identity provider is outside the repository is a **major** defect that should have been a platform assumption.
 
 ### 4. Absence-claim honesty
@@ -137,6 +141,8 @@ Work through every item and report against each.
 - Is `Critical` used only for High × High?
 - Do any impact claims exceed what the data classification supports? A rating lifted one band by a declared asset `criticality` (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from `context.json`) is legitimate only when the rationale names the asset, states the business reason, and stays within the one-band rule in `references/risk-matrix.md` — flag it when any of those are missing, or when criticality is cited with no classified data behind it at all.
 - Are scores internally consistent — two findings with materially similar reachability and consequence scored differently without explanation?
+- **Peer calibration.** Where `peer_groups` were provided to consolidation (or where you can identify the cluster yourself — same defect class, same `reachable_by` set, same data class), findings diverging by more than one band need a stated differentiator in the register rationale. A Critical and a Low in the same peer cluster with no named differentiator is a **major** defect: one of the two ratings is wrong, and the reader cannot tell which.
+- **No conditional severity, no bundled impact.** A `Critical`/`High` finding whose exposure is confirmed but whose rationale hedges with a conditional ("would be High if reachable") is mis-scored; so is a rating lifted by the downstream defect its output might feed rather than the direct consequence — the continuation belongs in the narrative or an attack path. `validate_report.py` recomputes the matrix cell mechanically; the rationale's *basis* is yours.
 
 ### 6. Dependency claims are repository-evidenced only
 - No CVE identifier, advisory ID, EPSS/KEV figure, or "known vulnerability" claim may appear anywhere — there is no advisory data source in this pipeline to verify one (`validate_report.py` fails a cited CVE mechanically; treat its pass as a floor). A dependency finding must stand on repository evidence: the manifest pin, the lockfile entry, the fetch mechanism.
@@ -200,6 +206,18 @@ Work through every item and report against each.
   exists, what it lets an actor do) — an empty `Narrative` cell, or one that
   merely restates `Finding` in different words, is a defect, since there is no
   separate narrative section left to carry that explanation.
+- **Coverage-accounting tables.** `finalize_report.py` mechanically inserts
+  two Appendix tables from the manifests: a **Flow Property Coverage** table
+  (one row per security-category flow per property — verified / violated /
+  not-applicable / not-checked) and a **Defect-Shape Sweep Disposition**
+  table (per family: hits / none / not-swept + reason). Where the tables are
+  present, reconcile a sample against the consolidated manifest's
+  `flow_checks[]`/`sweep_disposition[]` — a row asserting `verified` with no
+  evidence citation, or `not-checked` with no reason, is a defect. Where a
+  security-category flow exists but the tables are absent, that is itself a
+  defect: silent coverage is the failure mode these tables exist to prevent.
+  A `not-swept` or `not-checked` row is honest coverage accounting, not a
+  clean result — do not flag the disclosure, flag its absence.
 
 ### 10. Prohibited register
 Phase 9 demoted most of the old banned-phrase list to the style rules in the agent profiles and skill instructions —
@@ -265,6 +283,9 @@ QA AUDIT MANIFEST
 - citation_sampling: Critical/High <n of n, 100%> · Medium <n of n, every 5th> · Low <not sampled>
 - attack_paths_verified: <n> of <n total> end-to-end (mechanism + hand-off between steps, not just ID resolution)
 - attack_paths_unsupported: <n — chains that do not hold together under reading, even if validate_report.py's ID checks passed>
+- rejected_ap_constituents_accounted: <n of n rejected chains whose constituent_defects are fully dispositioned>
+- control_finding_overlaps_adjudicated: <n of n flagged overlaps resolved — control downgraded, finding fixed, or hold-both justified>
+- citation_quotes_checked: <n — sampled quotes confirmed against cited lines; 0 if citation_quotes_path absent>
 - external_citations: <n — citations that are external URLs rather than repository paths; each is a defect, the pipeline performs no fetches>
 - candidates_reconciled: <n of n confirmed candidates present in findings or manifest disposition>
 - flows_reconciled: <n of n flows with candidate_ids present in findings or coverage>

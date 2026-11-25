@@ -232,7 +232,7 @@ def _boundary_edge_for_finding(graph: dict, node_id: str, finding: dict) -> str 
         overlap = len(refs & {e.replace("\\", "/").lower() for e in edge_ev})
         if overlap:
             return f"{edge.get('from')}->{edge.get('to')}:{edge.get('kind')}"
-        if best is None and edge.get("boundary_class") in ("unpinned", "disabled", "absent"):
+        if best is None and edge.get("boundary_class") in ("unverified", "partial", "unpinned", "disabled", "absent"):
             best = f"{edge.get('from')}->{edge.get('to')}:{edge.get('kind')}"
     return best
 

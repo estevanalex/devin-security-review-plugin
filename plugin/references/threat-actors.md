@@ -51,10 +51,15 @@ Rules:
 
 1. **Name the crossing.** `reachable_by: ["anon_internet"]` is only defensible with the
    boundary it crossed and the citation showing no working control there.
-2. **A control classified `unpinned`, `disabled` or `absent` in the DFD does not count.**
-   If the only authentication in front of a surface never runs, the surface is
+2. **A control classified `unpinned`, `disabled`, `absent`, `unverified` or `partial`
+   in the DFD does not count as holding.** If the only authentication in front of a
+   surface never runs — or its guarantee was never falsification-checked, or it
+   demonstrably fails on a documented path — the surface is
    reachable by `anon_internet` for scoring purposes. Say so in the rationale rather
-   than crediting a control that does not execute.
+   than crediting a control that does not execute. `check_actor_consistency.py`
+   flags the reverse contradiction mechanically: an external actor claimed reachable
+   across a boundary classed `enforced`/`partial` is an adjudication item, not an
+   authored value to trust.
 3. **`other_tenant` is the tenancy test.** In any multi-tenant system, ask it of every
    data path. A finding reachable by `tenant_user` but *not* `other_tenant` is scoped
    correctly; the difference between those two answers is usually the whole finding.

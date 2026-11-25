@@ -1208,6 +1208,29 @@ def compute_action(state: dict) -> dict:
              "--out", str(anchored)],
             required_writes=[anchored], on_fail="note")
 
+    actor_consistency = W / "actor-consistency.json"
+    anchor_src = (anchored if anchored.is_file()
+                  else agg if agg.is_file() else W / "findings.json")
+    if not _done(state, "actor_consistency"):
+        return _run_action(
+            state, "actor_consistency", "check_actor_consistency.py",
+            ["--findings", str(anchor_src), "--arch-graph", str(graph),
+             "--out", str(actor_consistency)],
+            on_fail="note")
+    if (actor_consistency.is_file() and qa_task.is_file()
+            and not _done(state, "actor_consistency_task")):
+        qt = _load_json(qa_task)
+        if isinstance(qt, dict) and qt:
+            qt["actor_consistency_path"] = str(actor_consistency)
+            try:
+                qa_task.write_text(json.dumps(qt, indent=2) + "\n",
+                                   encoding="utf-8")
+            except OSError as exc:
+                _note(state, f"could not add actor_consistency_path to "
+                             f"threat-qa-task.json: {exc}")
+        state["done"]["actor_consistency_task"] = {"ts": _now()}
+        return compute_action(state)
+
     # ---- Step 3e: threat-model QA subagent --------------------------------------
     tm_summary = W / "threat-model-summary.md"
     tm_manifest = W / "threat-model-manifest.json"
@@ -1489,9 +1512,17 @@ def compute_action(state: dict) -> dict:
             capture_stdout=W / "validate-citations-output.txt", on_fail="note",
             progress_after="✓ Citation validation")
 
+    if not _done(state, "extract_quotes"):
+        return _run_action(
+            state, "extract_quotes", "extract_citation_quotes.py",
+            ["--findings", str(O / "findings.json"), "--repo", R,
+             "--out", str(W / "citation-quotes.json")],
+            on_fail="note")
+
     if not _done(state, "report_qa"):
         validator_out = (W / "validate-report-output.txt")
         citations_out = (W / "validate-citations-output.txt")
+        quotes = W / "citation-quotes.json"
         task = {
             "repo_path": R, "report_path": str(report_path),
             "findings_path": str(O / "findings.json"),
@@ -1507,6 +1538,8 @@ def compute_action(state: dict) -> dict:
             "discovery_manifest_path": str(disc_manifest),
             "dfd_summary_path": str(dfd_summary),
             "threat_model_manifest_path": str(tm_manifest),
+            "qa_decisions_path": str(W / "qa-decisions.json"),
+            "citation_quotes_path": str(quotes) if quotes.is_file() else None,
         }
         _write_task(W / "qa-task.json", task)
         return _subagent_action(

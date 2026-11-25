@@ -22,8 +22,12 @@ Seeding rules
 -------------
 Controls:
   - For every DFD flow boundary that has a `control` string, create a control
-    entry with `status` set to the boundary's `class` (`enforced`, `unpinned`,
-    `disabled`, `absent`). The `enforces_edges` list contains any graph edge
+    entry with `status` set to the boundary's `class` (`enforced`, `unverified`,
+    `partial`, `unpinned`, `disabled`, `absent`) -- under the same
+    falsification cap the merge step applies, `enforced` seeds only when the
+    boundary control carries `falsification.result == "verified"`; otherwise
+    it seeds `unverified` (the mechanism exists; the guarantee was never
+    exercised). The `enforces_edges` list contains any graph edge
     whose `from`/`to` are in the source/destination component set of the flow.
   - If a graph edge already has a `control` object, derive a control from it if
     the DFD did not provide one.
@@ -207,6 +211,17 @@ def _seed_controls_from_dfd(graph: dict, dfd: dict) -> list[dict]:
             status = _safe_str(boundary.get("class")) or "absent"
             evidence = boundary.get("evidence") or []
 
+            # Falsification cap (matches merge_threat_graph_annotations.py):
+            # 'enforced' seeds only when a recorded bypass attempt held;
+            # presence of a mechanism alone is 'unverified'.
+            falsification = control.get("falsification") if isinstance(control, dict) else None
+            guarantee = control.get("guarantee") if isinstance(control, dict) else None
+            if status == "enforced" and not (
+                isinstance(falsification, dict)
+                and falsification.get("result") == "verified"
+            ):
+                status = "unverified"
+
             # Attach the control to the edges between the flow source and destination.
             matching = _matching_edges(graph, source, destination)
             enforces = [_edge_key(e) for e in matching]
@@ -221,7 +236,7 @@ def _seed_controls_from_dfd(graph: dict, dfd: dict) -> list[dict]:
 
             kind = _infer_control_kind(category, control_name)
             fp = _control_fingerprint(control_name, kind, enforces)
-            controls[fp] = {
+            entry = {
                 "id": fp,
                 "name": control_name,
                 "kind": kind,
@@ -229,6 +244,11 @@ def _seed_controls_from_dfd(graph: dict, dfd: dict) -> list[dict]:
                 "evidence": evidence,
                 "enforces_edges": enforces,
             }
+            if isinstance(guarantee, str) and guarantee:
+                entry["guarantee"] = guarantee
+            if isinstance(falsification, dict):
+                entry["falsification"] = falsification
+            controls[fp] = entry
 
     # Also harvest controls already embedded on graph edges.
     for edge in graph.get("edges") or []:
@@ -243,11 +263,18 @@ def _seed_controls_from_dfd(graph: dict, dfd: dict) -> list[dict]:
             continue
         evidence = edge_control.get("evidence") or []
         status = _safe_str(edge.get("boundary_class")) or "unpinned"
+        falsification = edge_control.get("falsification")
+        guarantee = edge_control.get("guarantee")
+        if status == "enforced" and not (
+            isinstance(falsification, dict)
+            and falsification.get("result") == "verified"
+        ):
+            status = "unverified"
         kind = _infer_control_kind("", name)
         enforces = [_edge_key(edge)]
         fp = _control_fingerprint(name, kind, enforces)
         if fp not in controls:
-            controls[fp] = {
+            entry = {
                 "id": fp,
                 "name": name,
                 "kind": kind,
@@ -255,6 +282,11 @@ def _seed_controls_from_dfd(graph: dict, dfd: dict) -> list[dict]:
                 "evidence": evidence,
                 "enforces_edges": enforces,
             }
+            if isinstance(guarantee, str) and guarantee:
+                entry["guarantee"] = guarantee
+            if isinstance(falsification, dict):
+                entry["falsification"] = falsification
+            controls[fp] = entry
 
     return list(controls.values())
 

@@ -1,6 +1,6 @@
 ---
 name: triage
-version: "0.7.0"
+version: "0.8.0"
 created: "October 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"

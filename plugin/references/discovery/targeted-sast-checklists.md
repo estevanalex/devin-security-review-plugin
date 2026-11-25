@@ -53,6 +53,14 @@ plus anything `repo-facts`/`hygiene-facts` flagged.
 - **Session fixation/rotation.** Is the session id rotated on
   privilege change (login, role change, MFA completion)? Are cookies
   `Secure`/`HttpOnly`/`SameSite` set?
+- **Atomic single-use and sibling revocation.** Reset/invite/magic-link
+  tokens: is the validity check and the consume/invalidation one atomic
+  operation (a transaction or single conditional write), or a
+  read-check-then-write that a parallel request can replay through? A
+  credential mechanism *existing* alongside a consume step is not proof
+  the pair is atomic. And on credential change (password reset, key
+  rotation, MFA change): are the user's *other* live sessions/tokens
+  revoked, or only the initiating one?
 
 ## 2. Egress and SSRF surfaces
 
@@ -71,7 +79,14 @@ redirect followers, and anything `repo-facts` flags as outbound.
   allowlist cover userinfo tricks (`https://allowed.com@evil.com`)?
 - **Destination allowlist completeness.** Is the allowlist enforced on
   the *resolved* destination including IP literals, IPv6, decimal/octal
-  IP encodings, and alternate DNS names (nip.io, sslip.io)?
+  IP encodings, and alternate DNS names (nip.io, sslip.io)? Test every
+  canonical form the resolver accepts: IPv6 transition prefixes
+  (IPv4-mapped `::ffff:0:0/96`, NAT64 `64:ff9b::/96`, 6to4 `2002::/16`),
+  hex/octal/decimal and trailing-dot IP literals (`0x7f.1`, `0177.0.0.1`,
+  `2130706433`, `localhost.`), and IDNA/punycode hostnames. A guard that
+  compares only the *written* form is the name-vs-address blind spot —
+  it passes the test inputs it was written for and fails the ones the
+  underlying resolver happily accepts.
 - **Response handling.** Is the fetched content size-bounded before
   parsing? Are content types enforced? Is fetched markup/script ever
   rendered or executed?
@@ -190,6 +205,49 @@ registration sites — seeded by `hygiene-facts`
   only (see §1 throttling granularity).
 - **Error surface.** Global error handlers that return stack traces or
   internal messages in production mode; `NODE_ENV`-gated verbosity.
+
+## 8. Generic defect shapes
+
+These shapes recur across families — apply them to any internet-facing
+or data-touching code the earlier checklists routed you to, and record
+each as a `sweep_disposition` family outcome (`hits` / `none` /
+`not-swept`), not just when something is found.
+
+- **Check-then-act (TOCTOU).** A read validates a predicate (balance,
+  ownership, token validity, quota, inventory) and a *separate* later
+  write consumes it without re-asserting the predicate — between the two,
+  the state can change. Look for: `find`/`get` → condition → `save`/
+  `update` sequences in auth, billing, inventory, and token-redemption
+  paths, where no transaction, conditional update, or optimistic-lock
+  re-check spans both. A check outside the transaction does not hold.
+- **Cast-only boundaries.** An inbound payload assigned to a typed shape
+  with no validation — `req.body as T`, `as { ... }` in TypeScript,
+  `[FromBody]` model binding with no validation attributes,
+  `JsonSerializer.Deserialize<T>` / `json.Unmarshal` / `JSON.parse`
+  followed by direct use with no schema or validator call. Validation
+  *presence* and validation *strictness* are separate checks — a handler
+  with no schema is a different defect from one whose schema strips
+  unknown fields silently; check both axes on every boundary.
+- **Prefix/suffix/shape matching.** A boundary decision based on
+  `startsWith`/`endsWith`/`includes`/regex-shape of a path, hostname, or
+  identifier (`boundary-control-bypassable-by-path-shape`) — test the
+  encoded, absolute-vs-relative, and transition-prefix forms the
+  resolver accepts.
+- **Default-permit lookups.** `MAP[key] ?? allow`, `get(key) or True`,
+  a missing entry falling through to the permissive branch — the
+  allowlist that defaults to allow on an unknown key is a default-deny
+  violation wearing an allowlist's clothes.
+- **Unbounded accumulation on unauthenticated paths.** Stores, logs,
+  queues, or recipient lists that grow per anonymous request
+  (`unbounded-state-growth`) — see §4 for the bounds checks.
+- **Secrets in URL/log fields.** Tokens, keys, or credentials in
+  `redirect` targets, query strings, logged request lines, or error
+  messages — URLs are logged by proxies, stored in history, and sent as
+  referrers.
+- **Deprecated bypass paths.** A commented-out/deprecated code path,
+  feature flag, `legacy`/`old`/`v1` route, or `if (backwardCompat)`
+  branch that still executes the sensitive operation with the old —
+  weaker — check. Deprecation is a label, not a removal.
 
 ## Cross-cutting rules for all checklists
 

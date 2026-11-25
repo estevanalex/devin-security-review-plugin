@@ -34,8 +34,8 @@ from pathlib import Path
 REQUIRED_TOP_LEVEL_KEYS = ("nodes", "edges")
 
 # Ordered from strongest to weakest so we can detect "got weaker" transitions.
-BOUNDARY_STRENGTH = {"enforced": 3, "unpinned": 2, "disabled": 1, "absent": 0}
-CONTROL_STRENGTH = {"enforced": 3, "unpinned": 2, "disabled": 1, "absent": 0}
+BOUNDARY_STRENGTH = {"enforced": 5, "partial": 4, "unverified": 3, "unpinned": 2, "disabled": 1, "absent": 0}
+CONTROL_STRENGTH = {"enforced": 5, "partial": 4, "unverified": 3, "unpinned": 2, "disabled": 1, "absent": 0}
 
 
 def load_graph(label: str, graph_path: Path) -> dict:

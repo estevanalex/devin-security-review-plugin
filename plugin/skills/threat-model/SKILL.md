@@ -1,6 +1,6 @@
 ---
 name: threat-model
-version: "0.7.0"
+version: "0.8.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -233,6 +233,31 @@ Before applying the frameworks, consume the enriched evidence from Step 1 and St
 
 This step separates verification (what is true) from scoring (how important it is).
 
+### 2b. Per-flow property checklist
+
+For each `flows[]` entry whose `category` is a security category
+(Authentication, Authorization, Webhooks (inbound), Tenant lifecycle) and
+which touches this group's components, disposition every property in
+`references/dfd/flow-property-checklist.md` as a `flow_checks[]` row in
+`threat-model-manifest.json` — `verified` with a citation, `violated` with
+the finding it became, `not-applicable` or `not-checked` with `reason`. A
+`violated` row with no finding or candidate is a dropped defect; a missing
+row is a silent gap the consolidated gate checks for.
+
+### 2c. Generic defect-shape sweep
+
+Apply `references/discovery/targeted-sast-checklists.md` §8 to the group's
+internet-facing and data-touching surfaces: check-then-act read→write
+splits, cast-only boundaries, prefix/suffix path matching, default-permit
+lookups, unbounded accumulation on unauthenticated paths, secrets in
+URL/log fields, deprecated bypass paths — plus the canonicalization battery
+for any guard comparing an identifier's written form (IPv6 transition
+prefixes, hex/octal/decimal/trailing-dot IP literals, IDNA). Validation
+*presence* and *strictness* are separate axes — check both. Record each
+family in `sweep_disposition[]` (`hits` / `none` / `not-swept` + reason) —
+`check_adjudication_coverage.py` treats a group with scoped candidates and
+no sweep records as starved.
+
 ### 3. Apply frameworks per component
 
 For each component in `component_group`, apply the frameworks its type requires and
@@ -283,7 +308,12 @@ though the control were effective.
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
 `Critical` only for High × High. Impact claims must follow the data
-classification from Discovery. Where an affected `arch-graph.json` asset
+classification from Discovery. Three calibration rules from
+`references/risk-matrix.md` apply: no conditional severity where exposure is
+already confirmed; direct impact only — never bundle the downstream defect
+this one could feed into the rating (that is what attack paths carry); and
+peer consistency — findings sharing defect class, `reachable_by`, and data
+class land within one band or name the differentiator. Where an affected `arch-graph.json` asset
 carries a declared `criticality` (`crown-jewel`/`standard`/`low`, propagated
 from `context.json` by `identify_assets.py`), the Impact rationale must name
 the asset and its criticality and apply the "Declared asset criticality" rule

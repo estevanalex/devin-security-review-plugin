@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:actor-consistency-schema.json",
+  "title": "Actor Consistency Conflicts",
+  "description": "Adjudication list written to <work_dir>/actor-consistency.json by scripts/check_actor_consistency.py: findings whose reachable_by[] contradicts the boundary they cross (an external actor across an enforced/partial boundary, or a tenancy defect class missing other_tenant). Advisory input for the threat-model QA stage (actor_consistency_path in threat-qa-task.json) -- conflicts are data, never a gate.",
+  "type": "object",
+  "required": ["ok", "conflicts", "conflict_count", "findings_checked"],
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "description": "true when no conflicts were detected."
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding_id", "kind", "reason"],
+        "properties": {
+          "finding_id": { "type": ["string", "null"] },
+          "graph_edge": {
+            "type": "string",
+            "description": "'from->to:kind' edge key the finding's rationale.graph_edge cites (actor-across-enforced-boundary only)."
+          },
+          "boundary_class": {
+            "type": "string",
+            "enum": ["enforced", "partial"]
+          },
+          "reachable_by": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "defect_class": { "type": "string" },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "actor-across-enforced-boundary",
+              "tenant-defect-missing-other_tenant"
+            ]
+          },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "conflict_count": { "type": "integer", "minimum": 0 },
+    "findings_checked": { "type": "integer", "minimum": 0 }
+  }
+}

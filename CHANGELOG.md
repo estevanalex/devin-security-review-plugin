@@ -1,5 +1,62 @@
 # Changelog
 
+## v0.8.0 — earned enforcement, accounted rejections, and mechanical coverage
+
+An external quality assessment (`plugin-qa-improvement-2026-11-20.md`)
+exercised the pipeline and found seven gap archetypes sharing one root:
+mechanisms were credited as guarantees, and silent gaps read as clean
+results. This release makes enforcement earned, rejections accounted, and
+coverage mechanically rendered.
+
+- **Controls gain `guarantee` and `falsification` records; `enforced`
+  requires a verified bypass attempt.** `arch-graph.json` control statuses
+  extend to `unverified` (mechanism exists, guarantee never exercised) and
+  `partial` (bypassable on a documented path / overbroad). The
+  `merge_threat_graph_annotations.py` merge caps at `unverified` without a
+  verified falsification, `partial` when a falsification was `violated`;
+  `validate_report.py` errors on an `enforced` claim lacking one (OUT-22).
+  Boundary classes gain the same `unverified`/`partial` states.
+- **Per-flow property checklists.** A canonical eight-property checklist
+  (`references/dfd/flow-property-checklist.md`) is dispositioned per
+  security-category flow in the threat-model manifest's `flow_checks[]`;
+  `validate_report.py` errors on a security flow with undispositioned
+  properties and on `not-checked`/`not-applicable` rows without reasons.
+- **Rejected attack paths carry `constituent_defects[]`.** Every
+  step-level defect a rejected chain relied on is dispositioned
+  `finding` (surviving register id) or `not_a_defect` (stated reason);
+  `qa_consolidate_findings.py` fails consolidation on unaccounted
+  defects — a chain rejection can never silently delete a defect.
+- **Targeted defect-shape sweeps.** `targeted-sast-checklists.md` gained
+  canonicalization (IPv6 transition prefixes, hex/octal IP literals,
+  IDNA), cast-only boundaries, check-then-act TOCTOU, default-permit
+  lookups, deprecated-path bypass, unbounded accumulation, and
+  secret-in-URL shapes; `sweep_disposition[]` records each family's
+  outcome. `check_adjudication_coverage.py` now treats a scoped-candidates
+  group with no sweep records as starved on that axis.
+- **Mechanical cross-checks as adjudication signals.** New
+  `check_actor_consistency.py` flags actor-vs-boundary contradictions
+  into `actor-consistency.json` (threat-qa task field); aggregation emits
+  `control_conflicts[]` (enforced-claim/finding evidence overlap — also a
+  `validate_report.py` warning) and `peer_groups[]` (severity-calibration
+  clusters) into `threat-qa-task.json`.
+- **Mechanically rendered coverage evidence.** `finalize_report.py`
+  inserts Flow Property Coverage and Defect-Shape Sweep Disposition
+  tables into the Appendix and reconciles the register's mechanical
+  cells (Status, L, I, Risk, Actor, Defect Class, Component) against
+  `findings.json`. New `extract_citation_quotes.py` copies every cited
+  line into `citation-quotes.json` so report QA quote-verifies all
+  citations instead of a sample.
+- **Full 3×3 risk-matrix recompute.** `validate_report.py` gated only
+  `Critical == High × High`; every cell now gates — a Medium × Medium
+  rated High is an error. `risk-matrix.md` adds three calibration rules:
+  no conditional severity under confirmed exposure, direct impact only
+  (continuations belong in the narrative or an attack path), and peer
+  consistency.
+- Presence-vs-strictness is now a first-class distinction end-to-end:
+  a validation that runs but is overbroad is `partial`, never `enforced`.
+- Contract: OUT-9/OUT-10/OUT-16 amended, OUT-22 added; see `decisions.md`
+  §32 and `security-architecture-review-plugin-requirements.md`.
+
 ## v0.7.0 — generated attack-path diagrams; grammar-level Mermaid gate; `.work` run isolation
 
 A format review of a real shipped report found an authored Mermaid block

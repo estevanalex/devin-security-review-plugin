@@ -1203,6 +1203,73 @@ Decisions:
 - Contract: OUT-10 amended (confirmed attack paths carry their generated
   diagram); OUT-17's Mermaid gate now covers the grammar checks above.
 
+### 32. Earned enforcement, accounted rejections, and mechanical coverage (v0.8.0)
+
+An external quality review (`plugin-qa-improvement-2026-11-20.md`) exercised
+the pipeline against a real repository and found seven gap archetypes that
+shared one root: mechanisms were credited as guarantees, and silent gaps
+read as clean results. Decisions:
+
+- **`enforced` is earned by falsification, never by presence.** Controls
+  gained `guarantee` (the property the mechanism claims) and a
+  `falsification` record (`attempt`, `result`, `evidence[]`), and the
+  status enum gained `unverified` (mechanism exists, guarantee never
+  exercised) and `partial` (bypassable on a documented path, or overbroad
+  in one dimension). `merge_threat_graph_annotations.py` caps merged status:
+  `enforced` only when a contributing record verifies, `violated` caps at
+  `partial`. `validate_report.py` hard-fails an `enforced` claim without a
+  verified falsification (OUT-22). This is the same reasoning as the
+  earlier boundary-class work, pushed one level deeper: a boundary named
+  the control; the control now must name what it falsified.
+- **Presence and strictness are separate axes.** A validator that runs but
+  is overbroad is `partial`, not `enforced` — the absence of a check and a
+  permissive check are different defects and never share a classification.
+  The taxonomy gained the matching presence-vs-strictness anti-pattern.
+- **Every security-category flow carries a per-property checklist.** A
+  canonical eight-property list (`flow-property-checklist.md` — state
+  binding, single-use, expiry, revocation, redirect allowlist,
+  secret-in-URL, scheme constraint, initiation bounds) is dispositioned
+  per flow in `flow_checks[]` (`verified`/`violated`/`not-applicable`/
+  `not-checked`, the last two requiring `reason`). The consolidated
+  manifest is the gate — flows are global to the DFD, not partitionable
+  per group, so a per-group flow gate would manufacture false scoping.
+  `check_adjudication_coverage.py` instead uses `sweep_disposition[]` (the
+  per-family defect-shape sweep records) as the honest per-group work
+  signal alongside `candidates_processed`.
+- **Rejecting a chain never retires its constituent defects.**
+  `attack_paths_rejected[]` entries carry `constituent_defects[]` —
+  every step-level defect dispositioned `finding` (a surviving register
+  id) or `not_a_defect` (a reason). `qa_consolidate_findings.py` fails on
+  unaccounted defects; the QA profile makes the accounting part of the
+  rejection itself rather than a post-hoc fix.
+- **Cross-checks are emitted as adjudication lists, not verdicts.**
+  `check_actor_consistency.py` (external actor across an enforced
+  boundary; tenancy defect class missing `other_tenant`) and
+  `aggregate_threat_groups.py`'s `control_conflicts[]`/`peer_groups[]`
+  (enforced-claim evidence overlapping finding evidence; same
+  class+actors+data-class severity clusters) feed the QA task file —
+  a heuristic surface flagged for judgment, never an automatic
+  suppression or a gate.
+- **Coverage evidence is rendered mechanically.** `finalize_report.py`
+  inserts Flow Property Coverage and Defect-Shape Sweep Disposition
+  tables from the manifest into the Appendix, and reconciles the
+  register's mechanical cells (Status, L, I, Risk, Actor, Defect Class,
+  Component) against `findings.json` — authored prose is preserved, the
+  mechanical cells are recomputed. `extract_citation_quotes.py` copies
+  every cited line into `citation-quotes.json` so the audit's
+  quote-and-verify applies to all citations, not a sample.
+- **The matrix gate recomputes every cell.** `validate_report.py` checked
+  only the `Critical == High × High` corner; the full 3×3 now gates —
+  a Medium × Medium rated High is an error. The three calibration rules
+  (no conditional severity under confirmed exposure, direct impact only,
+  peer consistency) live in `risk-matrix.md` and the QA profiles; the
+  mechanical gate is the floor underneath them.
+- Contract: OUT-9 amended (boundary classes gain `unverified`/`partial`),
+  OUT-10 amended (rejected chains carry constituent accounting), OUT-16
+  amended (new mechanical coverage disclosures), OUT-22 added (control
+  assurance: falsification-gated enforcement, flow checklists, sweep
+  disposition, overlap surfacing, full-matrix recompute).
+
 ## Open Items
 
 None.

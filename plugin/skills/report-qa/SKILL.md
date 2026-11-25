@@ -1,6 +1,6 @@
 ---
 name: report-qa
-version: "0.7.0"
+version: "0.8.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -40,7 +40,9 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `repo_facts_path` | `<work_dir>/repo-facts.json` — extracted security-relevant facts |
 | `discovery_manifest_path` | `discovery-manifest.json` — merged discovery+DFD manifest: `security_finding_candidates`, `summary_pointers`, `flows[]`, `flows_total`, `dfd_summary_pointers`, `candidate_ids` |
 | `dfd_summary_path` | `dfd-summary.md` — the Data Flow Diagrams section |
-| `threat_model_manifest_path` | `threat-model-manifest.json` — for `findings_total`, `candidates_*`, `flows_used`, `recommendations_total` |
+| `threat_model_manifest_path` | `threat-model-manifest.json` — for `findings_total`, `candidates_*`, `flows_used`, `flow_checks`, `sweep_disposition`, `attack_paths_rejected`, `recommendations_total` |
+| `qa_decisions_path` | `<work_dir>/qa-decisions.json` — the consolidation decisions file, for rejected-chain `constituent_defects` accounting |
+| `citation_quotes_path` | `<work_dir>/citation-quotes.json` — verbatim snippets the assembler extracted per citation, or absent if `extract_citation_quotes.py` did not run |
 
 ## Key terms
 
@@ -71,7 +73,10 @@ Read `report_path`, `findings_path`, and `repo_facts_path`. If `validator_output
 is present, use it — do not repeat checks the script already performed.
 Concentrate your effort on what a script cannot do, and start with the seed
 security facts in `repo-facts.json` so you can verify they were triaged rather than
-silently dropped.
+silently dropped. Also read `qa_decisions_path` and `citation_quotes_path` when
+present — the first carries the consolidation's rejected-chain constituent
+accounting, the second the assembler's verbatim per-citation snippets; both are
+yours to audit, not the validator's.
 
 ### 2. Verify citations against the actual code
 

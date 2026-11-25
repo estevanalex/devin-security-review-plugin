@@ -304,6 +304,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
         "empty_files": [],
         "missing_components": [],
         "manifest_errors": [],
+        "manifest_warnings": [],
         "summary_errors": [],
         "findings_errors": [],
         "aggregate_errors": [],
@@ -373,6 +374,45 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                 if key not in manifest or manifest.get(key) is None or (key != "findings_total" and not manifest.get(key)):
                     result["ok"] = False
                     result["manifest_errors"].append(f"{manifest_path} missing '{key}'")
+
+            # flow_checks[] / sweep_disposition[] shape checks -- warn-level:
+            # absence is honest (older runs), malformed rows are the defect.
+            flow_checks = manifest.get("flow_checks")
+            if flow_checks is not None:
+                if not isinstance(flow_checks, list):
+                    result["manifest_warnings"].append(
+                        f"{manifest_path} flow_checks is not a list")
+                else:
+                    for i, row in enumerate(flow_checks):
+                        if not isinstance(row, dict):
+                            result["manifest_warnings"].append(
+                                f"{manifest_path} flow_checks[{i}] is not an object")
+                            continue
+                        if not row.get("flow_id") or not row.get("property"):
+                            result["manifest_warnings"].append(
+                                f"{manifest_path} flow_checks[{i}] missing "
+                                "flow_id or property")
+                        if row.get("disposition") not in (
+                                "verified", "violated", "not-applicable", "not-checked"):
+                            result["manifest_warnings"].append(
+                                f"{manifest_path} flow_checks[{i}] has invalid "
+                                f"disposition {row.get('disposition')!r}")
+            sweep = manifest.get("sweep_disposition")
+            if sweep is not None:
+                if not isinstance(sweep, list):
+                    result["manifest_warnings"].append(
+                        f"{manifest_path} sweep_disposition is not a list")
+                else:
+                    for i, row in enumerate(sweep):
+                        if not isinstance(row, dict) or not row.get("family"):
+                            result["manifest_warnings"].append(
+                                f"{manifest_path} sweep_disposition[{i}] missing family")
+                            continue
+                        if row.get("disposition") not in (
+                                "hits", "none", "not-swept", "not-applicable"):
+                            result["manifest_warnings"].append(
+                                f"{manifest_path} sweep_disposition[{i}] has "
+                                f"invalid disposition {row.get('disposition')!r}")
 
             findings = None
             if findings_path.is_file() and findings_path.stat().st_size:

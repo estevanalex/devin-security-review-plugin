@@ -115,6 +115,124 @@ def _evidence_paths(finding: dict) -> set:
     return out
 
 
+_REF_RE = re.compile(r"^(?P<path>.+?)(?::(?P<a>\d+)(?:-(?P<b>\d+))?)?$")
+
+# An enforced control's evidence and a finding's evidence citing the same code
+# is the G7 contradiction: the same lines cannot simultaneously prove a control
+# holds and contain the defect that breaks it. Ranges this close apart are one
+# code unit for adjudication purposes.
+_OVERLAP_GAP = 8
+
+
+def _split_ref(ref: str) -> tuple[str, int | None, int | None]:
+    """'a/b.py:10-20' -> ('a/b.py', 10, 20); 'a/b.py' -> ('a/b.py', None, None)."""
+    if not isinstance(ref, str):
+        return "", None, None
+    ref = ref.split("#", 1)[0].strip().replace("\\", "/")
+    m = _REF_RE.match(ref)
+    if not m:
+        return ref, None, None
+    a = int(m.group("a")) if m.group("a") else None
+    b = int(m.group("b")) if m.group("b") else a
+    return m.group("path"), a, b
+
+
+def _ranges_close(a1, a2, b1, b2, gap=_OVERLAP_GAP) -> bool:
+    """True when [a1,a2] and [b1,b2] intersect or sit within `gap` lines; a
+    missing range on either side counts as matching (path-level cite)."""
+    if a1 is None or b1 is None:
+        return True
+    return a1 <= b2 + gap and b1 <= a2 + gap
+
+
+def _control_finding_overlaps(graph: dict, findings: list) -> list:
+    """Surface enforced/partial/unverified controls whose evidence range
+    overlaps a finding's evidence range -- each is a mandatory adjudication
+    item for the QA stage, never an automatic verdict on either side."""
+    controls = [
+        c for c in (graph.get("controls") or [])
+        if isinstance(c, dict) and c.get("status") in ("enforced", "partial", "unverified")
+    ]
+    if not controls:
+        return []
+
+    finding_refs: list[tuple[dict, str, int | None, int | None]] = []
+    for f in findings:
+        if not isinstance(f, dict):
+            continue
+        for ev in f.get("evidence") or []:
+            if isinstance(ev, dict):
+                p, a, b = _split_ref(ev.get("reference", ""))
+                if p:
+                    finding_refs.append((f, p, a, b))
+
+    conflicts = []
+    seen: set[tuple] = set()
+    for c in controls:
+        ctrl_refs = [_split_ref(e) for e in c.get("evidence") or []]
+        for (cp, ca, cb) in ctrl_refs:
+            if not cp:
+                continue
+            for f, fp, fa, fb in finding_refs:
+                pair = (c.get("id"), f.get("id"))
+                if pair in seen:
+                    continue
+                if fp != cp or not _ranges_close(ca, cb, fa, fb):
+                    continue
+                seen.add(pair)
+                conflicts.append({
+                    "control_id": c.get("id"),
+                    "control_name": c.get("name"),
+                    "control_status": c.get("status"),
+                    "finding_id": f.get("id"),
+                    "finding_title": f.get("title"),
+                    "shared_reference": fp,
+                    "reason": "enforced-claimed control evidence overlaps defect "
+                              "evidence -- adjudicate: downgrade the control, "
+                              "fix the finding, or record why both hold",
+                })
+    return conflicts
+
+
+def _peer_groups(findings: list) -> list:
+    """Cluster findings by (defect_class, reachable_by, primary data class) so
+    the QA stage can run the severity-calibration pass: peers that diverge by
+    more than one band without a stated differentiator are suspect."""
+    groups: dict[tuple, list[dict]] = {}
+    for f in findings:
+        if not isinstance(f, dict):
+            continue
+        actors = tuple(sorted(f.get("reachable_by") or []))
+        dc = ""
+        for ev in f.get("evidence") or []:
+            if isinstance(ev, dict) and ev.get("data_class"):
+                dc = str(ev["data_class"]).lower()
+                break
+        key = (str(f.get("defect_class") or ""), actors, dc)
+        groups.setdefault(key, []).append(f)
+
+    out = []
+    for (dc_cls, actors, dc), members in groups.items():
+        if len(members) < 2:
+            continue
+        out.append({
+            "defect_class": dc_cls,
+            "reachable_by": list(actors),
+            "data_class": dc,
+            "members": [
+                {
+                    "id": m.get("id"),
+                    "title": m.get("title"),
+                    "likelihood": m.get("likelihood"),
+                    "impact": m.get("impact"),
+                    "risk_rating": m.get("risk_rating"),
+                }
+                for m in members
+            ],
+        })
+    return out
+
+
 def _duplicate_clusters(findings: list) -> list:
     """Cluster findings that look like the same defect reported from
     different groups: shared evidence file AND >=50% title-token overlap.
@@ -258,8 +376,17 @@ def main(argv: list[str] | None = None) -> int:
 
     # Near-duplicate pre-clustering (candidates only -- dedup itself is still
     # QA's job; see _duplicate_clusters docstring).
-    dup_clusters = _duplicate_clusters(
-        [e["finding"] for e in aggregated_findings])
+    plain_findings = [
+        e["finding"] for e in aggregated_findings
+        if isinstance(e, dict) and isinstance(e.get("finding"), dict)
+    ]
+    dup_clusters = _duplicate_clusters(plain_findings)
+
+    # G7 detector + severity-calibration aid for the QA stage. arch-graph is
+    # merged at this point (merge_threat_graph_annotations.py ran before us).
+    graph_data = load_json(arch_graph_path, "arch-graph", required=False) or {}
+    control_conflicts = _control_finding_overlaps(graph_data, plain_findings)
+    peer_groups = _peer_groups(plain_findings)
 
     merge_stats = {
         "groups_processed": len(groups),
@@ -289,6 +416,8 @@ def main(argv: list[str] | None = None) -> int:
         "arch_graph_path": str(arch_graph_path),
         "qa_decisions_path": str(qa_decisions_path),
         "duplicate_clusters": dup_clusters,
+        "control_conflicts": control_conflicts,
+        "peer_groups": peer_groups,
         "merge_stats": merge_stats,
         "output": {
             "section_file": str(work_dir / "threat-model-summary.md"),
