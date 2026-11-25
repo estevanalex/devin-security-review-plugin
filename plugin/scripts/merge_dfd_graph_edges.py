@@ -103,7 +103,7 @@ EDGE_KINDS = {
     "http", "rpc", "queue", "import", "project_ref", "depends_on",
     "deploy", "read", "write", "invoke", "prompt",
 }
-BOUNDARY_CLASSES = {"enforced", "unpinned", "disabled", "absent", None}
+BOUNDARY_CLASSES = {"enforced", "partial", "unverified", "unpinned", "disabled", "absent", None}
 NODE_CONFIDENCE = {"confirmed", "inferred", "declared_only"}
 ASSET_SOURCES = {"confirmed_context", "inferred", "declared_only"}
 ASSET_REQUIRED_KEYS = ("id", "name", "data_classes", "worst_case", "stored_in", "evidence")

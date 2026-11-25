@@ -80,6 +80,9 @@ It contains at least:
 | `output.section_file` | Where to write the final `threat-model-summary.md` |
 | `output.findings_file` | Where to write the final `findings.json` |
 | `output.manifest_file` | Where to write the final `threat-model-manifest.json` |
+| `control_conflicts` | Mechanically detected overlaps between enforced-claimed control evidence and finding evidence — adjudicate each (step 4b) |
+| `peer_groups` | Findings clustered by (defect class, `reachable_by`, data class) for the severity-calibration pass (step 6) |
+| `actor_consistency_path` | Optional sidecar from `check_actor_consistency.py` listing actor-vs-boundary contradictions (step 5) |
 | `output.recommendations_file` | Where to write the `## So What? — Recommendations` section (`recommendations.md`) |
 
 Read `findings_aggregated_path` first, then the
@@ -104,8 +107,11 @@ The `qa-decisions.json` file may contain any or all of:
 - `attack_paths`: list of confirmed attack-path objects, each with
   `id`, `actor`, `steps[]`, `terminal_asset_id`, `terminal_data_class`,
   `blast_radius`, and `cheapest_break`
-- `attack_paths_rejected`: list of `{"summary": "...", "reason": "..."}` —
-  one per chain considered and rejected (see step 4)
+- `attack_paths_rejected`: list of `{"summary": "...", "reason": "...",
+  "constituent_defects": [{"summary", "disposition", "finding_id"|"reason"}]}` —
+  one per chain considered and rejected, with every constituent defect
+  accounted for (see step 4; the consolidation script fails on unaccounted
+  defects)
 - `asset_id_overrides`: object mapping finding id to a specific `asset_id`
 
 Call the script exactly as:
@@ -295,11 +301,20 @@ classification instead; do not invent an asset id to satisfy the field.
 A chain you cannot confirm is not promoted to `attack_paths[]` — but it is
 **recorded**, not dropped silently. Add an `attack_paths_rejected[]` list to
 `qa-decisions.json` with one `{"summary": "<actor> → <step> → … → <asset>",
-"reason": "<why the hand-off fails>"}` entry per chain you considered and
-rejected, and name each rejected chain with its one-line reason in the
-`### Attack Paths` subsection (see step 8). A reader must be able to see which
-chains were weighed and why each failed — an unexplained candidate count is an
-audit-trail defect.
+"reason": "<why the hand-off fails>", "constituent_defects": [...]}` entry
+per chain you considered and rejected, and name each rejected chain with its
+one-line reason in the `### Attack Paths` subsection (see step 8). A reader
+must be able to see which chains were weighed and why each failed — an
+unexplained candidate count is an audit-trail defect.
+
+**Rejecting a chain rejects the hand-off composition, never the constituent
+defects.** `constituent_defects[]` accounts for every step-level defect the
+rejected chain relied on, each dispositioned `finding` (names the surviving
+`finding_id`) or `not_a_defect` (names the reason). A defect that was
+independently exploitable must stay in the register on its own — it must not
+disappear because the chain it belonged to failed.
+`qa_consolidate_findings.py` fails consolidation on any entry whose
+constituent defects are unaccounted for.
 
 Zero confirmed attack paths is a normal outcome and must be stated plainly
 as "None identified" in the `### Attack Paths` subsection (see step 8), with
@@ -312,11 +327,24 @@ Write two additional subsections that draw on graph data
 already computed upstream, rather than on the per-group narrative.
 
 **Controls Observed.** From `arch_graph_path`'s `controls[]`, list every entry
-with `status == "enforced"`: name, `kind`, an evidence citation, and what
+with `status == "enforced"`: name, `kind`, the `guarantee` it was
+falsification-checked against, an evidence citation, and what
 depends on it — describe `enforces_edges[]` in terms a reader understands (e.g.
 "protects `/admin` from anonymous access"), not as raw `from->to:kind` strings.
-A control that is `unpinned`, `disabled`, or `absent` does **not** belong here;
+A control is only `enforced` when a `falsification` record shows the bypass
+attempt was checked and held (`result: "verified"`); `unverified` and
+`partial` controls are listed separately under **Controls Not Fully
+Verified** with the property that could not be confirmed — they are coverage
+disclosures, not observed controls. A control that is `unpinned`, `disabled`,
+or `absent` does **not** belong in either list;
 that is an absence, and belongs in a finding instead.
+
+**Control/finding consistency.** The task file's `control_conflicts[]` lists
+every place an enforced-claimed control's evidence range overlaps a finding's
+evidence range — the same lines cannot both prove the control holds and carry
+the defect that breaks it. Adjudicate each one: downgrade the control's
+status, fix the finding's evidence or rating, or record in `coverage_gaps`
+why both legitimately hold. Never leave an entry unaddressed.
 
 **Blast Radius.** From `arch_graph_path`'s `shared_library` nodes'
 `consumed_by[]`, list each shared component's consumer fan-in and consuming
@@ -342,6 +370,20 @@ If a citation does not support the finding, either:
 
 A finding whose evidence does not match its rating must be re-scored or re-worded.
 
+Two more checks apply at this stage, on every finding — not only the citation
+sample:
+
+- **`reachable_by` re-derivation.** Re-derive the actor set from what the code
+  actually gates: the route guard on the entry point, the deployment topology
+  the DFD records, and the boundary class on the finding's `rationale.graph_edge`.
+  An actor named reachable across a boundary classed `enforced`/`partial` — or
+  `other_tenant` missing from a tenancy-boundary defect — is a contradiction
+  to resolve, not an authored value to accept (`check_actor_consistency.py`'s
+  `actor_consistency_path` list pre-computes the overlaps for you).
+- **Counter-evidence search.** Where a mitigation would build on an existing
+  repository pattern, `grep` for the pattern first: finding the fix already
+  applied elsewhere confirms the defect and fills `mitigation.existing_pattern`.
+
 ### 6. Refine scoring rationale
 
 Every finding must be scored on the 3×3 Likelihood × Impact matrix in
@@ -363,6 +405,19 @@ For each finding, ensure:
 
 If a per-group rating is inconsistent with the merged scope, correct it. A group
 rating applied silently to members whose sensitivity does not support it is a defect.
+
+Apply the three calibration rules from `references/risk-matrix.md` on top of the
+matrix recompute the validator now performs:
+
+- **No conditional severity under confirmed exposure** — a "would be High if
+  exposed" rating on a confirmed-exposure finding is re-scored, not kept.
+- **Direct impact, not bundled** — a finding rated on the downstream defect its
+  output might enable is re-scored on the direct consequence; the continuation
+  belongs in `description` or an attack path.
+- **Peer consistency** — the task file's `peer_groups[]` clusters findings by
+  (defect class, `reachable_by`, data class). Peers diverging by more than one
+  band need a stated differentiator in the rationale; without one, reconcile
+  the ratings.
 
 ### 7. Refine mitigations
 

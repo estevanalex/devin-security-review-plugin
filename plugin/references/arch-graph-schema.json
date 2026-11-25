@@ -226,8 +226,8 @@
           },
           "boundary_class": {
             "type": ["string", "null"],
-            "enum": ["enforced", "unpinned", "disabled", "absent", null],
-            "description": "Only meaningful when crosses_boundary is true. 'enforced' = a working control is in path. 'unpinned' = a control exists but its scope/version is not pinned. 'disabled' = present but turned off (e.g. commented out, disabled by config flag). 'absent' = no control at all."
+            "enum": ["enforced", "partial", "unverified", "unpinned", "disabled", "absent", null],
+            "description": "Only meaningful when crosses_boundary is true. 'enforced' = a working control is in path AND its guarantee was falsification-checked (see controls[].falsification -- enforced-by-presence is 'unverified', not 'enforced'). 'partial' = control holds on some paths/members only. 'unverified' = a control mechanism exists but its guarantee was not falsification-checked. 'unpinned' = a control exists but its scope/version is not pinned. 'disabled' = present but turned off (e.g. commented out, disabled by config flag). 'absent' = no control at all."
           },
           "control": {
             "type": ["object", "null"],
@@ -294,7 +294,34 @@
           "evidence": { "type": "array", "items": { "type": "string" } },
           "status": {
             "type": "string",
-            "enum": ["enforced", "unpinned", "disabled", "absent"]
+            "enum": ["enforced", "partial", "unverified", "unpinned", "disabled", "absent"],
+            "description": "'enforced' requires a falsification record with result 'verified' -- a control whose mechanism is merely present is 'unverified', not 'enforced'. 'partial' = guarantee holds on some paths/members only. 'unverified' = mechanism observed, guarantee not falsification-checked. 'unpinned'/'disabled'/'absent' as before."
+          },
+          "guarantee": {
+            "type": ["string", "null"],
+            "description": "One testable sentence naming the property this control is claimed to enforce (e.g. 'token X cannot be redeemed twice', 'no cookie-auth route under /api skips CSRF validation'). Required when status is 'enforced'; recommended for 'partial'/'unverified' so the unchecked property is on record."
+          },
+          "falsification": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["attempt", "result", "evidence"],
+            "description": "The falsification attempt that grounds an 'enforced' status: the input/sequence that would defeat the guarantee, whether it was checked, and the citation backing the result. Presence alone is never 'enforced'.",
+            "properties": {
+              "attempt": {
+                "type": "string",
+                "description": "The input or sequence that would defeat the guarantee if the control did not hold -- e.g. 'redeem the same token twice in parallel requests'."
+              },
+              "result": {
+                "type": "string",
+                "enum": ["verified", "violated", "not-attempted"],
+                "description": "'verified' = the attempt was checked against the code and the guarantee holds. 'violated' = a bypass exists (pair with a finding). 'not-attempted' = recorded for honesty; equivalent to status 'unverified'."
+              },
+              "evidence": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Repo-relative citations backing the result (the code path the attempt was traced through)."
+              }
+            }
           }
         }
       }

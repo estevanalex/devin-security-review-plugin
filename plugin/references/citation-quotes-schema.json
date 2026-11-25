@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:citation-quotes-schema.json",
+  "title": "Citation Quotes",
+  "description": "Verbatim cited lines for every finding evidence reference, written to <work_dir>/citation-quotes.json by scripts/extract_citation_quotes.py so the report-QA audit can quote-and-verify every citation instead of sampling. Unresolvable references are recorded with resolved: false rather than skipped -- a missing file is itself a defect signal.",
+  "type": "object",
+  "required": ["quotes", "total", "resolved", "unresolved", "truncated"],
+  "properties": {
+    "quotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["finding_id", "reference", "resolved", "truncated", "quote"],
+        "properties": {
+          "finding_id": { "type": ["string", "null"] },
+          "reference": {
+            "type": "string",
+            "description": "The citation as authored, e.g. 'src/api.py:118' or 'src/api.py:10-20'."
+          },
+          "resolved": {
+            "type": "boolean",
+            "description": "true when the referenced file exists inside the repository root and the cited range (or file head for file-level refs) was readable."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "true when the cited range exceeded --max-lines and the quote was capped."
+          },
+          "quote": {
+            "type": ["string", "null"],
+            "description": "The verbatim lines as 'N: <line>' joined by newlines; null when unresolved. A '<path escapes repository root>' marker records a citation that would resolve outside the reviewed tree."
+          }
+        }
+      }
+    },
+    "total": { "type": "integer", "minimum": 0 },
+    "resolved": { "type": "integer", "minimum": 0 },
+    "unresolved": { "type": "integer", "minimum": 0 },
+    "truncated": { "type": "integer", "minimum": 0 }
+  }
+}

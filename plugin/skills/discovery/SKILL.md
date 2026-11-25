@@ -1,6 +1,6 @@
 ---
 name: discovery
-version: "0.7.0"
+version: "0.8.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -61,7 +61,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `manifest_file` | `<work_dir>/discovery-manifest.json` — one JSON manifest covering both sections, the handoff to the threat-model steps |
 | `platform assumption` | A control declared in the repo but enforced outside it; record the question to ask the owner |
 | `corrections_path` | User-owned DFD overrides; append, never overwrite |
-| `boundary class` | `enforced` / `unpinned` / `disabled` / `absent` — see the table in Part 2 step 4a |
+| `boundary class` | `enforced` / `unverified` / `partial` / `unpinned` / `disabled` / `absent` — see the table in Part 2 step 4a |
 | `flows[]` | Machine-readable list of documented flows, each with category, source, destination, boundaries, and `candidate_ids` |
 
 ## Scope handling
@@ -265,6 +265,18 @@ Three checks, each producing a table:
 | Indirection not covering the key | No | `unresolvable` — coverage gap | State the key and the precedence chain checked |
 
 Watch for a late empty assignment overriding an earlier vault reference; it reads like wiring.
+
+Two additional distinctions apply wherever a control's **presence** is
+confirmed. First, presence and **strictness** are separate axes — a
+comparison that runs but is overbroad (substring scope match, permit-all
+default, deprecated-protocol acceptance) is `partial`, not `enforced`; record
+which dimension is loose. Second, **falsification**: `enforced` requires a
+checked bypass attempt that held — the control's `falsification` record
+states the property falsified (`guarantee`), the attempt, and
+`result: "verified"`. A mechanism whose bypass surface was not checked is
+`unverified`: the mechanism exists, but the guarantee was never exercised —
+that is a coverage disclosure, not a clean control. A control whose code or
+config can be skipped on a documented path is `partial`.
 2. **Deployment posture.** Where an imperative script or pipeline configures a security-relevant resource, check whether the exposure and isolation properties are pinned. Distinguish *explicitly insecure* (repo sets the unsafe value — confirmed) from *unpinned* (repo never states it, so deployed state is inherited — a drift finding). Never assert which value is live for an unpinned property.
 3. **Secret arrival.** Per secret: vault reference, managed identity, environment variable, literal, or empty assignment. Then the structural checks — sibling keys using an indirection while this one does not, override collisions, and keys the code reads that the substitution source does not cover.
 

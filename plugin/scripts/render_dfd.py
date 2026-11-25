@@ -388,6 +388,8 @@ def render_mermaid(
         label = kind
         if boundary_class in ("absent", "disabled"):
             label = f"{kind} (NO CONTROL)" if kind else "NO CONTROL"
+        elif boundary_class in ("unverified", "partial"):
+            label = f"{kind} ({boundary_class.upper()})" if kind else boundary_class.upper()
         arrow = "==>" if edge.get("crosses_boundary") else "-->"
         if label:
             lines.append(f"    {from_id} {arrow}|{label}| {to_id}")

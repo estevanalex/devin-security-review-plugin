@@ -156,7 +156,7 @@ not touch `rank_score` or reorder anything. When the candidate set for your
 `component_group` exceeds what you can adjudicate exhaustively within scope:
 
 1. Adjudicate **exhaustively** on top-exposure units first — internet-facing
-   entry points, and anything on an `unpinned|disabled|absent` boundary.
+   entry points, and anything on an `unverified|partial|unpinned|disabled|absent` boundary.
 2. For the remainder, take the **top-N candidates globally by `rank_score`**.
 3. Declare everything past that cutoff in `coverage_gaps`, broken down by
    candidate type and location, with counts — for example "14
@@ -317,6 +317,12 @@ Application` and move on.
    A boundary the DFD classified **unpinned** or **disabled** must not be treated as a control when scoring reachability. If the only authentication in front of a surface is disabled by configuration, that surface is unauthenticated for scoring purposes — say so in the likelihood rationale rather than crediting a control that does not run.
 
 6e. **Absent wiring is a caveat, not rejection grounds.** A defect the repository *grants* is a finding even when nothing in the repository exercises it — a bound tool list, an unsanitised ingestion sink, a permission flag, a dispatch capability. The component that would exercise it (executor, dispatcher, caller, ingress) is deployment context: when it is absent, keep the finding, name the missing wiring in `coverage_gaps`, and caveat the exploitation path (`Inferred, not confirmed` where it is unverifiable — weigh that in likelihood). Score the grant on what it permits; reject a candidate only when the repository's own code removes the path. See `references/threat-actors.md` rule 6.
+
+6f. **Run the generic defect-shape sweep on internet-facing and data-touching code — and record its outcome.** Beyond the component-specific candidates, apply `references/discovery/targeted-sast-checklists.md` §8's shapes to the group's reachable surfaces: check-then-act read→write splits (TOCTOU), cast-only boundaries, prefix/suffix path matching, default-permit lookups, unbounded accumulation on unauthenticated paths, secrets in URL/log fields, deprecated bypass paths — and for any guard that compares an identifier's *written* form, falsify it against every canonical form the resolver accepts (IPv6 transition prefixes, hex/octal/decimal/trailing-dot IP literals, IDNA). Validation **presence** and **strictness** are separate axes — a handler with no schema is a different defect from one whose schema is permissive; check both. Record each family's outcome in your manifest's `sweep_disposition[]` (`hits` / `none` / `not-swept` with reason) — a family absent from your findings with no sweep record is indistinguishable from never checked, and `check_adjudication_coverage.py` treats a group with scoped candidates but no `sweep_disposition` as starved.
+
+6g. **Disposition the per-flow property checklist on every security-category flow your group touches.** For each `flows[]` entry in the discovery manifest whose `category` is Authentication, Authorization, Webhooks (inbound), or Tenant lifecycle — and that touches your group's components — record every property row from `references/dfd/flow-property-checklist.md` in your manifest's `flow_checks[]` (`verified` / `violated` / `not-applicable` / `not-checked`, with `reason` for the last two). `violated` rows must land in `findings.json` or a named candidate — a violated property with no defect is a dropped finding. `not-checked` is honest; an absent row is not.
+
+6h. **Score against the matrix, your threat model, and your peers — not against the vulnerability class's reputation.** `references/risk-matrix.md` now bars three miscalibrations: (a) *conditional severity under confirmed exposure* — where the evidence already establishes reachability, the band applies it; "would be High if exposed" on a confirmed-exposure finding is a defect; (b) *impact bundling* — impact scores the direct consequence of this defect alone; amplification belongs in `description` or an attack path, never rolled into the rating; (c) *peer divergence* — findings sharing defect class, `reachable_by`, and affected data class should land within one band of each other or name the differentiator. The QA stage's `peer_groups[]` clusters your findings for exactly this check.
 
 7. **Do not pad.** A category with no evidenced finding needs no row. State framework coverage once in the Framework Application section. Ten "no issues identified" rows dilute the register and hide the findings that matter.
 
@@ -488,9 +494,9 @@ Mandatory sidecar output. Read the scoped architecture graph and identify:
   every `internet_facing` node should have `anon_internet`; every CI/build zone
   should have `ci_principal`; every package/dependency node should have
   `compromised_dependency`.
-- One or more `controls[]` for each `enforced` boundary you can cite evidence
-  for. Use the pre-seeded controls in `arch_graph_path` as a starting point:
-  confirm them, reject them, or add new ones with real `evidence`.
+- One or more `controls[]` for each boundary you can cite evidence for. Use
+  the pre-seeded controls in `arch_graph_path` as a starting point: confirm
+  them, reject them, or add new ones with real `evidence`.
 
 Write them in the shape expected by `references/arch-graph-schema.json`'s
 `controls[]` and `actors[]`:
@@ -503,6 +509,12 @@ Write them in the shape expected by `references/arch-graph-schema.json`'s
       "name": "OAuth2 bearer token validation",
       "kind": "authn",
       "status": "enforced",
+      "guarantee": "No token lacking a valid issuer signature reaches a handler",
+      "falsification": {
+        "attempt": "present a JWT with a forged signature or stripped iss claim to any route under the protected prefix",
+        "result": "verified",
+        "evidence": ["src/auth/middleware.cs:45-58"]
+      },
       "evidence": ["src/auth/middleware.cs:45"],
       "enforces_edges": ["public->api:https"]
     }
@@ -517,9 +529,24 @@ Write them in the shape expected by `references/arch-graph-schema.json`'s
 }
 ```
 
-Only emit `status: "enforced"` controls into `actors[]` if you can cite real
-code or configuration evidence. A control that is `unpinned`, `disabled`, or
-`absent` is a finding, not a control observed, and belongs in `findings.json`.
+**`enforced` is earned by falsification, not by presence.** Emit `status:
+"enforced"` only when you state a `guarantee` (one testable sentence — "this
+token cannot be redeemed twice") and a `falsification` record: the input or
+sequence that would defeat the guarantee, and `result: "verified"` after you
+traced it through the code. A mechanism you observed but did not bypass-test
+is `status: "unverified"`; one that holds on some paths is `partial`. This is
+not a stylistic difference — `merge_threat_graph_annotations.py` caps a
+control at `unverified` when no `falsification.result: "verified"` record
+exists, and `validate_report.py` fails a report whose `enforced` controls
+lack the record. When your falsification trace finds the bypass, the control
+is `partial` or `absent` and the bypass is a finding — a control's evidence
+and a finding's evidence citing the same lines is a contradiction the QA
+stage must adjudicate, never something to leave standing.
+
+A control that is `unpinned`, `disabled`, or `absent` is a finding, not a
+control observed, and belongs in `findings.json`; `unverified` and `partial`
+are coverage disclosures (`### Controls Not Fully Verified`), and a
+`partial` control's uncovered path is usually also a finding.
 Controls are identified by `name`, `kind`, and `enforces_edges`; if you do not
 provide an `id`, `merge_threat_graph_annotations.py` will generate a deterministic
 one. Actors must use one of the eight canonical `id` values from
@@ -551,6 +578,8 @@ THREAT MODEL MANIFEST
 - candidates_rejected: <n> — not a finding; reasons in rejected_candidates[]
 - candidates_unverified: <n> — left as "Inferred, not confirmed" because of scope or context limits
 - flows_used: <n> — DFD flows that fed a finding
+- flow_checks: <n> — per-flow property rows dispositioned (rule 6g; full array in threat-model-manifest.json)
+- sweep_disposition: <n> — per-family sweep outcomes recorded (rule 6f; full array in threat-model-manifest.json)
 - coverage_gaps: <components or flows you could not assess, and why>
 ```
 
@@ -570,6 +599,18 @@ Cap the array at ~50 entries; roll coarser rather than exceed it. The sum of
 `candidates_rejected` — a mismatch is a defect the QA gate may flag. Genuine
 assessment gaps stay in `coverage_gaps`; `rejected_candidates` is only for
 candidates you adjudicated and rejected.
+
+Two further manifest-only arrays carry the coverage accounting (rules 6f/6g):
+
+- `flow_checks[]` — one row per (flow, property): `{"flow_id", "property",
+  "disposition", "evidence"?, "reason"?, "finding_id"?}` with `reason`
+  required for `not-applicable`/`not-checked` and `finding_id` expected for
+  `violated` — see `references/dfd/flow-property-checklist.md` for the
+  property keys.
+- `sweep_disposition[]` — one row per defect family you swept:
+  `{"family", "disposition": "hits" | "none" | "not-swept" | "not-applicable",
+  "hits": ["SR-PENDING-..."], "reason"?}`. `not-swept` requires `reason` and
+  is disclosed in Coverage and Limitations — never silently omit a family.
 
 Do not add scalar counts beyond these. An earlier version of this contract
 asked for thirteen more (`by_rating`, `by_component_type`,

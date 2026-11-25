@@ -128,6 +128,7 @@ Common anti-patterns:
 - String-interpolated SQL, JSON, or command names.
 - Missing size or file-type limits on uploads.
 - No schema validation for inbound webhooks or messages.
+- Validation *presence* and validation *strictness* are separate axes — check both. A cast-only handler (`req.body as T`, `[FromBody]` with no validation attributes, `Deserialize<T>` with no validator call) has *no* validator and is a different defect from a present-but-permissive schema (one that strips unknown fields instead of rejecting them, accepts `any`/`object` shapes, or validates types but not ranges). Do not let a strictness-focused sweep walk past a boundary that has no validation at all.
 
 ### 5. Data Protection
 

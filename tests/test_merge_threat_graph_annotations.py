@@ -64,13 +64,20 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
 
-        # 1. Merge controls and actors from two sidecars.
+        # 1. Merge controls and actors from two sidecars. The enforced claim
+        # survives because s1 carries a verified falsification record.
         s1 = _sidecar(
             controls=[{
                 "id": "ctl-auth",
                 "name": "JWT validation",
                 "kind": "authn",
                 "status": "enforced",
+                "guarantee": "requests without a valid signature are rejected",
+                "falsification": {
+                    "attempt": "sent request with forged signature",
+                    "result": "verified",
+                    "evidence": ["src/auth.py:14"],
+                },
                 "evidence": ["src/auth.py:10"],
                 "enforces_edges": ["public->api:https"],
             }],
@@ -140,6 +147,58 @@ def main() -> int:
         control_ids = {c.get("id") for c in merged2.get("controls", [])}
         if "ctl-rate" not in control_ids:
             failures.append("case 2: valid control from good sidecar was not merged")
+
+        # 3a. Falsification cap: an enforced claim with no verified
+        # falsification record merges down to unverified, not enforced.
+        s_cap = _sidecar(
+            controls=[{
+                "id": "ctl-auth2",
+                "name": "JWT validation",
+                "kind": "authn",
+                "status": "enforced",
+                "evidence": ["src/auth.py:10"],
+                "enforces_edges": ["public->api:https"],
+            }],
+            actors=[],
+        )
+        rc_cap, merged_cap = _run(_arch_graph(), [
+            (tmp_path / "cap" / "graph-annotations.json", s_cap),
+        ], tmp_path)
+        if rc_cap != 0:
+            failures.append(f"case 3a: expected exit 0, got {rc_cap}")
+        statuses = {c["status"] for c in merged_cap.get("controls", [])}
+        if statuses != {"unverified"}:
+            failures.append(
+                f"case 3a: enforced-without-falsification should cap to "
+                f"'unverified', got {statuses}")
+
+        # 3b. Violated falsification caps even lower — 'partial'.
+        s_viol = _sidecar(
+            controls=[{
+                "name": "JWT validation",
+                "kind": "authn",
+                "status": "enforced",
+                "guarantee": "requests without a valid signature are rejected",
+                "falsification": {
+                    "attempt": "sent request with forged signature",
+                    "result": "violated",
+                    "evidence": ["src/auth.py:14"],
+                },
+                "evidence": ["src/auth.py:10"],
+                "enforces_edges": ["public->api:https"],
+            }],
+            actors=[],
+        )
+        rc_viol, merged_viol = _run(_arch_graph(), [
+            (tmp_path / "viol" / "graph-annotations.json", s_viol),
+        ], tmp_path)
+        if rc_viol != 0:
+            failures.append(f"case 3b: expected exit 0, got {rc_viol}")
+        statuses = {c["status"] for c in merged_viol.get("controls", [])}
+        if statuses != {"partial"}:
+            failures.append(
+                f"case 3b: violated falsification should cap to 'partial', "
+                f"got {statuses}")
 
         # 3. Missing arch-graph fails.
         missing_path = tmp_path / "missing.json"

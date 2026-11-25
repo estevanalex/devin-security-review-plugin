@@ -49,6 +49,15 @@ lower-privileged actor's likelihood band and cite the path ID in the rationale �
 per `threat-actors.md` rule 4. Record the direct actor on the finding itself; let
 the path carry the escalation.
 
+**No conditional severity under confirmed exposure.** Where the review's own
+evidence already establishes the reachability a score depends on — a confirmed
+internet-facing endpoint, a committed credential, a declared deployment — the
+likelihood band applies it directly. "Would be High if exposed" on a finding
+whose exposure is confirmed is a miscalibration, not caution: the conditional
+deflates the score by smuggling an already-answered question back in as a
+precondition. Reserve conditional phrasing for genuinely unresolved
+reachability, and say what is unresolved.
+
 ## Impact anchors
 
 Impact is the **consequence if exploited**, scoped to what this system actually
@@ -103,6 +112,22 @@ State which liveness applies and cite the evidence per the contract. The floor i
 minimum, not a ceiling — a placeholder value embedded in a pipeline that would
 still be trusted can rate higher.
 
+**Direct impact, not bundled impact.** Impact scores the consequence *of this
+defect exploited on its own*. An information-disclosure finding does not
+inherit the impact of a second defect the disclosed information might feed —
+that amplification is exactly what attack paths exist to carry, and bundling
+it into the finding double-counts the chain. When you find yourself writing
+"and this could then enable…", move the continuation to `description` or an
+attack path and score the disclosure itself.
+
+**Peer consistency.** Findings that share defect class, `reachable_by`, and
+affected data classification should land on the same rating — or within one
+band with the differentiator stated in the rationale (different actor
+precondition, different control in path, different asset classification). A
+peer group scored at two non-adjacent bands with no stated reason is a
+calibration defect the QA pass must catch. The aggregate task file's
+`peer_groups[]` clusters peers mechanically for exactly this check.
+
 ## Mandatory rationale
 
 Every finding states its scoring rationale in the form:
@@ -123,6 +148,8 @@ rationale; it restates the score.
 | Deflating findings because a fix is hard | Effort belongs in the effort estimate, not the score |
 | Scoring on likelihood alone | An easily-reached defect over public reference data is not High risk |
 | Impact claims unsupported by classification | If Discovery found no PII in that store, the finding cannot claim PII exposure |
+| Bundling adjacent impact into the score | A disclosure finding rated for the *second* defect its output might enable double-counts the chain — attack paths carry amplification |
+| Conditional severity on confirmed facts | "Would be High if exposed" on a confirmed-exposure finding hides the answer inside a precondition |
 | Using "Critical" as a fifth likelihood/impact value | Critical is a *result* of High × High only |
 
 ## Effort estimate

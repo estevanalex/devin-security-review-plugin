@@ -1,6 +1,6 @@
 ---
 name: review
-version: "0.7.0"
+version: "0.8.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -163,7 +163,10 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   remediation could not fix — verbatim), Artifacts.
   The exec-call telemetry disclosure is inserted mechanically by
   `finalize_report.py` at assembly — do not write or restate an exec-call
-  count yourself.
+  count yourself. The Flow Property Coverage and Defect-Shape Sweep
+  Disposition tables are likewise inserted mechanically from the
+  threat-model manifest's `flow_checks[]`/`sweep_disposition[]` — never
+  author them.
   The discovery summary's `#### 4. Platform assumptions` table is *moved*
   into Scope and Context — replace the original with a one-line
   cross-reference; never ship both copies.

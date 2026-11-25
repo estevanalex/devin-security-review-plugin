@@ -27,7 +27,7 @@ found" with its search and needs no diagram.
 
 After all flows are documented, produce a consolidated `### Trust-boundary
 Assessment` section that rolls up the per-flow boundary work: counts by class
-(enforced, unpinned, disabled, absent), boundaries with no identifiable control,
+(enforced, unverified, partial, unpinned, disabled, absent), boundaries with no identifiable control,
 platform-controlled boundaries with their bypass questions, and any unauthenticated
 entry points or unverified webhooks/outbound paths. This is the section the threat
 model and the reader use to judge the overall trust posture.
@@ -228,3 +228,4 @@ Before finishing, confirm each is documented or explicitly stated absent:
 - [ ] Any administrative or support access path
 - [ ] Every `security_finding_candidate` from Discovery is either mapped to a flow's `candidate_ids` or explicitly stated as not diagrammable
 - [ ] Every flow documented above embeds a Mermaid diagram in its category subsection — a flow that exists only as annotation text is unfinished — and each diagram carries a `*Covers: F<n>*` caption naming the flow_ids it draws
+- [ ] Every flow in a security category (Authentication, Authorization, Webhooks (inbound), Tenant lifecycle) is flagged for the threat-model stage's per-flow property checklist (`flow-property-checklist.md`) — the checklist is dispositioned in `flow_checks[]` during threat modeling, not here, but a flow that cannot map to it should be noted now

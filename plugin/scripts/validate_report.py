@@ -65,6 +65,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_citations  # noqa: E402
 import render_attack_paths  # noqa: E402  (marker constants shared with the injector)
+from aggregate_threat_groups import _control_finding_overlaps  # noqa: E402
 
 REQUIRED_SECTIONS = [
     "Executive Summary",
@@ -118,6 +119,34 @@ CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 # test-only.
 TEST_MARKER_RE = re.compile(r"\b(tests?|testing|specs?|fixtures?|mocks?)\b", re.IGNORECASE)
 RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
+
+# Canonical per-flow property checklist (references/dfd/flow-property-checklist.md).
+# Every flows[] entry in a security category must have all eight dispositioned.
+FLOW_CHECK_PROPERTIES = [
+    "flow-state-bound-to-initiator",
+    "atomic-single-use",
+    "server-side-expiry",
+    "sibling-revocation",
+    "redirect-allowlist",
+    "secret-in-url",
+    "destination-scheme-constraint",
+    "unauth-initiation-bounds",
+]
+# Flow categories that carry the multi-step security semantics the checklist
+# exists for. Matched case-insensitively, allowing "(inbound)" suffixes.
+SECURITY_FLOW_CATEGORIES = {
+    "authentication", "authorization", "webhooks", "webhooks (inbound)",
+    "tenant lifecycle",
+}
+FLOW_CHECK_DISPOSITIONS = {"verified", "violated", "not-applicable", "not-checked"}
+
+# The 3x3 L x I matrix from references/risk-matrix.md -- the validator
+# recomputes every finding's cell rather than trusting the authored rating.
+RISK_MATRIX = {
+    ("High", "Low"): "Medium", ("High", "Medium"): "High", ("High", "High"): "Critical",
+    ("Medium", "Low"): "Low", ("Medium", "Medium"): "Medium", ("Medium", "High"): "High",
+    ("Low", "Low"): "Low", ("Low", "Medium"): "Low", ("Low", "High"): "Medium",
+}
 # Only flags absolute paths that carry a citation suffix (:line or #key). A bare
 # absolute path is normally legitimate metadata -- the reviewed repository path in
 # the header, or an artifact location in the Appendix -- and flagging those
@@ -497,14 +526,20 @@ class Report:
             if not RATING_RE.search(risk):
                 self.error(f"line {line_no}: finding {fid} has no valid risk rating (got '{risk}')")
 
-            # Matrix consistency: Critical is High x High only
+            # Matrix consistency: recompute the rating cell, not just the
+            # Critical corner -- a Medium x Medium rated High passed silently
+            # until the full 3x3 was enforced.
             lm, im = LIKELIHOOD_RE.search(lik), LIKELIHOOD_RE.search(imp)
-            if lm and im and "Critical" in risk and not (lm.group(1) == "High" and im.group(1) == "High"):
-                self.error(
-                    f"line {line_no}: finding {fid} is rated Critical but scored "
-                    f"{lm.group(1)} x {im.group(1)}. Critical is reserved for High x High "
-                    "(references/risk-matrix.md)"
-                )
+            if lm and im:
+                expected = RISK_MATRIX.get((lm.group(1), im.group(1)))
+                rm = RATING_RE.search(risk)
+                if rm and expected and rm.group(1) != expected:
+                    self.error(
+                        f"line {line_no}: finding {fid} is rated {rm.group(1)} but scored "
+                        f"{lm.group(1)} x {im.group(1)} which is {expected} on the "
+                        "matrix (references/risk-matrix.md) -- if a modifier applies, "
+                        "it must change L or I, not bypass the matrix cell"
+                    )
 
             if not values[idx["Evidence"]].strip():
                 self.error(
@@ -1349,6 +1384,8 @@ def check_manifests(
             if flows_used > len(flows):
                 rep.error(f"threat-model-manifest.json: flows_used={flows_used} > dfd flows[]={len(flows)}")
 
+    check_flow_checklists(discovery, threat, rep)
+    check_sweep_disposition(threat, findings_data, rep)
     check_dfd_diagrams(report_text, discovery, rep)
     check_recommendations(report_text, threat, findings_data, rep)
 
@@ -2132,6 +2169,167 @@ def check_citation_line_ranges(findings_data: dict, repo_path: Path | None, rep:
                     rep.error(f"findings.json: {fid} prose citation: {err}")
 
 
+def check_control_assurance(arch_graph_data: dict | None,
+                            findings_data: dict | None,
+                            rep: Report) -> None:
+    """OUT-22: 'enforced' is earned by falsification, never by presence.
+
+    Every controls[] entry claiming `enforced` must carry a falsification
+    record whose result is 'verified' -- the G1 failure mode was crediting a
+    guarantee because the mechanism existed. Separately, any remaining overlap
+    between an enforced/partial/unverified control's evidence range and a
+    finding's evidence range is surfaced as a warning: the same lines cannot
+    silently prove a control holds and contain the defect that breaks it (G7).
+    The merge stage should already have adjudicated these via
+    control_conflicts[] -- what reaches the report unresolved is a defect the
+    reader must see, not a silent contradiction.
+    """
+    if arch_graph_data is None:
+        return
+    controls = arch_graph_data.get("controls") or []
+    for c in controls:
+        if not isinstance(c, dict):
+            continue
+        status = c.get("status")
+        if status != "enforced":
+            continue
+        fals = c.get("falsification")
+        ok = isinstance(fals, dict) and fals.get("result") == "verified"
+        if not ok:
+            rep.error(
+                f"arch-graph.json: control {c.get('id', c.get('name', '?'))!r} "
+                "claims status 'enforced' without a falsification record whose "
+                "result is 'verified' -- presence of a mechanism is 'unverified', "
+                "not 'enforced' (OUT-22)"
+            )
+    if findings_data is None:
+        return
+    findings = findings_data.get("findings") or []
+    conflicts = _control_finding_overlaps(arch_graph_data, findings)
+    for conflict in conflicts[:20]:
+        rep.warn(
+            "control/finding evidence overlap (G7): "
+            f"control {conflict['control_id']!r} ({conflict['control_status']}) "
+            f"and finding {conflict['finding_id']!r} both cite "
+            f"{conflict['shared_reference']} -- adjudicate: downgrade the "
+            "control, fix the finding, or record why both hold"
+        )
+    if len(conflicts) > 20:
+        rep.warn(f"... and {len(conflicts) - 20} more control/finding overlaps")
+
+
+def check_flow_checklists(discovery: dict | None, threat: dict | None,
+                          rep: Report) -> None:
+    """OUT-22: every security-category flow has all checklist properties
+    dispositioned in flow_checks[] -- absence of a row is how G3 happened."""
+    if discovery is None or threat is None:
+        return
+    flows = discovery.get("flows") or []
+    checks = threat.get("flow_checks") or []
+    if not isinstance(checks, list):
+        rep.error("threat-model-manifest.json: flow_checks is not a list")
+        return
+    by_flow: dict[str, dict[str, dict]] = {}
+    for row in checks:
+        if not isinstance(row, dict):
+            continue
+        fid = row.get("flow_id")
+        prop = row.get("property")
+        if isinstance(fid, str) and isinstance(prop, str):
+            by_flow.setdefault(fid, {})[prop] = row
+        disp = row.get("disposition")
+        if disp is not None and disp not in FLOW_CHECK_DISPOSITIONS:
+            rep.error(
+                f"flow_checks row (flow {fid!r}, property {prop!r}) has invalid "
+                f"disposition {disp!r}"
+            )
+        if disp in ("not-applicable", "not-checked") and not row.get("reason"):
+            rep.error(
+                f"flow_checks row (flow {fid!r}, property {prop!r}) is "
+                f"'{disp}' without a required reason"
+            )
+        if disp == "violated" and not (row.get("finding_id") or row.get("evidence")):
+            rep.warn(
+                f"flow_checks row (flow {fid!r}, property {prop!r}) is "
+                "'violated' but names no finding_id or evidence -- the defect "
+                "must land in the register or a candidate, not just the row"
+            )
+    for f in flows:
+        if not isinstance(f, dict):
+            continue
+        cat = str(f.get("category") or "").strip().lower()
+        if cat not in SECURITY_FLOW_CATEGORIES:
+            continue
+        fid = f.get("flow_id")
+        if not fid:
+            continue
+        rows = by_flow.get(fid, {})
+        missing = [p for p in FLOW_CHECK_PROPERTIES if p not in rows]
+        if missing:
+            rep.error(
+                f"flow_checks[]: security-category flow {fid!r} ({f.get('category')}) "
+                f"has no disposition for: {', '.join(missing)} -- a flow checked "
+                "for one defect class only is how the review misses the rest "
+                "(references/dfd/flow-property-checklist.md)"
+            )
+
+
+def check_sweep_disposition(threat: dict | None, findings_data: dict | None,
+                            rep: Report) -> None:
+    """Missing-family audit (warn-level): a defect family absent from the
+    register with no 'swept, none' record in sweep_disposition[] may have been
+    skipped silently rather than cleared."""
+    if threat is None:
+        return
+    records = threat.get("sweep_disposition") or []
+    if not isinstance(records, list):
+        rep.error("threat-model-manifest.json: sweep_disposition is not a list")
+        return
+    swept = set()
+    for r in records:
+        if not isinstance(r, dict):
+            continue
+        fam = r.get("family")
+        disp = r.get("disposition")
+        if disp not in ("hits", "none", "not-swept", "not-applicable"):
+            rep.warn(f"sweep_disposition entry for {fam!r} has invalid "
+                     f"disposition {disp!r}")
+            continue
+        if disp == "not-swept" and not r.get("reason"):
+            rep.warn(f"sweep_disposition entry for {fam!r} is 'not-swept' "
+                     "without a reason")
+        if disp in ("hits", "none"):
+            swept.add(str(fam).lower())
+    if not records:
+        rep.warn(
+            "threat-model-manifest.json carries no sweep_disposition[] -- the "
+            "per-family sweep audit cannot distinguish 'checked, clean' from "
+            "'never checked'"
+        )
+        return
+    if findings_data is None:
+        return
+    families_in_register = {
+        str(f.get("defect_class") or "").lower()
+        for f in findings_data.get("findings") or []
+        if isinstance(f, dict)
+    }
+    # A defect class represented in the register is by definition 'hits'.
+    for fam in families_in_register:
+        swept.discard(fam)
+    unswept_named = {
+        str(r.get("family")).lower()
+        for r in records
+        if isinstance(r, dict) and r.get("disposition") == "not-swept"
+    }
+    if unswept_named:
+        rep.warn(
+            "defect families declared 'not-swept': "
+            + ", ".join(sorted(unswept_named))
+            + " -- these must be visible in Coverage and Limitations, not just the manifest"
+        )
+
+
 def check_arch_graph_integrity(
     arch_graph_data: dict | None,
     review_plan_data: dict | None,
@@ -2331,6 +2529,7 @@ def main() -> int:
         check_citation_line_ranges(findings_data, repo_path, rep)
 
     check_arch_graph_integrity(arch_graph_data, review_plan_data, findings_data, rep)
+    check_control_assurance(arch_graph_data, findings_data, rep)
 
     check_manifests(
         Path(args.discovery_manifest or args.dfd_manifest)

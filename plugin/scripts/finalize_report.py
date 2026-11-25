@@ -423,6 +423,228 @@ def _detection_rollup(findings_path: Path) -> dict | None:
     }
 
 
+_REGISTER_ID_RE = re.compile(r"^\|\s*`?(SR-[0-9a-zA-Z][0-9a-zA-Z\-]*)`?\s*\|")
+# EXPECTED_COLUMNS order: ID, Status, Component, Category, Defect Class,
+# Actor, Finding, Narrative, Evidence, L, I, Risk, Mitigation, Effort.
+_MECH_CELLS = {
+    "status": 1,
+    "component": 2,
+    "defect_class": 4,
+    "actor": 5,
+    "likelihood": 9,
+    "impact": 10,
+    "risk": 11,
+}
+
+
+def _reconcile_register_cells(section_path: Path, findings_path: Path) -> int:
+    """Rewrite the register's *mechanical* cells from findings.json.
+
+    The register table is authored prose around machine-owned fields: Status,
+    Component, Defect Class, Actor, L, I and Risk are all deterministic
+    projections of findings.json fields and must never be allowed to drift
+    from them (an authored 'Medium' next to a JSON 'High' is a silent scoring
+    defect the reader cannot see). Cells carrying analysis -- Finding,
+    Narrative, Evidence, Mitigation, Effort, Category -- are left exactly as
+    written. Returns the number of cells rewritten.
+    """
+    if not section_path.is_file() or not findings_path.is_file():
+        return 0
+    try:
+        doc = json.loads(findings_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return 0
+    by_id = {
+        f.get("id"): f for f in doc.get("findings") or []
+        if isinstance(f, dict) and f.get("id")
+    }
+    if not by_id:
+        return 0
+
+    lines = section_path.read_text(encoding="utf-8").splitlines()
+    rewrites = 0
+    for i, line in enumerate(lines):
+        m = _REGISTER_ID_RE.match(line.strip())
+        if not m:
+            continue
+        f = by_id.get(m.group(1))
+        if not f:
+            continue
+        cells = _split_row(line)
+        if len(cells) < 14:
+            continue
+        cells = [c.strip() for c in cells]
+        replacements = {
+            "status": str(f.get("status") or ""),
+            "component": str(f.get("component") or ""),
+            "defect_class": str(f.get("defect_class") or ""),
+            "actor": ", ".join(str(a) for a in (f.get("reachable_by") or [])),
+            "likelihood": str(f.get("likelihood") or ""),
+            "impact": str(f.get("impact") or ""),
+            "risk": str(f.get("risk_rating") or ""),
+        }
+        changed = False
+        for key, idx in _MECH_CELLS.items():
+            new_val = replacements[key]
+            if not new_val:
+                continue
+            if key == "risk" and new_val in ("Critical", "High"):
+                new_val = f"**{new_val}**"
+            old_val = re.sub(r"\*+", "", cells[idx]).strip()
+            if old_val != new_val.replace("**", "").strip():
+                cells[idx] = new_val
+                changed = True
+                rewrites += 1
+        if changed:
+            lines[i] = "| " + " | ".join(cells) + " |"
+    if rewrites:
+        section_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return rewrites
+
+
+def _assurance_fragments(work_dir: Path) -> list[str]:
+    """Mechanical coverage accounting for Coverage and Limitations.
+
+    Renders three facts the report must state and must not let prose invent:
+
+    - **Control ledger** -- counts of arch-graph controls[] by status, with
+      falsification state for the enforced claim.
+    - **Sweep disposition** -- per-family hits / swept-none / not-swept roll-up
+      from the manifests' sweep_disposition[] records.
+    - **Flow checklist outcome** -- security-category flows and their
+      flow_checks[] dispositions, naming violated/not-checked rows.
+    """
+    fragments: list[str] = []
+    work = work_dir
+
+    # -- Control ledger ----------------------------------------------------
+    controls = []
+    try:
+        graph = json.loads((work / "arch-graph.json").read_text(encoding="utf-8"))
+        controls = [c for c in (graph.get("controls") or []) if isinstance(c, dict)]
+    except (OSError, json.JSONDecodeError):
+        pass
+    if controls:
+        by_status: dict[str, int] = {}
+        enforced_verified = 0
+        for c in controls:
+            st = str(c.get("status") or "unknown")
+            by_status[st] = by_status.get(st, 0) + 1
+            if st == "enforced" and isinstance(c.get("falsification"), dict) \
+                    and c["falsification"].get("result") == "verified":
+                enforced_verified += 1
+        parts = [f"**{n}** {s}" for s, n in sorted(by_status.items())]
+        fragments.append(
+            "**Control assurance.** " + str(len(controls)) + " control(s) on "
+            "the architecture graph: " + ", ".join(parts) + ". "
+            + (f"{enforced_verified} enforced control(s) carry a verified "
+               "falsification record; "
+               if enforced_verified else
+               "No enforced control carries a verified falsification record; ")
+            + "an 'enforced' status without one is a contract violation, and "
+            "'unverified'/'partial' controls are disclosures, not working "
+            "controls."
+        )
+
+    # -- Sweep disposition ---------------------------------------------------
+    manifest = None
+    try:
+        manifest = json.loads(
+            (work / "threat-model-manifest.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        pass
+    if isinstance(manifest, dict):
+        sweep = manifest.get("sweep_disposition")
+        if isinstance(sweep, list) and sweep:
+            counts: dict[str, list[str]] = {}
+            for r in sweep:
+                if not isinstance(r, dict):
+                    continue
+                counts.setdefault(str(r.get("disposition") or "?"), []).append(
+                    str(r.get("family") or "?"))
+            parts = []
+            for disp in ("hits", "none", "not-swept", "not-applicable"):
+                fams = counts.get(disp)
+                if fams:
+                    label = {"hits": "with hits", "none": "swept — none found",
+                             "not-swept": "**not swept**",
+                             "not-applicable": "not applicable"}[disp]
+                    parts.append(f"{label}: " + ", ".join(sorted(set(fams))))
+            not_swept = counts.get("not-swept") or []
+            tail = (" Families declared not swept are limitations, not clean "
+                    "coverage." if not_swept else "")
+            fragments.append(
+                "**Defect-family sweep.** " + "; ".join(parts) + "." + tail)
+        else:
+            fragments.append(
+                "**Defect-family sweep.** No `sweep_disposition` records were "
+                "emitted this run — the report cannot distinguish 'checked, "
+                "clean' from 'never checked' per family.")
+
+        # -- Flow checklist outcome -------------------------------------------
+        checks = manifest.get("flow_checks")
+        if isinstance(checks, list) and checks:
+            flows = sorted({r.get("flow_id") for r in checks
+                            if isinstance(r, dict) and r.get("flow_id")})
+            violated = [
+                r for r in checks if isinstance(r, dict)
+                and r.get("disposition") == "violated"
+            ]
+            unchecked = [
+                r for r in checks if isinstance(r, dict)
+                and r.get("disposition") == "not-checked"
+            ]
+            line = (f"**Flow property checklist.** {len(flows)} security-"
+                    f"category flow(s) dispositioned ({len(checks)} property "
+                    "rows).")
+            if violated:
+                line += (" Violated properties: " + "; ".join(
+                    f"`{r.get('flow_id')}` `{r.get('property')}`"
+                    + (f" → `{r.get('finding_id')}`" if r.get("finding_id") else "")
+                    for r in violated[:12]) + ".")
+            if unchecked:
+                line += (" Properties recorded **not-checked** (limitations, "
+                         "not clean coverage): " + "; ".join(
+                    f"`{r.get('flow_id')}` `{r.get('property')}`"
+                    for r in unchecked[:12]) + ".")
+            fragments.append(line)
+
+    return fragments
+
+
+def _insert_assurance_accounting(appendix_path: Path, work_dir: Path) -> bool:
+    """Insert or refresh the mechanical coverage accounting at the end of
+    ``### Coverage and Limitations`` -- same idempotent-refresh discipline as
+    the telemetry and coverage-facts inserts."""
+    if not appendix_path.is_file():
+        return False
+    original = appendix_path.read_text(encoding="utf-8")
+    match = re.search(r"^(###\s+Coverage\s+and\s+Limitations\b.*)$",
+                      original, re.MULTILINE | re.IGNORECASE)
+    if not match:
+        return False
+    start = match.start()
+    next_head = re.search(r"\n(?=#{2,3}\s)", original[start:])
+    end = len(original) if not next_head else start + next_head.start()
+
+    fragments = _assurance_fragments(work_dir)
+    if not fragments:
+        return True
+
+    anchors = ("**Control assurance.**", "**Defect-family sweep.**",
+               "**Flow property checklist.**")
+    kept = [
+        line for line in original[start:end].split("\n")
+        if not any(line.lstrip().startswith(a) for a in anchors)
+    ]
+    new_section = ("\n".join(kept).rstrip() + "\n\n"
+                   + "\n\n".join(fragments) + "\n")
+    new_text = original[:start] + new_section + original[end:]
+    if new_text != original:
+        appendix_path.write_text(new_text, encoding="utf-8")
+    return True
+
+
 def _coverage_facts(work_dir: Path) -> dict:
     """Machine-detected coverage facts for the Coverage and Limitations
     disclosure: tracked symlinks skipped by content scans (repo-facts.json)
@@ -738,6 +960,14 @@ def main(argv: list[str] | None = None) -> int:
     if _run(sort_cmd, "sort_findings") != 0:
         return 1
 
+    # 1a. Reconcile the register's mechanical cells against findings.json --
+    # authored Status/L/I/Risk/Actor/Component/Defect Class values can never
+    # drift from the register's own data source.
+    n = _reconcile_register_cells(threat_model_path, findings)
+    if n:
+        _err(f"register reconciliation rewrote {n} mechanical cell(s) in "
+             "threat-model-summary.md")
+
     # 2. Compute components assessed with no surviving findings.
     component_groups = work_dir / "component-groups.json"
     components_without_findings = work_dir / "components-without-findings.md"
@@ -777,6 +1007,11 @@ def main(argv: list[str] | None = None) -> int:
     # cryptographic-properties sentence, all read from artifacts at
     # assembly time so re-assembly refreshes them.
     _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
+
+    # 4d. Mechanical coverage accounting — control ledger, defect-family
+    # sweep disposition, flow-checklist outcome — read from the manifests
+    # at assembly so the disclosure is data, not authored prose.
+    _insert_assurance_accounting(work_dir / "appendix.md", work_dir)
 
     # 5. Stamp model_used on manifests, then copy final artifacts.
     _stamp_model_used(work_dir, out_dir, plugin_root)

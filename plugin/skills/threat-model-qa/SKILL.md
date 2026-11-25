@@ -1,6 +1,6 @@
 ---
 name: threat-model-qa
-version: "0.7.0"
+version: "0.8.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -84,18 +84,33 @@ consolidated Threat Model section and findings register.
    (`agents/threat-model-subagent.md` rule 8) — that judgment is yours.
    This is real judgment work, which is why it runs on
    `swe-2-max` rather than being fully mechanical. A chain you
-   cannot confirm is dropped entirely — an unconfirmed chain is never
-   published in any form. Use `terminal_data_class` (with
+   cannot confirm is recorded in `attack_paths_rejected[]` with a
+   `summary`, `reason`, and `constituent_defects[]` accounting — every
+   step-level defect the rejected chain relied on dispositioned as a
+   surviving `finding_id` or `not_a_defect` with its own reason (see
+   `agents/threat-model-qa-subagent.md` step 4).
+   Use `terminal_data_class` (with
    `terminal_asset_id` null) for a chain whose destination has no
    `arch-graph.json` asset. A zero-confirmed outcome is stated plainly as
    "None identified".
 4. **QA-check** references for every `Critical` and `High` finding and a sample of
-   others. Open the cited files; reject or re-score unsupported claims.
+   others. Open the cited files; reject or re-score unsupported claims. On every
+   finding, re-derive `reachable_by` from the code that actually gates access
+   against the boundary class of `rationale.graph_edge` (the task file's
+   `actor_consistency_path` sidecar pre-computes the contradictions), and
+   `grep` for the mitigation's claimed existing pattern before citing it —
+   finding the fix already applied elsewhere confirms the defect and fills
+   `mitigation.existing_pattern`.
 5. **Refine scoring rationale** so every `likelihood` and `impact` explains the score
    rather than restating it — including any declared asset `criticality`
    (`crown-jewel`/`standard`/`low` on `arch-graph.json` `assets[]`, propagated from
    `context.json`) cited in an impact rationale, applied per
-   `references/risk-matrix.md`'s "Declared asset criticality" rule.
+   `references/risk-matrix.md`'s "Declared asset criticality" rule. Apply the
+   matrix's three calibration rules: no conditional severity where exposure is
+   confirmed, direct impact only (continuations belong in `description` or an
+   attack path, never the rating), and peer consistency across the task file's
+   `peer_groups[]` — peers diverging by more than one band need a stated
+   differentiator or reconciled ratings.
 6. **Refine mitigations** to be repo-state-aware: cite an existing pattern or flag
    greenfield — and ensure each carries **detection guidance**: a concrete
    detection signal grounded in the repository's actual logging and telemetry
@@ -105,9 +120,16 @@ consolidated Threat Model section and findings register.
    rewriting a mitigation, carry the strongest detection clause forward and fill
    the gap where a per-group mitigation lacked one.
 7. **Write `### Controls Observed`** from `arch_graph_path`'s `controls[]` where
-   `status == "enforced"`: name, kind, evidence, and what depends on it in
-   reader-facing terms. A control that is `unpinned`/`disabled`/`absent` is an
-   absence, not a control observed, and belongs in a finding instead.
+   `status == "enforced"`: name, kind, the `guarantee` it was falsification-checked
+   against, evidence, and what depends on it in reader-facing terms —
+   `enforced` requires a `falsification` record with `result: "verified"`.
+   `unverified`/`partial` controls are listed separately under `### Controls
+   Not Fully Verified` as coverage disclosures. A control that is
+   `unpinned`/`disabled`/`absent` is an absence, not a control observed, and
+   belongs in a finding instead. Adjudicate every `control_conflicts[]` entry —
+   the same lines cannot both prove a control holds and carry the defect that
+   breaks it: downgrade the control, fix the finding, or record why both
+   legitimately hold.
 8. **Write `### Blast Radius`** from `arch_graph_path`'s `shared_library` nodes'
    `consumed_by[]`, cross-referenced against the consolidated findings'
    `component` field — a finding anchored in a shared component affects every
@@ -163,7 +185,13 @@ consolidated Threat Model section and findings register.
     the **largest** single per-group value (not summed — a flow can feed
     findings in more than one group), and `rejected_candidates` as the
     bounded merge of every group's rejection records (class rollups kept,
-    `rejected_candidates_total` when trimmed). `scripts/validate_report.py`'s Step 6a
+    `rejected_candidates_total` when trimmed). Merge `flow_checks[]` as the
+    **union** across groups — every security-category flow from `flows[]`
+    must have a row per applicable property
+    (`references/dfd/flow-property-checklist.md`), which
+    `validate_report.py` gates on — and `sweep_disposition[]` as the merge
+    of every group's records with `hits`/`none` winning over
+    `not-swept`/`not-applicable` for the same family. `scripts/validate_report.py`'s Step 6a
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.

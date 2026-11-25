@@ -35,10 +35,20 @@ This is a floor, not a judgment call: it cannot tell you a group's analysis
 was thorough, only that a group which had candidates did not ignore all of
 them. Both are useful; only the second is mechanically checkable today.
 
+The same starvation signal now covers `sweep_disposition[]`: a group that
+had scoped candidates and produced no sweep-disposition records at all did
+not run the per-family sweep the threat-model contract requires
+(`references/discovery/targeted-sast-checklists.md` §8). `flow_checks[]` is
+deliberately *not* a per-group starvation input: flows are global in the
+discovery manifest, not partitioned per group, so "scoped flows" cannot be
+counted mechanically here -- the consolidated-manifest completeness check in
+`validate_report.py` is the flow-checklist gate.
+
 Exit codes
 ----------
 0   every group with scoped candidates processed at least one
-1   one or more groups processed zero candidates, or component-groups.json is unreadable
+1   one or more groups processed zero candidates or produced no sweep
+    disposition, or component-groups.json is unreadable
 """
 
 import argparse
@@ -124,13 +134,22 @@ def check(work_dir: Path, component_groups_path: Path) -> dict:
             # noise, not a finding).
             continue
 
-        if candidate_count > 0 and processed == 0:
+        sweep = manifest.get("sweep_disposition")
+        sweep_missing = not (isinstance(sweep, list) and sweep)
+
+        if candidate_count > 0 and (processed == 0 or sweep_missing):
             result["ok"] = False
+            reasons = []
+            if processed == 0:
+                reasons.append("candidates_processed == 0")
+            if sweep_missing:
+                reasons.append("sweep_disposition[] absent or empty")
             result["starved_groups"].append({
                 "group": group_name,
                 "candidate_count": candidate_count,
                 "candidate_source": source,
                 "candidates_processed": processed,
+                "starvation_reason": "; ".join(reasons),
                 "coverage_gaps": manifest.get("coverage_gaps") or [],
                 "task_file": str(group_dir / "threat-model-task.json"),
             })

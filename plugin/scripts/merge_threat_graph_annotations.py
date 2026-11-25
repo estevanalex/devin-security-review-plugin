@@ -30,7 +30,11 @@ Merge policy
   subagent does not provide one: the SHA-256 of
   `name|kind|sorted_enforces_edges`. Controls with the same `id` have their
   evidence and `enforces_edges` unioned. `status` conflicts are resolved to the
-  strongest (`enforced` > `unpinned` > `disabled` > `absent`).
+  strongest (`enforced` > `partial` > `unverified` > `unpinned` > `disabled` >
+  `absent`) -- with a falsification cap: the merged status may only be
+  `enforced` when a contributing record carries `falsification.result ==
+  "verified"`, and is capped at `partial` when a record reports a violated
+  guarantee. Presence evidence alone merges no higher than `unverified`.
 
 The script is fail-soft: malformed sidecar entries are skipped with a warning
 and the graph is still written. Only a missing or unreadable `--arch-graph`
@@ -47,7 +51,15 @@ from collections import Counter
 from pathlib import Path
 
 REQUIRED_CONTROL_KEYS = ("name", "kind", "status", "evidence")
-CONTROL_STATUS_ORDER = {"enforced": 3, "unpinned": 2, "disabled": 1, "absent": 0}
+CONTROL_STATUS_ORDER = {
+    "enforced": 5,
+    "partial": 4,
+    "unverified": 3,
+    "unpinned": 2,
+    "disabled": 1,
+    "absent": 0,
+}
+FALSIFICATION_RESULT_ORDER = {"violated": 2, "verified": 1, "not-attempted": 0}
 CANONICAL_ACTORS = {
     "anon_internet",
     "tenant_user",
@@ -108,6 +120,13 @@ def _stronger(a: str | None, b: str | None) -> str:
     return a if a_strength >= b_strength else b
 
 
+def _weaker_cap(status: str | None, cap: str) -> str:
+    """Clamp `status` so it never exceeds `cap` in CONTROL_STATUS_ORDER."""
+    if CONTROL_STATUS_ORDER.get(status, -1) > CONTROL_STATUS_ORDER[cap]:
+        return cap
+    return status if status is not None else cap
+
+
 def _valid_control(control: dict, source: str) -> tuple[bool, dict]:
     if not isinstance(control, dict):
         warn(f"control entry is not a JSON object in {source}")
@@ -135,6 +154,20 @@ def _valid_control(control: dict, source: str) -> tuple[bool, dict]:
         warn(f"control entry in {source} has invalid enforces_edges")
         return False, {}
 
+    falsification = control.get("falsification")
+    if falsification is not None:
+        if not isinstance(falsification, dict) or falsification.get("result") not in FALSIFICATION_RESULT_ORDER:
+            warn(f"control entry in {source} has invalid falsification")
+            return False, {}
+        if not isinstance(falsification.get("attempt"), str) or not isinstance(falsification.get("evidence"), list):
+            warn(f"control entry in {source} has incomplete falsification record")
+            return False, {}
+
+    guarantee = control.get("guarantee")
+    if guarantee is not None and not isinstance(guarantee, str):
+        warn(f"control entry in {source} has non-string guarantee")
+        return False, {}
+
     fingerprint = _control_fingerprint(name, kind, edges)
     provided_id = control.get("id")
 
@@ -146,6 +179,8 @@ def _valid_control(control: dict, source: str) -> tuple[bool, dict]:
         "status": status,
         "evidence": evidence,
         "enforces_edges": edges,
+        "guarantee": guarantee,
+        "falsification": falsification,
     }
 
 
@@ -258,20 +293,49 @@ def merge_controls(controls: list[dict]) -> list[dict]:
         edges: set[str] = set()
         name = group[0]["name"]
         kind = group[0]["kind"]
+        guarantee = None
+        falsification = None
+        falsification_rank = -1
 
         for control in group:
             strongest_status = _stronger(strongest_status, control.get("status"))
             evidence.update(control.get("evidence") or [])
             edges.update(control.get("enforces_edges") or [])
 
-        merged.append({
+            g = control.get("guarantee")
+            if isinstance(g, str) and (guarantee is None or len(g) > len(guarantee)):
+                guarantee = g
+
+            f = control.get("falsification")
+            if isinstance(f, dict):
+                rank = FALSIFICATION_RESULT_ORDER.get(f.get("result"), -1)
+                if rank > falsification_rank:
+                    falsification_rank = rank
+                    falsification = f
+
+        # Falsification cap: 'enforced' is a claim that a bypass was tried and
+        # held, not that a mechanism exists. Presence evidence alone must never
+        # merge up to it -- enforced-by-presence was the G1 failure mode.
+        # A recorded 'violated' caps at 'partial' (the guarantee demonstrably
+        # fails somewhere); anything short of 'verified' caps at 'unverified'.
+        if falsification is not None and falsification.get("result") == "violated":
+            strongest_status = _weaker_cap(strongest_status, "partial")
+        elif not (falsification is not None and falsification.get("result") == "verified"):
+            strongest_status = _weaker_cap(strongest_status, "unverified")
+
+        merged_control = {
             "id": chosen_id,
             "name": name,
             "kind": kind,
             "status": strongest_status,
             "evidence": sorted(evidence),
             "enforces_edges": sorted(edges),
-        })
+        }
+        if guarantee is not None:
+            merged_control["guarantee"] = guarantee
+        if falsification is not None:
+            merged_control["falsification"] = falsification
+        merged.append(merged_control)
 
     return merged
 

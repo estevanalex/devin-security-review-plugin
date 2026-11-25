@@ -69,7 +69,16 @@ Input contracts
       }
     ],
     "attack_paths_rejected": [
-      {"summary": "actor -> ... -> asset", "reason": "why the hand-off fails"}
+      {
+        "summary": "actor -> ... -> asset",
+        "reason": "why the hand-off fails",
+        "constituent_defects": [
+          {"summary": "what the step-level defect was",
+           "disposition": "finding" | "not_a_defect",
+           "finding_id": "SR-PENDING-..." (required when disposition is "finding"),
+           "reason": "..." (required when disposition is "not_a_defect")}
+        ]
+      }
     ]
   }
 
@@ -433,6 +442,53 @@ def _remap_attack_paths(attack_paths: list, id_map: dict) -> list:
     return out
 
 
+def _validate_rejected_attack_paths(rejected: list, id_map: dict, surviving_ids: set) -> str | None:
+    """Every defect a rejected chain relied on must still be accounted for.
+
+    Rejecting the *chain* (the hand-off does not compose) never deletes the
+    constituent *defects* -- each one either survives in the register as a
+    finding, or was adjudicated not-a-defect with a stated reason. A rejected
+    path with defects in neither column is the G2 failure mode: the defect
+    vanished because the chain did. Returns an error string, or None.
+    """
+    for i, r in enumerate(rejected):
+        summary = r.get("summary", f"rejected-path[{i}]")
+        defects = r.get("constituent_defects")
+        if defects is None:
+            return (f"attack_paths_rejected[{i}] ({summary!r}) has no "
+                    "constituent_defects[] -- rejecting the chain must not "
+                    "silently delete the defects it stood on; disposition each "
+                    "one as 'finding' (survives in the register) or "
+                    "'not_a_defect' (with a reason)")
+        if not isinstance(defects, list):
+            return f"attack_paths_rejected[{i}] ({summary!r}): constituent_defects is not a list"
+        for j, d in enumerate(defects):
+            if not isinstance(d, dict):
+                return f"attack_paths_rejected[{i}].constituent_defects[{j}] is not an object"
+            disposition = d.get("disposition")
+            if disposition == "finding":
+                ref = d.get("finding_id")
+                if not ref:
+                    return (f"attack_paths_rejected[{i}].constituent_defects[{j}] "
+                            "claims disposition 'finding' but names no finding_id")
+                resolved = id_map.get(ref, ref)
+                if resolved not in surviving_ids:
+                    return (f"attack_paths_rejected[{i}].constituent_defects[{j}] "
+                            f"references finding_id {ref!r} which is not in the "
+                            "surviving register -- either the defect was wrongly "
+                            "dropped with the chain, or the id is wrong")
+                d["finding_id"] = resolved
+            elif disposition == "not_a_defect":
+                if not d.get("reason"):
+                    return (f"attack_paths_rejected[{i}].constituent_defects[{j}] "
+                            "claims 'not_a_defect' without a reason")
+            else:
+                return (f"attack_paths_rejected[{i}].constituent_defects[{j}] has "
+                        f"invalid disposition {disposition!r} -- expected "
+                        "'finding' or 'not_a_defect'")
+    return None
+
+
 def _write_summary(findings: list, out_path: Path, frameworks_applied: list, frameworks_not_applicable: list,
                    review_date: str, rejected: list, attack_paths: list) -> None:
     ratings = {"Critical": 0, "High": 0, "Medium": 0, "Low": 0}
@@ -509,7 +565,9 @@ def _write_manifest(out_path: Path, findings: list, frameworks_applied: list, fr
     # subagent would normally carry over.
     for key in ("candidates_processed", "candidates_confirmed",
                 "candidates_rejected", "candidates_unverified", "flows_used",
-                "rejected_candidates"):
+                "rejected_candidates", "flow_checks", "sweep_disposition",
+                "coverage_gaps", "controls_observed_count",
+                "blast_radius_shared_components"):
         if isinstance(group_manifest, dict) and key in group_manifest:
             manifest[key] = group_manifest[key]
     out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -668,6 +726,10 @@ def main(argv: list[str] | None = None) -> int:
     attack_paths_rejected = [
         r for r in (decisions.get("attack_paths_rejected") or []) if isinstance(r, dict)
     ]
+    surviving_ids = {f.get("id") for f in out_findings if isinstance(f, dict)}
+    ap_err = _validate_rejected_attack_paths(attack_paths_rejected, id_map, surviving_ids)
+    if ap_err:
+        return _die(ap_err)
 
     frameworks_applied = args.frameworks_applied or aggregated.get("frameworks_applied") or []
     if frameworks_applied == "auto":
