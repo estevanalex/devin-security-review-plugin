@@ -14,7 +14,7 @@ description: >
   penetration testing, live environment scanning, or writing security code.
 argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [<repo-path>]"
 user-invocable: true
-model: swe-2-max
+model: swe-2.1-high
 triggers:
   - user
   - model
@@ -112,7 +112,7 @@ the banner once. Read `model:` from each profile in `<plugin_root>/agents/`
 ```
 Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
-Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-max)
+Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2.1-high)
 
 Phase              Subagent                    Model
 Discovery + DFD    discovery-subagent          <model>
@@ -122,11 +122,11 @@ Report QA          report-qa-subagent          <model>
 ```
 
 The orchestrator must run on a SWE-class model — this skill declares
-`model: swe-2-max`, which overrides the session model while the skill runs. If the
+`model: swe-2.1-high`, which overrides the session model while the skill runs. If the
 session was launched on `adaptive` or a `-low`/`-none` tier anyway (the
 `Orchestrator:` line shows `DEVIN_MODEL`, which the driver also records as
 `orchestrator_model` in `driver-state.json`), say so in the banner and
-recommend restarting with `devin --model swe-2-max` — a low-tier orchestrator has
+recommend restarting with `devin --model swe-2.1-high` — a low-tier orchestrator has
 stalled on large `call_subagents` batches.
 
 Add `Sampled mode — coverage is partial; see the Appendix.` when `mode` is

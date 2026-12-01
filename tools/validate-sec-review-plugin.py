@@ -62,6 +62,7 @@ VALID_TOOLS = {
 }
 VALID_MODELS = {"swe", "swe-1", "swe-2", "swe-2-high", "swe-2-medium", "swe-2-max",
                 "swe-2-flash", "swe-2-flash-medium", "swe-2-flash-high", "swe-2-flash-max",
+                "swe-2.1-high",
                 "sonnet", "opus", "haiku", "gpt-5", "gpt-5.6-terra-medium", "gpt-5.6-luna-high"}
 VALID_HOOK_EVENTS = {
     "PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart",

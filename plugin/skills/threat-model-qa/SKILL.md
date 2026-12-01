@@ -83,7 +83,7 @@ consolidated Threat Model section and findings register.
    severity above any individual step's own rating
    (`agents/threat-model-subagent.md` rule 8) — that judgment is yours.
    This is real judgment work, which is why it runs on
-   `swe-2-max` rather than being fully mechanical. A chain you
+   `swe-2.1-high` rather than being fully mechanical. A chain you
    cannot confirm is recorded in `attack_paths_rejected[]` with a
    `summary`, `reason`, and `constituent_defects[]` accounting — every
    step-level defect the rejected chain relied on dispositioned as a

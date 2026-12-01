@@ -44,7 +44,7 @@ defects scripts cannot detect. A one-component group skips the aggregate →
 QA-consolidate tail (single-group fast path). Model tiers are set in the
 agent profiles' `model` fields; the orchestrator must not override them or
 skip steps. `init` records `DEVIN_MODEL` as `orchestrator_model` and warns on
-weak tiers — the skill declares `model: swe`, but an explicit session model
+weak tiers — the skill declares its own `model`, but an explicit session model
 choice can supersede it, so the plugin detects and surfaces rather than
 pretending to enforce.
 
@@ -551,6 +551,9 @@ flash as a "fast bounded audit," but the audit is the last quality gate
 before the report ships — a defect it misses (an unsupported citation, a
 missing inference label, a framework gap) ships as a false clean bill,
 which costs more than the tokens a cheaper tier saves.
+
+The tier assignments in this section were superseded by §33 when every
+Max-tier alias moved to `swe-2.1-high`.
 
 ### 16. Agent `permissions:` frontmatter removed — unsupported key
 
@@ -1269,6 +1272,19 @@ read as clean results. Decisions:
   amended (new mechanical coverage disclosures), OUT-22 added (control
   assurance: falsification-gated enforcement, flow checklists, sweep
   disposition, overlap surfacing, full-matrix recompute).
+
+### 33. Max-tier aliases moved to `swe-2.1-high`
+
+Devin caps Max-tier usage, so every shipped `model:` declaration now uses
+`swe-2.1-high`: the review orchestrator, discovery, per-group threat
+modeling, threat-model QA consolidation, report QA, and the interactive
+`triage` skill. This supersedes the tier assignments in §15 while
+preserving their rationale: reasoning-heavy steps stay on a high SWE tier,
+and the orchestrator must not override profile models or skip steps.
+`tools/validate-sec-review-plugin.py` recognizes `swe-2.1-high`; the
+orchestrator warning in `sec_review.py` and the interactive/CI session
+docs name the same alias. Cost claims were removed from user-facing model
+guidance rather than tied to a time-limited promotion.
 
 ## Open Items
 

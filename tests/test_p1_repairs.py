@@ -273,10 +273,10 @@ def test_verify_manifest_repairs_aliases_and_model():
         }), encoding="utf-8")
         proc = _run_script("verify_manifest.py",
                            ["--section", section, "--manifest", manifest,
-                            "--repair", "--model", "swe-2-max"])
+                            "--repair", "--model", "swe-2.1-high"])
         assert proc.returncode == 0, proc.stdout + proc.stderr
         data = json.loads(manifest.read_text(encoding="utf-8"))
-        assert data["model_used"] == "swe-2-max", data["model_used"]
+        assert data["model_used"] == "swe-2.1-high", data["model_used"]
         flow = data["flows"][0]
         assert flow["flow_id"] == "F1"
         assert flow["candidate_ids"] == ["DC-1", "DC-9"]
