@@ -1693,9 +1693,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         _note(state,
               f"orchestrator model is '{orchestrator_model}' — this pipeline "
               "expects a SWE-class orchestrator (the skill declares "
-              "`model: swe`); low-tier models have stalled on large "
+              "`model: swe-2-1-high`); low-tier models have stalled on large "
               "call_subagents batches. Recommend restarting with "
-              "`devin --model swe`.")
+              "`devin --model swe-2-1-high`.")
     print(f"[sec_review] work dir: {work_dir}", file=sys.stderr)
     action = compute_action(state)
     _save_state(work_dir, state)

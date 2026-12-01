@@ -16,7 +16,7 @@ description: >
   findings.json, or changing code.
 argument-hint: "[--id SR-… --decision <decision> --reason \"…\" --owner \"…\"]"
 user-invocable: true
-model: swe-2-flash-max
+model: swe-2-1-high
 triggers:
   - user
   - model

@@ -11,10 +11,10 @@ from `agents/<name>-subagent.md` first.
 
 | Subagent | Model | Tools | Produces (in `<output-dir>/.work/`) |
 ||---|---|---|---|
-| `discovery-subagent` | `swe-2-max` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | `discovery-summary.md`, `dfd-summary.md`, `discovery-manifest.json` (with `security_finding_candidates[]`, `summary_pointers`, `applicable_frameworks`, `flows[]`/`candidate_ids`, `dfd_summary_pointers`, `graph_additions`) |
-| `threat-model-subagent` | `swe-2-max` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | per-group `threat-model-summary.md`, `threat-model-manifest.json`, `findings.json` under `threat-groups/<name>/`, with group-suffixed `SR-PENDING-*` IDs |
-| `threat-model-qa-subagent` | `swe-2-max` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | consolidated `threat-model-summary.md`, `recommendations.md`, `threat-model-manifest.json`, `findings.json`, `qa-decisions.json` in `<output-dir>/.work/` |
-| `report-qa-subagent` | `swe-2-max` | `read`, `grep`, `glob` (**no write**) | QA audit manifest persisted at `.work/report-qa-response.txt` (also returned inline) |
+| `discovery-subagent` | `swe-2-1-high` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | `discovery-summary.md`, `dfd-summary.md`, `discovery-manifest.json` (with `security_finding_candidates[]`, `summary_pointers`, `applicable_frameworks`, `flows[]`/`candidate_ids`, `dfd_summary_pointers`, `graph_additions`) |
+| `threat-model-subagent` | `swe-2-1-high` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | per-group `threat-model-summary.md`, `threat-model-manifest.json`, `findings.json` under `threat-groups/<name>/`, with group-suffixed `SR-PENDING-*` IDs |
+| `threat-model-qa-subagent` | `swe-2-1-high` | `read`, `grep`, `glob`, `exec` (Python), scoped `write` | consolidated `threat-model-summary.md`, `recommendations.md`, `threat-model-manifest.json`, `findings.json`, `qa-decisions.json` in `<output-dir>/.work/` |
+| `report-qa-subagent` | `swe-2-1-high` | `read`, `grep`, `glob` (**no write**) | QA audit manifest persisted at `.work/report-qa-response.txt` (also returned inline) |
 
 For multiple component groups, the threat-model step writes per-group files under `<output-dir>/.work/threat-groups/<name>/` with group-suffixed `SR-PENDING-*` IDs. `scripts/aggregate_threat_groups.py` mechanically collects the per-group `findings.json` files into `findings-aggregated.json` and `threat-qa-task.json` (which also carries `arch_graph_path`). The aggregation is non-destructive: no finding is dropped, merged or rewritten. There is no separate aggregated narrative document any more — each finding's `description` is its narrative, rendered directly into the Findings Register (retired `### Threat Narrative by Component`; see the decision in `decisions.md`). `scripts/anchor_findings.py` maps each finding's evidence to graph nodes/edges and produces `findings-anchored.json`. The `threat-model-qa-subagent` reads the aggregated findings, consolidates and correlates them against the actual code — including confirming any multi-hop attack paths it identifies organically during correlation — and writes a consolidated `findings.json` (with an `attack_paths[]` array for confirmed chains) and `threat-model-summary.md` with new `SR-PENDING-*` and `AP-PENDING-*` IDs. `scripts/findings_state.py` assigns stable IDs and delta for both finding and attack-path IDs, `scripts/repair_citations.py` fixes bare, doubled, and generated-file citations, `scripts/remap_pending_ids.py` rewrites both placeholder families in the Markdown and the threat-model manifest, and `scripts/sort_findings.py` sorts the final register. `scripts/list_assessed_without_findings.py` computes the "### Components Assessed — No Findings" subsection. `scripts/finalize_report.py` then builds `sections.json`, assembles the Markdown report, splices the confirmed attack paths' diagrams via `scripts/render_attack_paths.py`, and runs `validate_report.py` in one deterministic script. There is no deterministic fallback path for consolidation: the old `merge_threat_model` script was retired once mechanical narrative assembly made it redundant.
 
@@ -26,15 +26,15 @@ preflight (guard + exec-telemetry install, self-test, matcher coverage, scale tr
   -> scout_repo.py (repo-index, repo-facts, arch-graph) -> derive_units.py (deployable units)
   -> render_dfd.py (arch-graph diagram) -> scan_history.py (history-secrets, capped)
   -> scan_hygiene.py (hygiene-facts, fail-soft)
-  -> Discovery + DFD (one subagent, swe-2-max)  ->  verify_manifest.py
+  -> Discovery + DFD (one subagent, swe-2-1-high)  ->  verify_manifest.py
   -> [interactive only] context_state.py + plan_review.py (context confirm, review-plan)
   -> [interactive only] DFD correction gate (Step 2b)
   -> merge_dfd_graph_edges.py -> identify_assets.py -> seed_controls_actors.py -> diff_graph.py (drift vs previous run)
   -> group_components.py -> scope_group_facts.py -> prepare_threat_tasks.py + scope_graph.py (per-group tasks/scoped graphs)
-  -> Threat Model (per group, swe-2-max)
+  -> Threat Model (per group, swe-2-1-high)
   -> verify_threat_groups.py -> check_adjudication_coverage.py (zero-candidate retry)
   -> merge_threat_graph_annotations.py -> aggregate_threat_groups.py -> anchor_findings.py
-  -> Threat Model QA (consolidation, swe-2-max)
+  -> Threat Model QA (consolidation, swe-2-1-high)
   -> repair_citations.py
   -> findings_state.py  ->  remap_pending_ids.py  ->  sort_findings.py -> link_tenancy_findings.py
   -> findings delta vs triage baseline
@@ -44,7 +44,7 @@ preflight (guard + exec-telemetry install, self-test, matcher coverage, scale tr
   -> one remediation round  ->  final report -> cleanup_review.py
 ```
 
-`discovery-subagent`, `threat-model-subagent` and `threat-model-qa-subagent` run on `swe-2-max`; the threat-model step runs once per component group. The upstream discovery manifest surfaces candidates and flows, while the higher-capability model is used for systematic inventory, diagram construction, and per-group threat enumeration. `threat-model-qa-subagent` also runs on `swe-2-max` because cross-group consolidation, semantic deduplication, and reference verification carry the most reasoning load and the highest cost of error; `report-qa-subagent` also runs on `swe-2-max` — the audit is the last quality gate before the report ships, and a defect it misses (an unsupported citation, a missing inference label) costs more than the tokens a flash tier saves; the `triage` skill alone stays on `swe-2-flash-max` for interactive responsiveness. Every shipped profile uses a free SWE-2 family model — no paid model is required. A human maintainer may override the `model` field in any profile; the orchestrator must not change models or skip steps on its own.
+`discovery-subagent`, `threat-model-subagent`, `threat-model-qa-subagent` and `report-qa-subagent` all run on `swe-2-1-high`; the threat-model step runs once per component group. The same model carries systematic inventory, diagram construction, per-group threat enumeration, cross-group consolidation, semantic deduplication, reference verification and the final report audit — the steps where a missed defect costs more than the tokens a lower tier saves. The `triage` skill also declares `swe-2-1-high`. A human maintainer may override the `model` field in any profile; the orchestrator must not change models or skip steps on its own.
 
 ## Evidence model
 

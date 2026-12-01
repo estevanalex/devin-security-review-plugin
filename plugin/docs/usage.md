@@ -3,10 +3,10 @@
 ## Recommended session setup
 
 Before invoking the skill, start (or reconfigure) the session with the
-`swe-2-max` model (free SWE-2 tier) and Bypass permission mode:
+`swe-2-1-high` model and Bypass permission mode:
 
 ```bash
-devin --model swe-2-max --permission-mode bypass
+devin --model swe-2-1-high --permission-mode bypass
 ```
 
 or, equivalently, via environment variables — this also makes the banner's
@@ -14,19 +14,19 @@ or, equivalently, via environment variables — this also makes the banner's
 export `DEVIN_MODEL` into the session environment the plugin reads:
 
 ```bash
-DEVIN_MODEL=swe-2-max DEVIN_PERMISSION_MODE=bypass devin
+DEVIN_MODEL=swe-2-1-high DEVIN_PERMISSION_MODE=bypass devin
 ```
 
 Inside an already-running session, the same two settings are:
 
 ```
-/model swe-2-max
+/model swe-2-1-high
 /bypass          (aliases: /yolo, /dangerous — or cycle with Shift+Tab)
 ```
 
 Why both matter:
 
-- **`swe-2-max` (SWE-2 family, free)** — the orchestrator skill declares `model: swe-2-max`,
+- **`swe-2-1-high`** — the orchestrator skill declares `model: swe-2-1-high`,
   but an explicit session model supersedes the declaration. A weak or
   Adaptive-routed orchestrator has stalled on large parallel subagent
   batches in the field; the banner reports what the session is actually
@@ -227,47 +227,47 @@ Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
 Phase              Subagent                    Model
 Preflight          scripts/preflight.py        —
 Scout              scripts/scout_repo.py       —
-Discovery + DFD    discovery-subagent          swe-2-max
-Threat Model       threat-model-subagent       swe-2-max    (per component group)
+Discovery + DFD    discovery-subagent          swe-2-1-high
+Threat Model       threat-model-subagent       swe-2-1-high    (per component group)
 Verify groups      scripts/verify_threat_groups.py  —
 Check adjudication scripts/check_adjudication_coverage.py  —
 Aggregate          scripts/aggregate_threat_groups.py  — (non-destructive: no dedup/rewrite)
-Threat Model QA    threat-model-qa-subagent    swe-2-max
+Threat Model QA    threat-model-qa-subagent    swe-2-1-high
 Findings state     scripts/findings_state.py   —
 Remap              scripts/remap_pending_ids.py  —
 Sort               scripts/sort_findings.py    —
-Report QA          report-qa-subagent          swe-2-max
+Report QA          report-qa-subagent          swe-2-1-high
 
-Threat model QA runs on `swe-2-max` — the deepest reasoning pass in this run. Even single-component
+Threat model QA runs on `swe-2-1-high` — the deepest reasoning pass in this run. Even single-component
 repositories run one threat-model group; the orchestrator always verifies,
 non-destructively aggregates, and then consolidates the per-group outputs.
 
 ✓ Preflight — guard self-test passed · 14 files · 3 services · 2 projects
 ▸ Scout — scout_repo.py
 ✓ Scout — 14 files categorized · repo-index.json and repo-facts.json written
-▸ Discovery + Data Flow — discovery-subagent (swe-2-max)
+▸ Discovery + Data Flow — discovery-subagent (swe-2-1-high)
 ✓ Discovery + Data Flow — 14 components · 9 entry points · 5 boundaries · 3 secret candidates (1 live) · 11 flows · 4 diagrams · 18 crossings
-▸ Threat Model — threat-model-subagent (swe-2-max)
+▸ Threat Model — threat-model-subagent (swe-2-1-high)
 ✓ Threat Model — 3 groups completed
-▸ Threat Model QA — threat-model-qa-subagent (swe-2-max)
+▸ Threat Model QA — threat-model-qa-subagent (swe-2-1-high)
 ✓ Threat Model QA — 24 findings · C2 H7 M11 L4 · 5 frameworks · 3 groups consolidated
 ✓ Findings delta — 6 new · 16 persisting · 2 resolved · 1 accepted
-▸ Report QA — report-qa-subagent (swe-2-max)
+▸ Report QA — report-qa-subagent (swe-2-1-high)
 ✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
 
 Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-a1b2c3d4.md
 Session: a1b2c3d4 — quote this for a follow-up DFD correction or a comment on a
 specific finding.
-Models used: discovery swe-2-max · dfd swe-2-max · threat-model swe-2-max · threat-model-qa swe-2-max · qa swe-2-max
+Models used: discovery swe-2-1-high · dfd swe-2-1-high · threat-model swe-2-1-high · threat-model-qa swe-2-1-high · qa swe-2-1-high
 Run cost: run /session-stats to see the credits / ACUs this session consumed.
 ```
 
 The banner shows models **as configured** in `agents/*.md`. Each subagent also reports the model that actually generated its response, and the close-out reconciles the two — if a session-level `--model` override superseded a profile, you are told.
 
-The **orchestrator** — the session running the skill — is expected to be a SWE-class model: `skills/review/SKILL.md` declares `model: swe-2-max`, and the banner's `Orchestrator:` line shows the detected `DEVIN_MODEL` value. If your session runs on `adaptive` routing or a low tier anyway, restart it as shown in the session-setup section above; a weak orchestrator has stalled on large parallel subagent batches in the field.
+The **orchestrator** — the session running the skill — is expected to be a SWE-class model: `skills/review/SKILL.md` declares `model: swe-2-1-high`, and the banner's `Orchestrator:` line shows the detected `DEVIN_MODEL` value. If your session runs on `adaptive` routing or a low tier anyway, restart it as shown in the session-setup section above; a weak orchestrator has stalled on large parallel subagent batches in the field.
 
 ## Why the plugin does not print your ACU cost
 
 `/session-stats` (alias `/stats`) is the accurate source, and only you can run it. The CLI exposes no quota or usage API to a skill: there is no `devin usage` command, the session store records context tokens rather than cost, and the transcripts that do carry per-step ACU are not reliably written. The orchestrator is therefore **forbidden from stating or estimating any ACU, credit, or currency figure** — a plugin built on refusing unevidenced claims should not attach a guessed number to its own output. Reasoning in `decisions.md`.
 
-Every shipped profile uses a free SWE-2 family model: discovery, DFD, per-group threat modeling, threat-model QA consolidation and report QA all run on `swe-2-max`; only the `triage` skill runs on `swe-2-flash-max` (interactive responsiveness). No paid model is required. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.
+Every shipped profile uses `swe-2-1-high`: discovery, DFD, per-group threat modeling, threat-model QA consolidation, report QA and the interactive `triage` skill. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.
