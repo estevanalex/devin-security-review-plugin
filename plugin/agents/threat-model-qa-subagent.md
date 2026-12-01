@@ -1,7 +1,7 @@
 ---
 name: threat-model-qa-subagent
 description: Threat model consolidation subagent that reads the non-destructive aggregated per-group threat-model outputs, deduplicates across components, QA-checks references, correlates related findings and refines the final Threat Model section and findings register.
-model: swe-2.1-high
+model: swe-2-1-high
 max-nesting: 0
 allowed-tools:
   - read
