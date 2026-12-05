@@ -49,10 +49,10 @@ devin plugins install "https://github.com/estevanalex/devin-security-review-plug
 This repository's root is the development repository, not the plugin itself — `plugin/` is the installable subdirectory. For local development, from the development repository's root:
 
 ```bash
-devin plugins install ./plugin
+devin plugins install --local ./plugin
 ```
 
-Add `--local` to install on this machine only and `-y` to skip the trust prompt. Verify with:
+Add `-y` to skip the trust prompt. Verify with:
 
 ```bash
 devin plugins info security-architecture-review

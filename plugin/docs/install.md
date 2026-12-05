@@ -104,7 +104,7 @@ The development repository's root is **not** the plugin — it also carries `dec
 For local development, from the repository root:
 
 ```bash
-devin plugins install ./plugin
+devin plugins install --local ./plugin
 ```
 
 A local folder install must use `--local`, which links it on this machine. This is also the fallback when you need to inspect or check out a non-default branch yourself, because the positional `devin plugins install` command accepts no branch selector.
