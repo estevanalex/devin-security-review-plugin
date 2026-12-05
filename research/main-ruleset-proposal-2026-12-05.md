@@ -1,7 +1,7 @@
 # Main branch ruleset proposal
 
 **Date:** 2026-12-05
-**Status:** Agreed — pending validation workflow and manual GitHub plan/ruleset setup
+**Status:** Agreed — validation workflow implemented; green PR verification and manual GitHub plan/ruleset setup pending
 
 ## Agreed design
 
@@ -30,7 +30,7 @@ Until mechanical enforcement exists, all changes go through pull requests as a c
 
 Activation sequence:
 
-1. Add the `validate` workflow.
+1. Add the `validate` workflow. **Done.**
 2. Observe it passing on at least one real pull request.
 3. Copy the exact matrix check names from that green PR.
 4. Manually upgrade GitHub Pro.
