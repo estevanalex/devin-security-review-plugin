@@ -4,9 +4,9 @@ This is the **development repository** for the `security-architecture-review` De
 
 ## Where things live
 
-| Path | What it is | Ships to users? |
+| Path | What it is | Included in an installed plugin? |
 |---|---|---|
-| [`plugin/`](plugin/) | The installable plugin — skills, agent profiles, runtime scripts, bundled reference corpus, and user-facing docs. | **Yes** |
+| [`plugin/`](plugin/) | The installable plugin — skills, agent profiles, runtime scripts, bundled reference corpus, and shipped documentation. | **Yes** |
 | `AGENTS.md` | Devin's session rules for maintaining this repository. | No |
 | `decisions.md` | Append-only engineering decision log. | No |
 | `security-architecture-review-plugin-requirements.md` | The requirements specification — source of truth for what the plugin must do. | No |
@@ -20,15 +20,17 @@ This is the **development repository** for the `security-architecture-review` De
 
 ## Why the split
 
-Until this restructure, `devin plugins install <url>` installed the entire repository root — the plugin ships as a git checkout, with no build or packaging step. Everything above was tracked in the same tree the plugin shipped from, regardless of whether an end user had any use for it. See the directory-split decision in `decisions.md` for the full rationale.
+Until this restructure, `devin plugins install <url>` installed the entire repository root — the git Distribution lanes ship as a checkout, with no installer-run build step. Everything above was tracked in the same tree those lanes shipped from, regardless of whether a Plugin installer had any use for it. See the directory-split decision in `decisions.md` for the full rationale.
 
 ## Installing the plugin
+
+Pinned git is the default recommendation for most Plugin installers. The command below is the floating git Distribution lane — easy, but less controlled because updates re-fetch `main`:
 
 ```bash
 devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"
 ```
 
-See [`plugin/README.md`](plugin/README.md) and [`plugin/docs/install.md`](plugin/docs/install.md) for full installation and usage instructions.
+See [`plugin/README.md`](plugin/README.md) and [`plugin/docs/install.md`](plugin/docs/install.md) for the floating git, pinned git, and zip upload Distribution lanes plus full installation and usage instructions.
 
 ## Contributing
 

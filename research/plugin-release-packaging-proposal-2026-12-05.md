@@ -69,7 +69,7 @@ A release PR contains:
 - release notes at `docs/releases/vX.Y.Z.md`;
 - license changes when applicable.
 
-The changelog remains engineering-facing. Release notes are shorter final-user notes and are reviewable in the release PR rather than written after the fact in the GitHub UI.
+The changelog remains engineering-facing. Release notes are shorter notes for Plugin installers and are reviewable in the release PR rather than written after the fact in the GitHub UI.
 
 ## Release entry point
 
