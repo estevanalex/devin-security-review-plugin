@@ -36,6 +36,8 @@ See [`plugin/README.md`](plugin/README.md) and [`plugin/docs/install.md`](plugin
 
 See [`plugin/docs/extending.md`](plugin/docs/extending.md) for where to add subagents, skills, reference material, and frameworks. Read `AGENTS.md` before making changes — it defines the always-on rules for sessions working in this repository, including the write-scope boundary this plugin itself enforces when reviewing a target repository.
 
+Maintainers cutting a governed release must follow [`docs/release-operations.md`](docs/release-operations.md). That runbook is development-only and is deliberately not duplicated in the shipped plugin documentation.
+
 Before committing, run:
 
 ```bash
