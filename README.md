@@ -12,6 +12,7 @@ This is the **development repository** for the `security-architecture-review` De
 | `security-architecture-review-plugin-requirements.md` | The requirements specification — source of truth for what the plugin must do. | No |
 | `CHANGELOG.md` | Engineering-level change history (mechanism detail, not curated release notes). | No |
 | `evaluation/` | The plugin's own scoring harness and synthetic test-repository corpora. | No |
+| [`research/`](research/) | Maintainer research, review write-ups, and proposals awaiting grilling or decision. | No |
 | `tools/` | Dev-only CLI utilities: the plugin-structure validator (`validate-sec-review-plugin.py`); the evaluation harness (`evaluate.py`, `ci.py`, `materialise_corpus.py`); the synthetic diff-basis preparer (`prepare_diff_basis.py`); the finding-ID stability measurer (`measure_id_stability.py`); and the per-file test runner (`run_tests.py`). | No |
 | `tests/` | Regression tests for the scripts under `plugin/scripts/`. | No |
 | `ROADMAP.md` | Approved improvement plan for the next release — dev-only work items with blocking edges. | No |

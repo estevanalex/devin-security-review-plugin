@@ -1,7 +1,7 @@
-# Change Request — Plugin Quality Improvements from `plugin-qa-improvement-2026-11-20.md`
+# Change Request — Plugin Quality Improvements from `research/plugin-qa-improvement-2026-11-20.md`
 
 **Status:** proposal for approval — no implementation yet
-**Source:** `plugin-qa-improvement-2026-11-20.md` (comparison of `security-review-2026-11-19-b18b63d3.md` vs an independent Devin Security Scan)
+**Source:** `research/plugin-qa-improvement-2026-11-20.md` (comparison of `security-review-2026-11-19-b18b63d3.md` vs an independent Devin Security Scan)
 **Scope:** raises the security-assessment quality of the review pipeline. Every item below is mapped to a gap archetype (G1–G7) and to the concrete plugin files it changes.
 
 ---

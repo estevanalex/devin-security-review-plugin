@@ -2,7 +2,7 @@
 
 ## v0.8.0 — earned enforcement, accounted rejections, and mechanical coverage
 
-An external quality assessment (`plugin-qa-improvement-2026-11-20.md`)
+An external quality assessment (`research/plugin-qa-improvement-2026-11-20.md`)
 exercised the pipeline and found seven gap archetypes sharing one root:
 mechanisms were credited as guarantees, and silent gaps read as clean
 results. This release makes enforcement earned, rejections accounted, and

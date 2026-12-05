@@ -182,7 +182,7 @@ Keep the complete, machine-readable flow inventory and its coverage checks. Expe
 - `evaluation/baseline.json:258-260` says only four of nine corpora have a second run, only one native schema-3.0 run exists, and fresh schema-3.0 runs across the corpora remain outstanding.
 - Some run notes say profiles were emulated and multi-model isolation was not exercised (`evaluation/baseline.json:62,110,130,151`).
 - The baseline's `plugin_version` is `1.0.0` (`evaluation/baseline.json:5`), while the shipped manifest and README say `0.8.0`; confirm whether this field is historical plugin provenance or stale metadata.
-- `plugin-qa-improvement-change-request.md:3` still says “proposal for approval — no implementation yet,” while `decisions.md:1209-1274` records the v0.8.0 implementation of several of its central items (control falsification, flow checks, rejected-chain accounting, coverage tables, and citation quote verification).
+- `research/plugin-qa-improvement-change-request.md:3` still says “proposal for approval — no implementation yet,” while `decisions.md:1209-1274` records the v0.8.0 implementation of several of its central items (control falsification, flow checks, rejected-chain accounting, coverage tables, and citation quote verification).
 - `plugin/skills/review/SKILL.md:316-324` broadly warns that Python `-c` one-liners produce Windows parser/encoding errors; the actual failure depends on quoting and console encoding, not on every `python -c` invocation.
 
 **Proposal**
@@ -232,4 +232,4 @@ Keep the complete, machine-readable flow inventory and its coverage checks. Expe
 
 ## Files reviewed
 
-`plugin/skills/`, `plugin/agents/`, `plugin/references/`, `plugin/docs/`, `plugin/README.md`, `plugin/.devin-plugin/plugin.json`, `security-architecture-review-plugin-requirements.md`, `decisions.md`, `evaluation/README.md`, `evaluation/baseline.json`, `plugin-qa-improvement-2026-11-20.md`, `plugin-qa-improvement-change-request.md`, and `AGENTS.md`.
+`plugin/skills/`, `plugin/agents/`, `plugin/references/`, `plugin/docs/`, `plugin/README.md`, `plugin/.devin-plugin/plugin.json`, `security-architecture-review-plugin-requirements.md`, `decisions.md`, `evaluation/README.md`, `evaluation/baseline.json`, `research/plugin-qa-improvement-2026-11-20.md`, `research/plugin-qa-improvement-change-request.md`, and `AGENTS.md`.

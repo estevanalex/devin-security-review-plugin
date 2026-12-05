@@ -1208,7 +1208,7 @@ Decisions:
 
 ### 32. Earned enforcement, accounted rejections, and mechanical coverage (v0.8.0)
 
-An external quality review (`plugin-qa-improvement-2026-11-20.md`) exercised
+An external quality review (`research/plugin-qa-improvement-2026-11-20.md`) exercised
 the pipeline against a real repository and found seven gap archetypes that
 shared one root: mechanisms were credited as guarantees, and silent gaps
 read as clean results. Decisions:
