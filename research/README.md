@@ -30,5 +30,5 @@ For new documents, use `<topic>-<YYYY-MM-DD>.md`. If several documents cover the
 | [`plugin-instruction-review-proposal-2026-12-05.md`](plugin-instruction-review-proposal-2026-12-05.md) | Proposal for maintainer review and grilling; no runtime behavior changed |
 | [`plugin-qa-improvement-2026-11-20.md`](plugin-qa-improvement-2026-11-20.md) | Source analysis of quality/coverage gap archetypes |
 | [`plugin-qa-improvement-change-request.md`](plugin-qa-improvement-change-request.md) | Historical change request; reconcile its status before reusing it |
-| [`main-ruleset-proposal-2026-12-05.md`](main-ruleset-proposal-2026-12-05.md) | Agreed lightweight protection rules for `main`; implementation pending |
+| [`main-ruleset-proposal-2026-12-05.md`](main-ruleset-proposal-2026-12-05.md) | Agreed lightweight protection rules for `main`; validation workflow implemented, activation pending |
 | [`plugin-release-packaging-proposal-2026-12-05.md`](plugin-release-packaging-proposal-2026-12-05.md) | Draft release, tagging, and packaging flow for final users |
