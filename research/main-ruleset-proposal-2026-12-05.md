@@ -1,7 +1,7 @@
 # Main branch ruleset proposal
 
 **Date:** 2026-12-05
-**Status:** Agreed — validation workflow implemented and proven on a real PR; manual GitHub plan/ruleset setup pending
+**Status:** Implemented — `protect-main` is active as repository ruleset `28807928`
 
 ## Agreed design
 
@@ -24,17 +24,17 @@ Use a GitHub branch ruleset rather than classic branch protection. Rulesets are 
 
 ## Enforcement path and sequence
 
-The repository stays private. Upgrading to GitHub Pro is the preferred enforcement path; making the repository public is a separate distribution and licensing decision and should not be made merely to unlock rulesets.
+The original enforcement path was to keep the repository private and upgrade to GitHub Pro. The maintainer ultimately made the repository public instead, which unlocked rulesets without the plan upgrade. Repository visibility and licensing remain distribution decisions outside this proposal.
 
-Until mechanical enforcement exists, all changes go through pull requests as a convention.
+Before mechanical enforcement existed, all changes used pull requests as a convention. Now the ruleset enforces that flow mechanically.
 
 Activation sequence:
 
 1. Add the `validate` workflow. **Done.**
 2. Observe it passing on at least one real pull request. **Done in PR #42.**
 3. Copy the exact matrix check names from that green PR. **Done: `validate (ubuntu-latest)` and `validate (windows-latest)`.**
-4. Manually upgrade GitHub Pro.
-5. Create and activate `protect-main` with the agreed rules and the two exact required check names.
+4. Manually upgrade GitHub Pro. **Superseded: the repository was made public instead.**
+5. Create and activate `protect-main` with the agreed rules and the two exact required check names. **Done: ruleset `28807928` is active.**
 
 ## Validation workflow decision
 
@@ -56,11 +56,11 @@ Required status checks do not support matrix wildcards, so the exact names matte
 - Tag protection. Release-tag immutability belongs with [`plugin-release-packaging-proposal-2026-12-05.md`](plugin-release-packaging-proposal-2026-12-05.md), not this proposal.
 - Repository visibility and licensing. Those are distribution decisions, not branch-protection decisions.
 
-## Setup once available
+## Activated configuration
 
-GitHub UI path: **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
+GitHub UI path: **Settings → Rules → Rulesets → `protect-main`**.
 
-Configuration:
+Verified readback:
 
 - **Name:** `protect-main`
 - **Enforcement status:** Active
