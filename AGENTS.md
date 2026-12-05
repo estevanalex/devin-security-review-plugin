@@ -37,3 +37,17 @@ Do not add or duplicate runtime guardrails here. If you need to change how the p
 | Default to full coverage / when `sampled` is allowed | `plugin/skills/review/SKILL.md`, `plugin/scripts/preflight.py` |
 
 For the user-facing description of what the plugin is, see `plugin/README.md`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as GitHub issues for `estevanalex/devin-security-review-plugin`; use `gh`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Triage uses the default canonical label strings `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context domain docs: `GLOSSARY.md` at the repo root and ADRs under `docs/adr/`. See `docs/agents/domain.md`.
