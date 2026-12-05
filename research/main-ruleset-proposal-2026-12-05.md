@@ -1,7 +1,7 @@
 # Main branch ruleset proposal
 
 **Date:** 2026-12-05
-**Status:** Agreed — validation workflow implemented; green PR verification and manual GitHub plan/ruleset setup pending
+**Status:** Agreed — validation workflow implemented and proven on a real PR; manual GitHub plan/ruleset setup pending
 
 ## Agreed design
 
@@ -31,8 +31,8 @@ Until mechanical enforcement exists, all changes go through pull requests as a c
 Activation sequence:
 
 1. Add the `validate` workflow. **Done.**
-2. Observe it passing on at least one real pull request.
-3. Copy the exact matrix check names from that green PR.
+2. Observe it passing on at least one real pull request. **Done in PR #42.**
+3. Copy the exact matrix check names from that green PR. **Done: `validate (ubuntu-latest)` and `validate (windows-latest)`.**
 4. Manually upgrade GitHub Pro.
 5. Create and activate `protect-main` with the agreed rules and the two exact required check names.
 
@@ -44,7 +44,7 @@ Add a `validate` workflow before enforcing the ruleset:
 - **Platforms:** Ubuntu and Windows.
 - **Python:** 3.10 on both platforms, matching the documented minimum supported version.
 - **Command:** `python tools/validate-sec-review-plugin.py`.
-- **Required checks:** the two concrete matrix check names, copied exactly from the first green PR. Do not add a separate aggregate job; with only two platforms, direct required checks are simpler.
+- **Required checks:** `validate (ubuntu-latest)` and `validate (windows-latest)`. Do not add a separate aggregate job; with only two platforms, direct required checks are simpler.
 
 Required status checks do not support matrix wildcards, so the exact names matter. If the workflow or job names change, update the ruleset at the same time.
 
