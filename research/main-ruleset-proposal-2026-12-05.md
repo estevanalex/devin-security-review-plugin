@@ -1,49 +1,69 @@
 # Main branch ruleset proposal
 
 **Date:** 2026-12-05
-**Status:** Draft — for grilling; not enforced
+**Status:** Agreed — pending validation workflow and manual GitHub plan/ruleset setup
 
-## Recommendation
+## Agreed design
 
-Create one lightweight branch ruleset named `protect-main` targeting the default branch `main`:
+Create one GitHub branch ruleset named `protect-main` targeting the default branch `main`.
 
-| Setting | Proposed value | Why |
+| Setting | Decision | Reason |
 |---|---|---|
-| Require a pull request before merging | **On** | Prevents direct pushes while preserving self-merge PRs |
-| Required approvals | **0 while solo**; raise to 1 when regular collaborators join | Keeps the rule lightweight for a maintainer-only repo |
-| Require status checks | **`validate` after CI exists** | Makes the repository validator a merge gate rather than a memory |
-| Require branches to be up to date | **Off initially** | Avoids needless rebase churn in a low-contention repo |
+| Require a pull request before merging | **On** | Mechanically prevents direct pushes while preserving self-merge PRs |
+| Required approvals | **0 while there is only one active maintainer** | Keeps the protection lightweight without impossible review friction |
+| Approval escalation trigger | Raise to 1 when another active maintainer with write access can review or merge | External contributors alone do not count; a maintainer already controls whether their PRs merge |
+| Require status checks | **On once `validate` is proven** | Makes repository validation a hard gate rather than a memory |
+| Require branches to be up to date | **Off initially** | Avoids needless rebase churn in a low-contention repository |
 | Block force pushes | **On** | Protects release and review history |
 | Block deletions | **On** | Protects the default branch |
-| Require linear history | Optional | Enable only if squash/rebase merging becomes the stated convention |
-| Require signed commits | **Off initially** | Useful later, but too much setup for the first ruleset |
-| Bypass list | **Empty** | Avoids an accidental direct-push escape hatch; add an emergency actor only deliberately |
+| Require linear history | **Off initially** | Do not encode merge shape before choosing a merge convention |
+| Require signed commits | **Off initially** | Useful later, but not part of the lightweight first ruleset |
+| Bypass list | **Empty initially** | Even urgent hotfixes go through PRs; no accidental direct-push escape hatch |
 
-If using classic branch protection instead of rulesets, use the same posture: require a pull request, do not require approvals while solo, and explicitly disallow bypassing the settings. Classic protection already treats force pushes and deletions as restricted unless bypassed.
+Use a GitHub branch ruleset rather than classic branch protection. Rulesets are the current model, make bypass behavior explicit, and avoid splitting policy across two systems.
 
-## Current constraint
+## Enforcement path and sequence
 
-This repository is private on a plan that does not expose branch protection/ruleset configuration: the GitHub API returned `Upgrade to GitHub Pro or make this repository public to enable this feature` for both rulesets and branch protection. The choices are:
+The repository stays private. Upgrading to GitHub Pro is the preferred enforcement path; making the repository public is a separate distribution and licensing decision and should not be made merely to unlock rulesets.
 
-1. upgrade the plan and enforce the ruleset privately;
-2. make the repository public and enforce it on the free plan; or
-3. keep PR-only movement as convention until one of the first two is acceptable.
+Until mechanical enforcement exists, all changes go through pull requests as a convention.
+
+Activation sequence:
+
+1. Add the `validate` workflow.
+2. Observe it passing on at least one real pull request.
+3. Copy the exact matrix check names from that green PR.
+4. Manually upgrade GitHub Pro.
+5. Create and activate `protect-main` with the agreed rules and the two exact required check names.
+
+## Validation workflow decision
+
+Add a `validate` workflow before enforcing the ruleset:
+
+- **Triggers:** pull requests targeting `main`, pushes to `main`, and manual dispatch.
+- **Platforms:** Ubuntu and Windows.
+- **Python:** 3.10 on both platforms, matching the documented minimum supported version.
+- **Command:** `python tools/validate-sec-review-plugin.py`.
+- **Required checks:** the two concrete matrix check names, copied exactly from the first green PR. Do not add a separate aggregate job; with only two platforms, direct required checks are simpler.
+
+Required status checks do not support matrix wildcards, so the exact names matter. If the workflow or job names change, update the ruleset at the same time.
+
+## Deferred or out of scope
+
+- Linear-history enforcement, pending an explicit merge convention.
+- Signed commits.
+- A break-glass bypass actor. If one is ever added, prefer pull-request-only bypass over unrestricted direct-push bypass.
+- Tag protection. Release-tag immutability belongs with [`plugin-release-packaging-proposal-2026-12-05.md`](plugin-release-packaging-proposal-2026-12-05.md), not this proposal.
+- Repository visibility and licensing. Those are distribution decisions, not branch-protection decisions.
 
 ## Setup once available
 
 GitHub UI path: **Settings → Rules → Rulesets → New ruleset → New branch ruleset**.
 
-Suggested initial configuration:
+Configuration:
 
 - **Name:** `protect-main`
 - **Enforcement status:** Active
 - **Target branches:** default branch (`main`)
 - **Bypass actors:** none
-- **Rules:** pull request required; `validate` status check once present; block force pushes; block deletions
-
-## Questions to grill
-
-1. Is zero approval enough protection for a solo repository, or should every change require a second reviewer even when that slows maintenance?
-2. Should there be an emergency bypass actor? If yes, prefer **for pull requests only** over unrestricted direct-push bypass.
-3. Should the required `validate` check run on Ubuntu only, or on Ubuntu plus Windows because this plugin documents Windows-specific behavior?
-4. Should linear history be required now, or only after the merge convention is documented?
+- **Rules:** pull request required with zero approvals; the two proven `validate` matrix checks required; block force pushes; block deletions
