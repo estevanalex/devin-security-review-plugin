@@ -1,76 +1,167 @@
 # Plugin release and packaging proposal
 
 **Date:** 2026-12-05
-**Status:** Draft — for grilling; no release automation implemented yet
+**Status:** Agreed — implementation pending
 
-## Recommendation
+## Agreed distribution model
 
-Keep `plugin/` as the single source of truth and add a lightweight release ritual: release PR → protected merge to `main` → version tag → GitHub Release → zipped plugin asset.
+Keep `plugin/` as the single source of truth and add a lightweight, governed release system. The repository is intentionally public, and `main` always represents the latest stable plugin source. There is no separate development branch.
 
-This preserves the current simple install path while giving final users three deliberate consumption modes:
+A **Plugin installer** is a person or organization that installs, pins, or upgrades the plugin. A **Distribution lane** is one of the three supported ways such an installer obtains and updates the plugin:
 
-| Lane | User behavior | Update behavior |
-|---|---|---|
-| Latest from git | `devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"` | Tracks the repository default branch when updated |
-| Pinned organizational install | Depend on the `git-subdir` source with a `sha` or release `ref` in a meta-plugin or managed manifest | Changes only when the pin is edited |
-| Uploaded zip | Upload the release zip through Devin Customize | No automatic update; each upload is deliberate |
+| Distribution lane | Installer behavior | Update behavior | Recommendation |
+|---|---|---|---|
+| Floating git | `devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"` | Tracks the repository default branch when updated | Easy but less controlled |
+| Pinned git | Depend on the `git-subdir` source with a release `ref` or full `sha` | Changes only when the pin is edited | Default recommendation for most Plugin installers |
+| Zip upload | Upload the release zip through Devin Customize | No automatic update; each upload is deliberate | Deliberate organizational lane |
 
-Devin's plugin dependency forms support `sha` pins and floating `ref` values for object-form `git-subdir` sources. A pinned organizational dependency would look like:
+Use a full commit `sha` for managed organizational installations that must never move. Tags are the normal human-friendly pin. Example object-form dependency:
 
 ```json
 {
   "source": "git-subdir",
   "url": "https://github.com/estevanalex/devin-security-review-plugin.git",
   "path": "plugin",
-  "ref": "v0.8.0"
+  "ref": "v0.8.1"
 }
 ```
 
-Use a full commit `sha` instead of `ref` when the deployment must never move.
+## Versioning and release identity
 
-## Proposed release process
+Releases use semantic versions and tags named exactly `vX.Y.Z`. Even during `0.x`, use predictable intent: patch for fixes, minor for backward-compatible capability, and carefully document any breaking change.
 
-1. **Open a release PR.** Bump `plugin/.devin-plugin/plugin.json`, every `plugin/skills/*/SKILL.md` version field, and user-facing version references together. Update `CHANGELOG.md` with engineering detail and write shorter user-facing release notes.
-2. **Validate.** Require `python tools/validate-sec-review-plugin.py` locally and, once CI exists, as the `validate` status check.
-3. **Merge through the protected `main` flow.** Treat `main` as the latest stable plugin source; do not merge release-incomplete version bumps.
-4. **Tag the merge commit** as `vX.Y.Z` and push the tag.
-5. **Package the plugin.** Produce `security-architecture-review-vX.Y.Z.zip` from the contents of `plugin/` so `.devin-plugin/plugin.json` is at the zip root. Do not package the repository root: it contains development-only files.
-6. **Create the GitHub Release** for that tag with curated final-user notes and the zip asset.
-7. **Smoke-test the package.** Unzip to a temporary directory, run `devin plugins install --local <unzipped-plugin>`, verify `devin plugins info security-architecture-review`, then remove the local test install.
+The first governed release will be `v0.8.1`, not a retroactive `v0.8.0`, because plugin code changed after the `0.8.0` version bump.
 
-## Suggested automation shape
+Every user-facing release is one complete unit:
 
-Two small workflows are enough:
+1. maintainer-authored release PR;
+2. synchronized version bumps;
+3. MIT license update;
+4. changelog entry;
+5. release notes;
+6. protected merge to `main`;
+7. annotated `vX.Y.Z` tag;
+8. GitHub Release;
+9. deterministic zip asset;
+10. SHA-256 checksum asset.
 
-```text
-validate.yml
-  on: pull_request, push to main
-  run: python tools/validate-sec-review-plugin.py
+Partial releases are treated as process failures, not as valid shortcuts.
 
-release.yml
-  on: pushed tag matching v*
-  run:
-    validate
-    zip plugin/ with .devin-plugin/plugin.json at zip root
-    create or update the GitHub Release asset
-```
+## License decision
 
-Keep the packaging step simple and deterministic. A Python zip script is preferable to shell-specific zip commands because this repository is maintained on Windows as well as Unix-like systems.
+Use the MIT License before the first governed release. The source tree carries both:
 
-## Distribution decision
+- root `LICENSE`, so GitHub and repository visitors can detect it; and
+- `plugin/LICENSE`, so the packaged zip naturally carries the license.
 
-The lightest support model is:
+Release validation requires the two files to remain byte-identical. The manifest license changes from `UNLICENSED` to `MIT` in the same `v0.8.1` release PR.
 
-- **`main` is latest stable.** Because git installs track the default branch, only merge code that is safe for users who update.
-- **Tags are immutable evidence.** Every user-facing release gets a `vX.Y.Z` tag and GitHub Release notes.
-- **Zip assets are controlled installs.** Use them for users or organizations that want deliberate upgrades rather than floating git updates.
-- **Optional Devin upload API later.** Devin also supports organization/enterprise plugin uploads from CI. Consider that only if this plugin becomes a managed organizational plugin; it requires `DEVIN_ORG_ID` and `DEVIN_API_KEY` secret handling.
+## Release preparation
 
-## Questions to grill
+Release preparation remains maintainer-authored. Automation packages and publishes; it does not decide versions, invent release notes, or classify changes.
 
-1. Should `main` always represent latest stable, or does this repository need a separate development branch despite the extra complexity?
-2. Is a GitHub Release zip enough for final users, or should the release workflow publish through Devin's organization/enterprise upload API?
-3. Should the plugin remain private, become public, or be prepared for a marketplace-style distribution lane?
-4. The manifest currently says `license: "UNLICENSED"`. What license is appropriate before broader final-user distribution?
-5. Should `validate` run on one platform or a small Ubuntu/Windows matrix before release?
-6. Are tags enough immutability, or should the documentation recommend full-SHA pins for managed installations?
+A release PR contains:
+
+- the version bump in `plugin/.devin-plugin/plugin.json`;
+- matching version fields in every `plugin/skills/*/SKILL.md`;
+- user-facing version reference updates;
+- a top-level `CHANGELOG.md` entry beginning `## vX.Y.Z`;
+- release notes at `docs/releases/vX.Y.Z.md`;
+- license changes when applicable.
+
+The changelog remains engineering-facing. Release notes are shorter final-user notes and are reviewable in the release PR rather than written after the fact in the GitHub UI.
+
+## Release entry point
+
+The normal release entry point is manual `workflow_dispatch`, not pushing a tag. This corrects the earlier tag-triggered design.
+
+Reason: release tags are immutable. If validation ran only after a tag push, a validation failure could leave a bad tag that could not be moved or deleted. Manual dispatch validates everything first and creates the tag only after deterministic checks pass.
+
+Release dispatch requires a `version` input. The workflow fails unless it exactly matches the plugin manifest version. The workflow always releases the current head of protected `main`; it does not accept an arbitrary commit input.
+
+## Release workflow contract
+
+The release workflow runs on Ubuntu only. Packaging is platform-independent; the existing Ubuntu/Windows `validate` matrix remains responsible for platform coverage.
+
+Workflow order:
+
+1. check out the current head of `main`;
+2. validate the repository with `python tools/validate-sec-review-plugin.py`;
+3. validate release identity;
+4. build the deterministic zip and checksum;
+5. verify license inclusion;
+6. create the annotated tag;
+7. create or update the GitHub Release and upload assets.
+
+Everything deterministic happens before tag creation. Tag creation is the first irreversible step.
+
+Release identity validation fails unless all of these agree:
+
+- dispatch input version;
+- `vX.Y.Z` tag name;
+- plugin manifest version;
+- skill versions;
+- user-facing version references;
+- top-level changelog entry;
+- `docs/releases/vX.Y.Z.md` release-notes document.
+
+The workflow uses a single release concurrency group so two release runs cannot interleave. It uses only the GitHub permissions needed for tagging and releasing, expected to be `contents: write`. It uses no Devin credentials or organization secrets.
+
+## Tag behavior
+
+The workflow creates annotated tags, not lightweight tags. Tag names must exactly match `vX.Y.Z`; prefixes, suffixes, prerelease markers, and freeform names are unsupported.
+
+If a run is retried and the tag already exists, the workflow continues only when the tag points to the exact expected `main` commit. If it points anywhere else, the workflow fails. Retries may repair missing or partial release assets, but must never move or mutate a tag.
+
+## Packaging contract
+
+The packaging implementation lives in development-only tooling as `tools/build_release.py`; it is not shipped inside `plugin/`.
+
+The tool exposes one high-level command that validates release identity, builds the zip, and writes the checksum. It produces:
+
+- `security-architecture-review-vX.Y.Z.zip`
+- `security-architecture-review-vX.Y.Z.zip.sha256`
+
+The zip contains the contents of `plugin/` with `.devin-plugin/plugin.json` at the zip root. It never packages the repository root or development-only files. Hidden plugin files, including `.devin-plugin/`, are included.
+
+Zip output is deterministic in the glossary sense: files are written in sorted order with normalized timestamps so identical plugin contents produce byte-identical zip output.
+
+CI performs deterministic package validation. The live Devin CLI smoke test remains a manual maintainer checklist item because it depends on local CLI/authentication state:
+
+1. unzip the release asset to a temporary directory;
+2. run `devin plugins install --local <unzipped-plugin>`;
+3. verify `devin plugins info security-architecture-review`;
+4. remove the local test install.
+
+## Tag protection
+
+Before the first release, an operator creates and activates a tag ruleset named `protect-release-tags` with:
+
+- target: tag;
+- refs: `refs/tags/v*`;
+- enforcement: active;
+- bypass actors: none;
+- rules: restrict updates and restrict deletions.
+
+Tag creation is not restricted. Restricting creation with an empty bypass list would prevent anyone from cutting a release. Once created, a release tag cannot move or disappear.
+
+This ruleset is operator-controlled repository governance. The release workflow documents and expects it but does not try to create, edit, or verify it through additional API permissions.
+
+## Implementation sequence
+
+1. Implement release packaging validation/tooling and the manual-dispatch release workflow through a normal PR.
+2. Update installer-facing documentation for the three distribution lanes.
+3. Activate `protect-release-tags` before the first release.
+4. Open the separate `v0.8.1` release PR with license, versions, changelog, and release notes.
+5. Merge the release PR through protected `main`.
+6. Manually dispatch the release workflow for `0.8.1`.
+7. Perform the manual Devin CLI smoke test against the produced zip.
+
+## Deferred or out of scope
+
+- Devin organization/enterprise upload API publishing. That API accepts a JSON file listing rather than the zip and requires `DEVIN_ORG_ID` plus `DEVIN_API_KEY` secret handling.
+- Marketplace submission.
+- Alpha, beta, release-candidate, and nightly release lanes.
+- Signing, SLSA provenance, and cosign-style attestations.
+- Automated version selection or generated release notes.
+- A separate development branch.

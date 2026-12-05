@@ -108,6 +108,19 @@ review needs — recorded, never silently worked around.
 **Greenfield control**:
 A mitigation flagged because no existing repo pattern exists to extend.
 
+## Distribution vocabulary
+
+**Plugin installer**:
+A person or organization that installs, pins, or upgrades the plugin.
+Distinct from a report reader, who consumes review output, and a consumer,
+which is a downstream process reading plugin artifacts programmatically.
+_Avoid_: final user, user, consumer
+
+**Distribution lane**:
+A supported way for a plugin installer to obtain and update the plugin:
+floating git, pinned git, or zip upload.
+_Avoid_: channel, release track
+
 ## Risk and assessment vocabulary
 
 **Risk rating**:
