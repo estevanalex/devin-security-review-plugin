@@ -1,7 +1,7 @@
 # Plugin release and packaging proposal
 
 **Date:** 2026-12-05
-**Status:** Agreed — implementation pending
+**Status:** Partially implemented — release machinery merged in PR #50; tag protection and first `v0.8.1` release pending
 
 ## Agreed distribution model
 
@@ -149,13 +149,13 @@ This ruleset is operator-controlled repository governance. The release workflow 
 
 ## Implementation sequence
 
-1. Implement release packaging validation/tooling and the manual-dispatch release workflow through a normal PR.
-2. Update installer-facing documentation for the three distribution lanes.
-3. Activate `protect-release-tags` before the first release.
-4. Open the separate `v0.8.1` release PR with license, versions, changelog, and release notes.
-5. Merge the release PR through protected `main`.
-6. Manually dispatch the release workflow for `0.8.1`.
-7. Perform the manual Devin CLI smoke test against the produced zip.
+1. Implement release packaging validation/tooling and the manual-dispatch release workflow through a normal PR. **Done in PR #50.**
+2. Update installer-facing documentation for the three distribution lanes. **Done in PR #50.**
+3. Activate `protect-release-tags` before the first release. **Pending.**
+4. Open the separate `v0.8.1` release PR with license, versions, changelog, and release notes. **Pending.**
+5. Merge the release PR through protected `main`. **Pending.**
+6. Manually dispatch the release workflow for `0.8.1`. **Pending.**
+7. Perform the manual Devin CLI smoke test against the produced zip. **Pending.**
 
 ## Deferred or out of scope
 
