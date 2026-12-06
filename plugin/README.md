@@ -34,11 +34,13 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 
 - Security architects and AppSec reviewers needing a repeatable first-pass architecture review.
 - Engineering teams who want to self-assess design before release or after a significant change.
-- Compliance and audit consumers who need a structured, version-controlled artifact.
+- Compliance and audit Report readers who need a structured, version-controlled artifact.
 
 ## Quick install
 
 Prerequisites: Python 3.10+ on `PATH` as `python`, a Git target repository, and (on Windows) symlink privileges.
+
+Pinned git is the default recommendation for most Plugin installers. The command below is the floating git Distribution lane — easy, but less controlled because updates re-fetch `main`:
 
 ```bash
 devin plugins install "https://github.com/estevanalex/devin-security-review-plugin#plugin"
@@ -47,16 +49,16 @@ devin plugins install "https://github.com/estevanalex/devin-security-review-plug
 This repository's root is the development repository, not the plugin itself — `plugin/` is the installable subdirectory. For local development, from the development repository's root:
 
 ```bash
-devin plugins install ./plugin
+devin plugins install --local ./plugin
 ```
 
-Add `--local` to install on this machine only and `-y` to skip the trust prompt. Verify with:
+Add `-y` to skip the trust prompt. Verify with:
 
 ```bash
 devin plugins info security-architecture-review
 ```
 
-See [`docs/install.md`](docs/install.md) for Windows symlink instructions, `python3` interpreters and other setup details.
+See [`docs/install.md`](docs/install.md) for all three Distribution lanes — floating git, pinned git, and zip upload — plus Windows symlink instructions, `python3` interpreters, how to check whether release artifacts exist, and other setup details.
 
 ## Quick usage
 
@@ -113,7 +115,7 @@ See [`docs/extending.md`](docs/extending.md) for the full contributor guide.
 ## Further reading
 
 - [`docs/index.md`](docs/index.md) — documentation index
-- [`docs/install.md`](docs/install.md) — prerequisites and installation
+- [`docs/install.md`](docs/install.md) — prerequisites, Distribution lanes and installation
 - [`docs/usage.md`](docs/usage.md) — commands, flags and console output
 - [`docs/output-and-artifacts.md`](docs/output-and-artifacts.md) — generated files and report structure
 - [`docs/plugin-structure.md`](docs/plugin-structure.md) — subagents, pipeline and scripts

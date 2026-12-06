@@ -1,0 +1,150 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version in X.Y.Z form (no v prefix)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      TAG: v${{ inputs.version }}
+      ZIP_PATH: dist/security-architecture-review-v${{ inputs.version }}.zip
+      CHECKSUM_PATH: dist/security-architecture-review-v${{ inputs.version }}.zip.sha256
+      NOTES_PATH: docs/releases/v${{ inputs.version }}.md
+    steps:
+      - name: Require dispatch from main
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          if [[ "$DISPATCH_REF" != "refs/heads/main" ]]; then
+            echo "release workflow must be dispatched from main; got $DISPATCH_REF" >&2
+            exit 1
+          fi
+
+      - name: Validate version input shape
+        run: |
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "version input '$VERSION' must be a semantic version in X.Y.Z form (no leading zeros, v prefix, prerelease, or build metadata)" >&2
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Run repository validation
+        run: python tools/validate-sec-review-plugin.py
+
+      - name: Build deterministic release artifacts
+        run: python tools/build_release.py --version "$VERSION" --output-dir dist
+
+      - name: Verify release artifacts
+        run: |
+          set -euo pipefail
+          test -s "$ZIP_PATH"
+          test -s "$CHECKSUM_PATH"
+          python - "$ZIP_PATH" <<'PY'
+          import sys
+          import zipfile
+
+          zip_path = sys.argv[1]
+          with zipfile.ZipFile(zip_path) as archive:
+              names = set(archive.namelist())
+          if "LICENSE" not in names:
+              raise SystemExit(f"release zip is missing LICENSE: {zip_path}")
+          print(f"verified LICENSE in {zip_path}")
+          PY
+
+      - name: Verify expected main commit
+        id: commit
+        run: |
+          set -euo pipefail
+          expected_commit="$(git rev-parse --verify HEAD)"
+          remote_main="$(git ls-remote origin refs/heads/main | awk 'NR == 1 {print $1}')"
+          if [[ -z "$remote_main" ]]; then
+            echo "could not resolve remote refs/heads/main" >&2
+            exit 1
+          fi
+          if [[ "$remote_main" != "$expected_commit" ]]; then
+            echo "main advanced during this run: checked out $expected_commit but remote main is $remote_main" >&2
+            exit 1
+          fi
+          echo "sha=$expected_commit" >> "$GITHUB_OUTPUT"
+
+      - name: Check existing release tag
+        id: tag
+        env:
+          EXPECTED_COMMIT: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          refs="$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          if [[ -z "$refs" ]]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "no existing $TAG tag; will create an annotated tag"
+            exit 0
+          fi
+
+          tag_target="$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$TAG^{}" '$2 == ref {print $1}')"
+          if [[ -z "$tag_target" ]]; then
+            echo "existing $TAG is not an annotated tag; refusing to replace or reuse it" >&2
+            exit 1
+          fi
+          if [[ "$tag_target" != "$EXPECTED_COMMIT" ]]; then
+            echo "existing $TAG points at $tag_target, not expected main commit $EXPECTED_COMMIT" >&2
+            exit 1
+          fi
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "existing annotated $TAG points at the expected commit; reusing it without mutation"
+
+      - name: Create annotated release tag
+        if: steps.tag.outputs.exists == 'false'
+        env:
+          EXPECTED_COMMIT: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG" "$EXPECTED_COMMIT"
+          git push origin "refs/tags/$TAG:refs/tags/$TAG"
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" \
+              --title "$TAG" \
+              --notes-file "$NOTES_PATH" \
+              --verify-tag
+          else
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes-file "$NOTES_PATH" \
+              --verify-tag \
+              --draft
+          fi
+          gh release upload "$TAG" "$ZIP_PATH" "$CHECKSUM_PATH" --clobber
+          gh release edit "$TAG" --draft=false --prerelease=false

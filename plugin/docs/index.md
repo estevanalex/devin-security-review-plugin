@@ -2,7 +2,7 @@
 
 This folder contains the detailed documentation for the `security-architecture-review` plugin. The top-level `README.md` is the concise landing page; these files expand on each area.
 
-- [`install.md`](install.md) — prerequisites, Windows symlink privileges, `python` vs `python3`, and install verification.
+- [`install.md`](install.md) — prerequisites, the floating git/pinned git/zip upload Distribution lanes, Windows symlink privileges, `python` vs `python3`, and install verification.
 - [`usage.md`](usage.md) — command reference, flags, the `triage` skill, console output and cost guidance.
 - [`output-and-artifacts.md`](output-and-artifacts.md) — report sections, `findings.json`, `.work/` contents, triage baseline and DFD corrections.
 - [`plugin-structure.md`](plugin-structure.md) — the four analysis subagents plus QA, pipeline and bundled Python scripts.
