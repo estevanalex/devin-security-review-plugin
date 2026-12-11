@@ -16,8 +16,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  codeql:
+    name: codeql
+    uses: ./.github/workflows/codeql.yml
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
   release:
     name: release
+    needs: codeql
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

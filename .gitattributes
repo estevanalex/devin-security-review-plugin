@@ -1,0 +1,6 @@
+# Evaluation corpora are fixture repositories checked in as test data for the
+# review pipeline. Marking them vendored/generated keeps GitHub's dependency
+# graph (and therefore Dependabot alerts) and language statistics from
+# treating their manifests as project source.
+evaluation/corpora/** linguist-vendored
+evaluation/corpora/** linguist-generated
