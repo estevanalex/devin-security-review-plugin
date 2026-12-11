@@ -62,6 +62,11 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# Sibling module: the frontmatter pin/clear helpers shared by
+# `init --subagent-model` / `init --orchestrator-model` and the
+# `set_subagent_model` maintenance command.
+import set_subagent_model as ssm
+
 STATE_NAME = "driver-state.json"
 STATE_VERSION = 1
 
@@ -74,12 +79,31 @@ DEFAULT_MODEL_PRESET = "swe-2-high"
 MODEL_PRESET_SUFFIXES = {
     "swe-2-high": "",
     "swe-2-medium": "-medium",
-    # "auto" profiles pin no `model:` — they resolve to the session's default
-    # subagent model (the user's agent.subagent_model config, else the team's
-    # admin-pinned or router-selected default). This is how a user runs the
-    # specialists on any model their org allows without a per-model profile.
+    # "auto" profiles carry whatever model the user pinned with
+    # `init --subagent-model` / `set_subagent_model.py`; unpinned they resolve
+    # to the session's default subagent model (the user's
+    # agent.subagent_model config, else the team's admin-pinned or
+    # router-selected default). This is how a user runs the specialists on
+    # any model their org allows without a per-model profile.
     "auto": "-auto",
 }
+
+# The four specialist roles, in pipeline order — derived from the auto
+# profile names (strip the "-auto" suffix).
+SPECIALIST_ROLES = tuple(n[:-5] for n in ssm.AUTO_PROFILES)
+
+# Per-role init flags: --model-<phase> selects a preset name or any model
+# alias for that one specialist.
+ROLE_MODEL_ARGS = {
+    "model_discovery": "discovery-subagent",
+    "model_threat_model": "threat-model-subagent",
+    "model_threat_model_qa": "threat-model-qa-subagent",
+    "model_report_qa": "report-qa-subagent",
+}
+
+# `init --orchestrator-model` writes this file's `model:` frontmatter line;
+# "auto" removes it so the skill inherits the session's /model selection.
+REVIEW_SKILL = Path("skills") / "review" / "SKILL.md"
 
 # -- emit / io -----------------------------------------------------------------
 
@@ -148,11 +172,16 @@ def _agent_model(plugin_root: str, profile: str) -> str | None:
 
 
 def _agent_profile(state: dict, role: str) -> str:
-    """Resolve a role to its pre-shipped profile for the selected model preset."""
-    preset = state["config"].get("model_preset", DEFAULT_MODEL_PRESET)
-    if preset not in MODEL_PRESET_SUFFIXES:
-        raise ValueError(f"unsupported model preset: {preset}")
-    return role + MODEL_PRESET_SUFFIXES[preset]
+    """Resolve a role to its pre-shipped profile: a per-role override wins,
+    else the run's model preset. A preset name maps to the shipped variant;
+    any other value is a model alias pinned into the role's -auto profile
+    at init."""
+    overrides = state["config"].get("subagent_models") or {}
+    selected = overrides.get(role) or \
+        state["config"].get("model_preset", DEFAULT_MODEL_PRESET)
+    if selected in MODEL_PRESET_SUFFIXES:
+        return role + MODEL_PRESET_SUFFIXES[selected]
+    return role + "-auto"
 
 
 def _py() -> str:
@@ -1692,7 +1721,76 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"[sec_review] archived prior work dir -> {archive}",
               file=sys.stderr)
     plugin_root = Path(__file__).resolve().parent.parent
+    if args.model_preset is not None and args.model_preset != "auto" \
+            and args.subagent_model is not None:
+        print(f"[sec_review] --subagent-model selects the 'auto' preset; "
+              f"it cannot be combined with --model-preset "
+              f"{args.model_preset}", file=sys.stderr)
+        return 2
+    overrides: dict[str, str] = {}
+    if args.subagent_model is not None:
+        for role in SPECIALIST_ROLES:
+            overrides[role] = args.subagent_model
+    for dest, role in ROLE_MODEL_ARGS.items():
+        alias = getattr(args, dest)
+        if alias is not None:
+            overrides[role] = alias  # a per-role flag wins over the set-all
+    if overrides:
+        profiles = ssm._profiles(plugin_root)
+        pinned = [r for r, s in overrides.items()
+                  if s not in MODEL_PRESET_SUFFIXES or s == "auto"]
+        missing = [f"{r}-auto" for r in pinned
+                   if not profiles[f"{r}-auto"].is_file()]
+        if missing:
+            print(f"[sec_review] auto profile(s) not found under "
+                  f"{plugin_root / 'agents'}: {missing}", file=sys.stderr)
+            return 2
+        for role, selected in overrides.items():
+            if selected in MODEL_PRESET_SUFFIXES:
+                if selected == "auto":
+                    # An explicit per-role 'auto' owns the profile: drop any
+                    # earlier pin so it resolves to the default subagent model.
+                    ssm._write_model(profiles[f"{role}-auto"], None)
+                continue
+            if not ssm.MODEL_RE.match(selected):
+                print(f"[sec_review] invalid model alias '{selected}' for "
+                      f"{role} — expected a preset name or a Devin model "
+                      "alias such as opus, sonnet, gpt-5 or swe-2-high",
+                      file=sys.stderr)
+                return 2
+            ssm._write_model(profiles[f"{role}-auto"], selected)
+    model_preset = "auto" if args.subagent_model is not None else (
+        args.model_preset or DEFAULT_MODEL_PRESET)
     orchestrator_model = os.environ.get("DEVIN_MODEL")
+    # Always surface the resolved per-role models — the run's specialist
+    # models are a user-visible setting, and per-role overrides make a bare
+    # preset name ambiguous.
+    print("[sec_review] specialist models:", file=sys.stderr)
+    for role in SPECIALIST_ROLES:
+        selected = overrides.get(role) or model_preset
+        profile = role + MODEL_PRESET_SUFFIXES.get(selected, "-auto")
+        model = _agent_model(str(plugin_root), profile)
+        detail = model or ("default subagent model"
+                           if profile.endswith("-auto") else selected)
+        print(f"[sec_review]   {role}: {detail} ({profile})",
+              file=sys.stderr)
+    if args.orchestrator_model is not None:
+        req = args.orchestrator_model
+        pin = None if req == "auto" else req
+        if pin is not None and not ssm.MODEL_RE.match(pin):
+            print(f"[sec_review] invalid model alias '{req}' — expected a "
+                  "Devin model name such as opus, sonnet, gpt-5, swe-2-high "
+                  "or 'auto' (inherit the session model)", file=sys.stderr)
+            return 2
+        skill = plugin_root / REVIEW_SKILL
+        if not skill.is_file():
+            print(f"[sec_review] review skill not found: {skill}",
+                  file=sys.stderr)
+            return 2
+        ssm._write_model(skill, pin)
+        print(f"[sec_review] orchestrator model set to "
+              f"'{req}' in {skill.name} — takes effect on the next review "
+              "invocation", file=sys.stderr)
     state = {
         "version": STATE_VERSION,
         "config": {
@@ -1705,7 +1803,10 @@ def cmd_init(args: argparse.Namespace) -> int:
             "since": args.since,
             "sampled": bool(args.sampled),
             "full": bool(args.full),
-            "model_preset": args.model_preset,
+            "model_preset": model_preset,
+            "subagent_model": args.subagent_model,
+            "subagent_models": overrides or None,
+            "orchestrator_model_requested": args.orchestrator_model,
             "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
             "orchestrator_model": orchestrator_model,
         },
@@ -1724,6 +1825,16 @@ def cmd_init(args: argparse.Namespace) -> int:
               "`model: swe-2-high`); low-tier models have stalled on large "
               "call_subagents batches. Recommend restarting with "
               "`devin --model swe-2-high`.")
+    if args.orchestrator_model and args.orchestrator_model != "auto" \
+            and orchestrator_model \
+            and orchestrator_model != args.orchestrator_model:
+        _note(state,
+              f"orchestrator model '{args.orchestrator_model}' was requested "
+              "and pinned into the review skill, but the running session is "
+              f"on '{orchestrator_model}' — the pin applies to the next "
+              "invocation; restart with `/model "
+              f"{args.orchestrator_model}` and re-run the review to use it "
+              "now.")
     print(f"[sec_review] work dir: {work_dir}", file=sys.stderr)
     action = compute_action(state)
     _save_state(work_dir, state)
@@ -1787,6 +1898,22 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"work_dir:    {work_dir}")
     print(f"interactive: {state['config'].get('interactive')}")
     print(f"model preset: {state['config'].get('model_preset', DEFAULT_MODEL_PRESET)}")
+    plugin_root = state["config"].get("plugin_root")
+    if plugin_root:
+        print("specialist models:")
+        for role in SPECIALIST_ROLES:
+            profile = _agent_profile(state, role)
+            model = _agent_model(plugin_root, profile) or (
+                "default subagent model" if profile.endswith("-auto")
+                else "?")
+            print(f"  {role}: {model} ({profile})")
+    if state["config"].get("subagent_model"):
+        print(f"subagent model: {state['config']['subagent_model']} "
+              "(pinned in -auto profiles)")
+    if state["config"].get("orchestrator_model_requested"):
+        print(f"orchestrator requested: "
+              f"{state['config']['orchestrator_model_requested']} "
+              f"(detected: {state['config'].get('orchestrator_model')})")
     print(f"completed:   {len(state['done'])} step(s)")
     for sid, entry in state["done"].items():
         suffix = f" (exit {entry['exit']})" if "exit" in entry else ""
@@ -1842,10 +1969,31 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=None)
     p.add_argument("--interactive", action="store_true")
     p.add_argument("--model-preset", choices=sorted(MODEL_PRESET_SUFFIXES),
-                   default=DEFAULT_MODEL_PRESET,
+                   default=None,
                    help="model used by specialized review subagents: "
                         "swe-2-high (default), swe-2-medium, or auto "
-                        "(your configured default subagent model)")
+                        "(the model pinned with --subagent-model, else your "
+                        "configured default subagent model)")
+    p.add_argument("--subagent-model", default=None, metavar="<alias>",
+                   help="pin this Devin model alias into the -auto profiles "
+                        "and run ALL specialists on it (selects the auto "
+                        "preset; persists in the installed plugin until "
+                        "changed or cleared)")
+    for dest, role in ROLE_MODEL_ARGS.items():
+        phase = role.removesuffix("-subagent")
+        p.add_argument(f"--model-{phase}", dest=dest, default=None,
+                       metavar="<preset|alias>",
+                       help=f"model for {role} only: a preset name "
+                            "(swe-2-high, swe-2-medium, auto — auto clears "
+                            "that role's pin) or any Devin model alias "
+                            "pinned into its -auto profile; overrides "
+                            "--subagent-model for this role")
+    p.add_argument("--orchestrator-model", default=None, metavar="<alias>",
+                   help="model the review orchestrator (this skill) should "
+                        "use: a Devin model alias pinned into the skill's "
+                        "frontmatter for future invocations, or 'auto' to "
+                        "inherit the session /model. The current run keeps "
+                        "its already-loaded model")
     p.add_argument("--since", nargs="?", const="", default=None,
                    metavar="<ref>",
                    help="diff-scoped review: with <ref>, new-finding "

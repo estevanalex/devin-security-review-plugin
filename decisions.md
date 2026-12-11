@@ -1299,13 +1299,31 @@ does not infer or dynamically forward the session's `/model` selection to
 custom subagents. This replaces the all-roles-fixed model choice in decision 33.
 
 `auto` exists because a pinned preset per supported model would mean a
-profile file per role per model. Instead its profiles omit `model:` entirely,
-which Devin resolves to the session's default subagent model — the user's
+profile file per role per model. Its profiles ship without `model:`, which
+Devin resolves to the session's default subagent model — the user's
 `agent.subagent_model` config setting, else the admin-pinned or
-router-selected team default. That single preset lets users run the
-specialists on any org-allowed model (opus, gpt-5, sonnet, …) by editing one
-config key, at the cost of the plugin not knowing the resolved model until
-the manifests report `model_used`.
+router-selected team default. `auto` is also the persisted customization
+surface: `init --subagent-model <alias>` writes the pin directly into the
+four `-auto` profiles at run setup (same mechanism as
+`scripts/set_subagent_model.py`, whose frontmatter helpers the driver
+imports), so the choice is made through plugin parameters — a flag or the
+interactive prompt's "Other" option — never by a command the user must find
+outside Devin (`--clear` restores unpinned). Model selection is per-role as
+well: `--model-<discovery|threat-model|threat-model-qa|report-qa>` accepts a
+preset name (routing that role to the shipped variant; `auto` clears the
+role's pin) or any alias (pinned into that role's `-auto` profile), and
+overrides `--subagent-model` for that role. `init` prints the resolved
+per-role model list and `status` echoes it, so the effective settings are
+always visible rather than implied. The orchestrator's model is
+wired the same way: `init --orchestrator-model <alias>` rewrites `model:`
+in `skills/review/SKILL.md` (`auto` removes the line → session `/model`),
+which takes effect on the next invocation since a skill's model binds when
+the session loads it — the driver records the request in driver-state and
+warns when it differs from the detected session model. Resolution order for
+`auto` is profile pin → `agent.subagent_model` → team default. The
+trade-off remains: the plugin does not know the resolved subagent model
+until the manifests report `model_used`, and profile/skill edits live in
+the installed copy so they must be re-applied after a plugin update.
 
 ## Open Items
 

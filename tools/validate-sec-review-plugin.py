@@ -324,13 +324,6 @@ def validate_agents():
         if model and model not in VALID_MODELS:
             error(f"{rel}: model '{model}' is not a recognized alias")
 
-        # `-auto` preset profiles must stay unpinned: the preset's contract is
-        # that the model resolves to the session's default subagent model
-        # (agent.subagent_model or the team default). A `model:` line would
-        # silently turn `auto` into another pinned tier.
-        if agent_md.stem.endswith("-auto") and model:
-            error(f"{rel}: '-auto' profile must not pin a model; remove 'model: {model}'")
-
         ok(f"{rel}: agent frontmatter valid")
 
     # 8.2.2 — No analysis profile is granted fetch access: no `webfetch`
@@ -510,7 +503,8 @@ def validate_references_and_scripts():
         "normalize_manifest_counts.py", "plan_sections.py",
         "prepare_threat_tasks.py", "qa_consolidate_findings.py",
         "repair_citations.py", "scope_graph.py", "secret_mask.py",
-        "seed_controls_actors.py", "test_scope.py", "verify_graph.py",
+        "seed_controls_actors.py", "set_subagent_model.py",
+        "test_scope.py", "verify_graph.py",
         "sec_review.py",
         # evaluate.py, ci.py, and materialise_corpus.py are dev-only tooling
         # (tools/), not runtime pipeline scripts -- they never shipped with
@@ -543,7 +537,7 @@ def validate_references_and_scripts():
         ok(f"scripts/{name} parses and is stdlib-only")
 
     # Smoke test for the new parallel threat-model helpers.
-    for test_name in ("test_group_merge.py", "test_aggregate_no_loss.py", "test_scout_repo.py", "test_render_dfd.py", "test_scan_history.py", "test_scan_hygiene.py", "test_scope_group_facts.py", "test_materialise_corpus.py", "test_list_assessed_without_findings.py", "test_check_adjudication_coverage.py", "test_findings_state.py", "test_previous_missing_disclosure.py", "test_dependency_scope_disclosure.py", "test_detection_guidance.py", "test_findings_table_columns.py", "test_merge_dfd_graph_edges.py", "test_validate_citations.py", "test_merge_threat_graph_annotations.py", "test_identify_assets.py", "test_diff_graph.py", "test_graph_population.py", "test_pipeline_defects_baseline.py", "test_schema_3_id_basis.py", "test_residual_risk_rollup.py", "test_crosswalks.py", "test_diff_scope.py", "test_record_decision.py", "test_export_sarif.py", "test_export_sbom.py", "test_ci_gate.py", "test_export_workitems.py", "test_portfolio_rollup.py", "test_measure_id_stability.py", "test_validate_user_inputs.py", "test_guard_probe.py", "test_hook_probe_expectations.py", "test_exec_telemetry.py", "test_corpus_contract.py", "test_evaluate_modes.py", "test_run_tests.py", "test_build_release.py", "test_ref_normalization.py", "test_hardening_batch2.py", "test_dfd_diagrams.py", "test_recommendations.py", "test_full_coverage.py", "test_render_attack_paths.py", "test_link_tenancy_findings.py", "test_p1_repairs.py", "test_p2_changes.py", "test_pipeline_defects_27gj.py", "test_pipeline_defects_41.py", "test_quality_gates.py", "test_sec_review_driver.py", "test_model_presets.py"):
+    for test_name in ("test_group_merge.py", "test_aggregate_no_loss.py", "test_scout_repo.py", "test_render_dfd.py", "test_scan_history.py", "test_scan_hygiene.py", "test_scope_group_facts.py", "test_materialise_corpus.py", "test_list_assessed_without_findings.py", "test_check_adjudication_coverage.py", "test_findings_state.py", "test_previous_missing_disclosure.py", "test_dependency_scope_disclosure.py", "test_detection_guidance.py", "test_findings_table_columns.py", "test_merge_dfd_graph_edges.py", "test_validate_citations.py", "test_merge_threat_graph_annotations.py", "test_identify_assets.py", "test_diff_graph.py", "test_graph_population.py", "test_pipeline_defects_baseline.py", "test_schema_3_id_basis.py", "test_residual_risk_rollup.py", "test_crosswalks.py", "test_diff_scope.py", "test_record_decision.py", "test_export_sarif.py", "test_export_sbom.py", "test_ci_gate.py", "test_export_workitems.py", "test_portfolio_rollup.py", "test_measure_id_stability.py", "test_validate_user_inputs.py", "test_guard_probe.py", "test_hook_probe_expectations.py", "test_exec_telemetry.py", "test_corpus_contract.py", "test_evaluate_modes.py", "test_run_tests.py", "test_build_release.py", "test_ref_normalization.py", "test_hardening_batch2.py", "test_dfd_diagrams.py", "test_recommendations.py", "test_full_coverage.py", "test_render_attack_paths.py", "test_link_tenancy_findings.py", "test_p1_repairs.py", "test_p2_changes.py", "test_pipeline_defects_27gj.py", "test_pipeline_defects_41.py", "test_quality_gates.py", "test_sec_review_driver.py", "test_model_presets.py", "test_set_subagent_model.py"):
         # Tests live in tests/, not plugin/scripts/, so they never ship --
         # each imports its target module via a sys.path bootstrap pointing
         # back at plugin/scripts/.

@@ -69,11 +69,162 @@ def test_legacy_driver_state_defaults_to_high_profile() -> None:
         "discovery-subagent"
 
 
+AUTO_PROFILE_FILES = [
+    PLUGIN_ROOT / "agents" / f"{role}-auto.md" for role in ROLES
+]
+REVIEW_SKILL_FILE = PLUGIN_ROOT / "skills" / "review" / "SKILL.md"
+
+
+def _snapshot(paths: list[Path]) -> dict[Path, bytes]:
+    return {p: p.read_bytes() for p in paths}
+
+
+def _restore(snapshot: dict[Path, bytes]) -> None:
+    for path, content in snapshot.items():
+        path.write_bytes(content)
+
+
+def test_init_subagent_model_pins_auto_profiles() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            action = _init(repo, "--subagent-model", "opus")
+            assert action["action"] == "run_script"
+            state = json.loads(
+                (repo / ".devin" / "sec-review" / ".work" /
+                 "driver-state.json").read_text(encoding="utf-8"))
+            assert state["config"]["model_preset"] == "auto"
+            assert state["config"]["subagent_model"] == "opus"
+            for path in AUTO_PROFILE_FILES:
+                assert "model: opus" in path.read_text(encoding="utf-8")
+    finally:
+        _restore(snap)
+
+
+def test_init_subagent_model_conflicts_with_pinned_preset() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = sec_review.main(
+                    ["init", "--repo", str(repo),
+                     "--model-preset", "swe-2-medium",
+                     "--subagent-model", "opus"])
+            assert code == 2
+            assert not (repo / ".devin" / "sec-review" / ".work" /
+                        "driver-state.json").exists()
+        # Compatible combination is accepted.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            action = _init(repo, "--model-preset", "auto",
+                           "--subagent-model", "gpt-5")
+            assert action["action"] == "run_script"
+    finally:
+        _restore(snap)
+
+
+def test_init_orchestrator_model_repins_skill_frontmatter() -> None:
+    snap = _snapshot([REVIEW_SKILL_FILE])
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--orchestrator-model", "opus")
+            assert "model: opus" in REVIEW_SKILL_FILE.read_text(
+                encoding="utf-8")
+            state = json.loads(
+                (repo / ".devin" / "sec-review" / ".work" /
+                 "driver-state.json").read_text(encoding="utf-8"))
+            assert state["config"]["orchestrator_model_requested"] == "opus"
+    finally:
+        _restore(snap)
+
+    snap = _snapshot([REVIEW_SKILL_FILE])
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--orchestrator-model", "auto")
+            content = REVIEW_SKILL_FILE.read_text(encoding="utf-8")
+            assert "\nmodel:" not in f"\n{content.split('---')[1]}"
+            state = json.loads(
+                (repo / ".devin" / "sec-review" / ".work" /
+                 "driver-state.json").read_text(encoding="utf-8"))
+            assert state["config"]["orchestrator_model_requested"] == "auto"
+    finally:
+        _restore(snap)
+
+
+def test_per_role_model_overrides() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--model-threat-model", "opus",
+                  "--model-report-qa", "swe-2-medium")
+            state = json.loads(
+                (repo / ".devin" / "sec-review" / ".work" /
+                 "driver-state.json").read_text(encoding="utf-8"))
+            overrides = state["config"]["subagent_models"]
+            assert overrides["threat-model-subagent"] == "opus"
+            assert overrides["report-qa-subagent"] == "swe-2-medium"
+            assert "discovery-subagent" not in overrides
+            # Alias -> pinned -auto profile; preset name -> shipped variant;
+            # unflagged roles stay on the base preset.
+            assert "model: opus" in (
+                PLUGIN_ROOT / "agents" /
+                "threat-model-subagent-auto.md").read_text(encoding="utf-8")
+            assert sec_review._agent_profile(
+                state, "threat-model-subagent") == \
+                "threat-model-subagent-auto"
+            assert sec_review._agent_profile(
+                state, "report-qa-subagent") == "report-qa-subagent-medium"
+            assert sec_review._agent_profile(
+                state, "discovery-subagent") == "discovery-subagent"
+    finally:
+        _restore(snap)
+
+
+def test_per_role_flag_wins_over_subagent_model_and_auto_clears() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--force", "--subagent-model", "sonnet",
+                  "--model-threat-model", "opus")
+            assert "model: opus" in (
+                PLUGIN_ROOT / "agents" /
+                "threat-model-subagent-auto.md").read_text(encoding="utf-8")
+            assert "model: sonnet" in (
+                PLUGIN_ROOT / "agents" /
+                "report-qa-subagent-auto.md").read_text(encoding="utf-8")
+            # An explicit per-role 'auto' drops that role's pin.
+            _init(repo, "--force", "--model-report-qa", "auto")
+            content = (PLUGIN_ROOT / "agents" /
+                       "report-qa-subagent-auto.md").read_text(
+                           encoding="utf-8")
+            assert "\nmodel:" not in f"\n{content}"
+    finally:
+        _restore(snap)
+
+
 def main() -> int:
     tests = (
         test_init_defaults_to_high_preset_and_accepts_alternates,
         test_each_role_resolves_to_a_preset_pinned_profile,
         test_legacy_driver_state_defaults_to_high_profile,
+        test_init_subagent_model_pins_auto_profiles,
+        test_init_subagent_model_conflicts_with_pinned_preset,
+        test_init_orchestrator_model_repins_skill_frontmatter,
+        test_per_role_model_overrides,
+        test_per_role_flag_wins_over_subagent_model_and_auto_clears,
     )
     for test in tests:
         test()
