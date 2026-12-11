@@ -134,6 +134,13 @@ cannot query model entitlements before spawning agents. The close-out
 reports models recorded by the agent manifests so any routing difference is
 visible.
 
+One caveat on custom deployments: an alias can be valid for sessions yet
+unprovisioned for **subagent dispatch** — the run then aborts at the first
+specialist with `no API providers are available for <model>`, naming the
+remediation (re-run on `swe-2-high`, repin, or `--clear`). If an org model
+fails that way even through the unpinned `auto` path, the model is not
+routable to subagents at all — that's a platform issue worth reporting.
+
 ## Orchestrator model
 
 The orchestrator — the agent executing this skill — defaults to

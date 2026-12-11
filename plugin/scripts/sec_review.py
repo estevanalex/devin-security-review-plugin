@@ -57,6 +57,7 @@ from state plus artifact probes, so the run is resumable after interruption.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from datetime import date, datetime, timezone
@@ -252,6 +253,55 @@ def _subagent_action(state: dict, step_id: str, profile: str, task_file: Path,
 
 def _missing(paths: list[Path]) -> list[str]:
     return [str(p) for p in paths if not p.is_file() or p.stat().st_size == 0]
+
+
+# The subagent dispatcher's deterministic "model not provisioned" error —
+# reported when a pinned alias is valid for sessions but has no provider
+# for subagent dispatch (org custom deployments hit this). Not transient:
+# retrying the same profile fails identically, so the run aborts instead.
+PROVIDER_ERROR_RE = re.compile(
+    r"no api providers are available(?:\s+for\s+(\S+))?", re.IGNORECASE)
+
+
+def _provider_failure(response_path: Path) -> str | None:
+    """Return the unroutable model alias when a saved subagent response
+    carries the dispatcher's provider error, else None."""
+    try:
+        head = response_path.read_text(encoding="utf-8",
+                                       errors="replace")[:8192]
+    except OSError:
+        return None
+    match = PROVIDER_ERROR_RE.search(head)
+    if not match:
+        return None
+    return match.group(1) or "unknown"
+
+
+def _provider_abort(state: dict, step_id: str,
+                    response_path: Path) -> dict | None:
+    """Abort action when the subagent's saved response shows the dispatcher
+    cannot route the model — deterministic, so persist/retry cycles would
+    only reproduce it."""
+    model = _provider_failure(response_path)
+    if model is None:
+        return None
+    cfg = state["config"]
+    return {"action": "abort", "id": f"{step_id}-provider",
+            "errors": [
+                f"subagent '{step_id}' could not start: the dispatcher "
+                f"reported 'no API providers are available' for model "
+                f"'{model}'. An alias valid for sessions may still be "
+                "unprovisioned for subagent dispatch in this environment — "
+                "retrying the same profile fails identically, so the run "
+                "stops here.",
+                "Recovery: re-run with a dispatchable model — "
+                "`--model-preset swe-2-high` uses the built-in profiles; "
+                "or repin with `--subagent-model <alias>` / "
+                "`--model-<role> <alias>`; or clear the pin: `sec_review.py "
+                "run set_subagent_model.py -- --clear`. The pin persists in "
+                "the installed plugin's agents/*-subagent-auto.md "
+                f"({cfg.get('plugin_root')}) — an 'auto' re-run keeps using "
+                "it until it changes."]}
 
 
 # -- write-guard probe (fail-closed writes / supported surface) ---------
@@ -514,9 +564,13 @@ def _subagent_gate(state: dict, step_id: str, writes: list[Path],
     action dict, or None when the step is satisfied/degraded."""
     if not _missing(writes):
         return None
+    base = work_dir or Path(state["config"]["work_dir"])
+    abort = _provider_abort(state, step_id,
+                            base / f"{step_id}-response.txt")
+    if abort:
+        return abort
     recover_id = f"{step_id}-recover"
     if not _done(state, recover_id):
-        base = work_dir or Path(state["config"]["work_dir"])
         return _run_action(
             state, recover_id, "persist_subagent_output.py",
             ["--work-dir", str(base),
@@ -1046,6 +1100,9 @@ def compute_action(state: dict) -> dict:
             continue
         if _done(state, mark):
             # returned but artifacts missing — recovery first
+            abort = _provider_abort(state, mark, gdir / "response.txt")
+            if abort:
+                return abort
             rec_id = f"{mark}-recover"
             if not _done(state, rec_id):
                 return _run_action(
@@ -1113,6 +1170,10 @@ def compute_action(state: dict) -> dict:
                             f"done {rkey} --work-dir \"{cfg['work_dir']}\" "
                             "--exit 0"}
         if f"{rkey}-noted" not in state["done"]:
+            abort = _provider_abort(state, rkey,
+                                    gdir / "response-missing.txt")
+            if abort:
+                return abort
             _note(state, f"threat group '{name}' produced no usable outputs "
                          "after re-invocation — its components are uncovered; "
                          "record in Outstanding QA Defects")
@@ -1132,6 +1193,10 @@ def compute_action(state: dict) -> dict:
         mark = f"threat-group:{name}"
         if state["retries"].get(rkey, 0) >= 1:
             if not _done(state, f"{rkey}-noted"):
+                abort = _provider_abort(
+                    state, rkey, groups[name] / "response-retry.txt")
+                if abort:
+                    return abort
                 # append coverage_gaps mechanically, once
                 mpath = groups[name] / "threat-model-manifest.json"
                 manifest = _load_json(mpath) or {}
@@ -1606,6 +1671,10 @@ def compute_action(state: dict) -> dict:
             response_path=W / "report-qa-response.txt")
     # report_qa is read-only: its manifest is the response file itself.
     resp = W / "report-qa-response.txt"
+    if resp.is_file():
+        abort = _provider_abort(state, "report_qa", resp)
+        if abort:
+            return abort
     if not resp.is_file() and not _done(state, "report_qa_missing_noted"):
         _note(state, "report-qa: no response manifest captured — the LLM "
                      "audit did not run or its output was not saved; record "
