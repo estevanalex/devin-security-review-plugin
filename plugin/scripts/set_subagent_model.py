@@ -2,11 +2,12 @@
 
 The ``-auto`` preset profiles ship without a ``model:`` field, so they resolve
 to the session's default subagent model (the user's ``agent.subagent_model``
-config, else the team's admin-pinned or router-selected default). This script
-writes a concrete ``model: <alias>`` into the four ``*-subagent-auto.md``
-frontmatter blocks instead, persisting a user's choice in the installed plugin:
-every review run with ``--model-preset auto`` then uses it, regardless of the
-Devin config. ``--clear`` removes the pin and restores default resolution.
+config, else the team's admin-pinned or router-selected default). The usual way to set the pin is ``sec_review.py init --subagent-model
+<alias>`` — a review-invocation parameter that also selects the ``auto``
+preset; the driver imports this module's frontmatter helpers. This script
+remains the inspection/reset command (``--show``/``--clear``) and can set
+the pin out-of-band. ``--clear`` removes the pin and restores default
+resolution.
 
 Resolution order for the ``auto`` preset is: pinned ``-auto`` profile model,
 then ``agent.subagent_model``, then the team default subagent model.

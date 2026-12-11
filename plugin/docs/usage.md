@@ -55,23 +55,30 @@ in the interactive prompt or pass it explicitly:
 ```
 
 **Using any other model.** The `auto` preset is your customization surface.
-Its profiles either carry a `model:` you pinned yourself or resolve to
+Its profiles either carry a `model:` you pinned or resolve to
 Devin's default subagent model — so any model your organization allows can
 run the specialists.
 
-*Option 1 — pin your model into the plugin (recommended for repeat use).*
-Run once, from a terminal:
+*Option 1 — pass the model on the review command (recommended).* In the
+interactive prompt, pick **Other** and type the model name, or pass it
+directly:
 
 ```bash
-python <plugin>/scripts/set_subagent_model.py --model opus
+/security-architecture-review:review --subagent-model opus /path/to/repo
 ```
 
-This writes `model: opus` into the four `*-subagent-auto` profiles
-(`--show` reports the current pin, `--clear` removes it). Every subsequent
-`--model-preset auto` run — yours or a colleague's, on this machine — uses
-that model until you change it. The edit lives in your installed copy of the
-plugin, so re-run the command after a plugin update replaces the profile
-files.
+`--subagent-model` pins `model: opus` into the four `*-subagent-auto`
+profiles at `init` time and selects the `auto` preset, so the run uses it
+immediately — no separate command to find or run. The pin **persists** in
+your installed copy of the plugin: every later `--model-preset auto` run —
+yours or a colleague's, on this machine — uses that model until you change
+it. Re-apply after a plugin update replaces the profile files. To inspect
+or remove the pin from inside Devin:
+
+```bash
+python <plugin>/scripts/sec_review.py run set_subagent_model.py -- --show
+python <plugin>/scripts/sec_review.py run set_subagent_model.py -- --clear
+```
 
 *Option 2 — set your session's default subagent model.* With no pin in the
 `-auto` profiles, `auto` resolves to `agent.subagent_model` from your user
@@ -94,13 +101,31 @@ So `auto` resolves in this order: **pin in the `-auto` profiles →
 `agent.subagent_model` → team default → router**. Any model your organization
 allows works (`opus`, `sonnet`, `gpt-5`, `swe-1-6-fast`, …).
 
-Two things the preset does **not** do: it doesn't read Devin's `/model`
-picker (custom subagents ignore the session model; profiles pin their own or
-resolve through `subagent_model`), and it never touches the orchestrator or
-`triage` skill, which stay pinned to `swe-2-high`. Choose a model enabled for
-your account — the plugin cannot query model entitlements before spawning
-agents. The close-out reports models recorded by the agent manifests so any
-routing difference is visible.
+The preset does **not** read Devin's `/model` picker — custom subagents
+ignore the session model; profiles pin their own or resolve through
+`subagent_model`. Choose a model enabled for your account — the plugin
+cannot query model entitlements before spawning agents. The close-out
+reports models recorded by the agent manifests so any routing difference is
+visible.
+
+## Orchestrator model
+
+The orchestrator — the agent executing this skill — defaults to
+`swe-2-high` via the `model:` line in `skills/review/SKILL.md`'s frontmatter,
+which overrides the session model while the skill runs. Change it
+persistently with a plugin parameter:
+
+```bash
+/security-architecture-review:review --orchestrator-model opus /path/to/repo
+/security-architecture-review:review --orchestrator-model auto /path/to/repo
+```
+
+An alias pins `model: <alias>` into the skill; `auto` removes the pin so
+the skill inherits the session's `/model` selection. Because a skill's model
+is bound when the session loads it, the change applies from the **next**
+invocation — the running review keeps its model. To switch immediately,
+restart with `/model <name>` (when the pin is `auto`) or re-invoke the
+review. The `triage` skill stays pinned to `swe-2-high`.
 
 ## Commands
 
@@ -128,6 +153,12 @@ routing difference is visible.
 # significantly higher cost (unbounded history scan, no fact caps, no
 # subagent budgets). Mutually exclusive with --sampled
 /security-architecture-review:review --full /path/to/repo
+
+# Pin the specialists to any Devin model (selects the auto preset; persists)
+/security-architecture-review:review --subagent-model opus /path/to/repo
+
+# Repin the orchestrator skill's model — applies from the next invocation
+/security-architecture-review:review --orchestrator-model opus /path/to/repo
 
 # Combined
 /security-architecture-review:review --interactive --out ~/reviews/acme /path/to/repo

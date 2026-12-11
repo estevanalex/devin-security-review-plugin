@@ -7,7 +7,8 @@ A thin orchestrator skill (`skills/review/SKILL.md`) drives the pipeline by exec
 The driver emits `call_subagent` actions carrying the `run_subagent` profile.
 At launch, the user selects `swe-2-high` (default), `swe-2-medium`, or `auto`;
 the medium variants pin that tier, while the auto variants carry a user-set
-`model:` (written by `scripts/set_subagent_model.py`) or stay unpinned —
+`model:` (written by `init --subagent-model`, or directly via
+`scripts/set_subagent_model.py`) or stay unpinned —
 resolving to the session's default subagent model — and all variants load the
 canonical role instructions from the matching base profile.
 Each task points the subagent at its task file and directs it to read the

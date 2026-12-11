@@ -1303,14 +1303,21 @@ profile file per role per model. Its profiles ship without `model:`, which
 Devin resolves to the session's default subagent model — the user's
 `agent.subagent_model` config setting, else the admin-pinned or
 router-selected team default. `auto` is also the persisted customization
-surface: `scripts/set_subagent_model.py --model <alias>` writes the pin
-directly into the four `-auto` profiles, so users who prefer a committed
-choice over config-file resolution get it without hand-editing frontmatter
-(`--clear` restores unpinned). Resolution order is profile pin →
-`agent.subagent_model` → team default. The trade-off remains: the plugin
-does not know the resolved model until the manifests report `model_used`,
-and profile edits live in the installed copy so they must be re-applied
-after a plugin update.
+surface: `init --subagent-model <alias>` writes the pin directly into the
+four `-auto` profiles at run setup (same mechanism as
+`scripts/set_subagent_model.py`, whose frontmatter helpers the driver
+imports), so the choice is made through plugin parameters — a flag or the
+interactive prompt's "Other" option — never by a command the user must find
+outside Devin (`--clear` restores unpinned). The orchestrator's model is
+wired the same way: `init --orchestrator-model <alias>` rewrites `model:`
+in `skills/review/SKILL.md` (`auto` removes the line → session `/model`),
+which takes effect on the next invocation since a skill's model binds when
+the session loads it — the driver records the request in driver-state and
+warns when it differs from the detected session model. Resolution order for
+`auto` is profile pin → `agent.subagent_model` → team default. The
+trade-off remains: the plugin does not know the resolved subagent model
+until the manifests report `model_used`, and profile/skill edits live in
+the installed copy so they must be re-applied after a plugin update.
 
 ## Open Items
 

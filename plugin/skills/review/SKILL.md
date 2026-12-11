@@ -12,7 +12,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto | --subagent-model <alias>] [--orchestrator-model <alias>|auto] [<repo-path>]"
 user-invocable: true
 model: swe-2-high
 triggers:
@@ -43,32 +43,46 @@ not to decide what runs next.
 ## The loop
 
 1. Resolve `repo_path` (argument or cwd) to an absolute path, expand `~`.
-2. Select the specialized-subagent model preset. Honor an explicit
-   `--model-preset`; otherwise, in an interactive session, ask one
-   single-select question with `ask_user_question` (header `Model`, question
-   "Which model should the review's specialist agents use?") with these
-   options:
+2. Resolve the model settings — orchestrator and specialist subagents.
+   Honor explicit flags (`--model-preset`, `--subagent-model`,
+   `--orchestrator-model`) and ask with `ask_user_question` only for what is
+   missing (one call, up to two questions). In a headless run use the
+   explicit flags or the defaults without prompting.
+
+   **Specialist model** — ask only when no `--model-preset` or
+   `--subagent-model` was given (header `Subagents`, question "Which model
+   should the review's specialist agents use?"):
 
    | Label | Description |
    |---|---|
    | `swe-2-high` | Recommended — deepest reasoning for every specialist |
    | `swe-2-medium` | Faster and cheaper — same checks, lighter reasoning |
-   | `auto` | The model pinned in the `-auto` profiles (`set_subagent_model.py`), else your configured subagent model |
+   | `auto` | The model pinned in the `-auto` profiles, else your configured subagent model |
 
-   Use the selected label verbatim. If the user skips, use `swe-2-high`. If
-   they pick "Other" and name a different model (e.g. `opus`, `gpt-5`),
-   explain that `auto` runs the specialists on the model pinned into the
-   plugin's `-auto` profiles — set once with
-   `python <plugin_root>/scripts/set_subagent_model.py --model <name>` —
-   or on `agent.subagent_model`/team default when unpinned, then let them
-   re-choose from the table. For headless runs, use the explicit preset or
-   default to `swe-2-high` without prompting. This preset selects pre-shipped
-   role profiles; it does not read or inherit Devin's `/model` selection.
-   The review orchestrator stays on `swe-2-high`.
+   The first two map to `--model-preset`. `auto` maps to `--model-preset
+   auto`. If the user skips, use `swe-2-high`. If they pick "Other" and name
+   a model (e.g. `opus`, `gpt-5`), pass it verbatim as
+   `--subagent-model <name>` — init pins it into the `-auto` profiles and
+   the run uses it directly.
+
+   **Orchestrator model** — ask only when no `--orchestrator-model` was
+   given (header `Orchestrator`, question "Which model should orchestrate
+   the review?"):
+
+   | Label | Description |
+   |---|---|
+   | `swe-2-high` | Recommended — the skill's default; most reliable on large batches |
+   | `auto` | Inherit the session's /model selection |
+
+   `swe-2-high` needs no flag (the skill already declares it); `auto` and
+   any "Other" alias map to `--orchestrator-model`. The choice is pinned
+   into this skill's frontmatter and applies from the next invocation —
+   the current run keeps its already-loaded model, so tell the user to
+   restart with `/model <name>` if they want it now.
 3. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" --model-preset "<model_preset>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--model-preset "<preset>" | --subagent-model "<alias>"] [--orchestrator-model "<alias>"] [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
 ```
 
 It prints `<work_dir>` on stderr and the first action as JSON on stdout.
@@ -123,7 +137,9 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--since [<ref>]` | Diff-scoped review. New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `--full` | Force full coverage above the scale limits — the explicit-request uncapping. Keeps `full` mode even when the thresholds would select `sampled` and lifts every internal cap: unbounded git-history scan, no hygiene fact cap, subagent read/adjudication budgets disabled. Significantly higher cost — pass it only when the user explicitly asked for a complete scan. Mutually exclusive with `--sampled` |
-| `--model-preset` | Select `swe-2-high`, `swe-2-medium`, or `auto` for discovery, threat modeling, threat-model QA, and report QA. `auto` runs the specialists on the session's default subagent model (`agent.subagent_model` in the user's Devin config, else the team default). Defaults to `swe-2-high`; the review orchestrator and `triage` skill remain on `swe-2-high`. |
+| `--model-preset` | Select `swe-2-high`, `swe-2-medium`, or `auto` for discovery, threat modeling, threat-model QA, and report QA. `auto` runs the specialists on the model pinned with `--subagent-model`, else the session's default subagent model (`agent.subagent_model` in the user's Devin config, else the team default). Defaults to `swe-2-high`. |
+| `--subagent-model <alias>` | Pin any Devin model alias into the `-auto` profiles and run the specialists on it — selects the `auto` preset. Persists in the installed plugin until changed or cleared (`sec_review.py run set_subagent_model.py -- --clear`). Mutually exclusive with a pinned `--model-preset`. |
+| `--orchestrator-model <alias>\|auto` | Model the review orchestrator should use: a Devin alias pins it into this skill's frontmatter; `auto` removes the pin so the session's `/model` applies. Takes effect on the next invocation — the current run keeps its already-loaded model. |
 | `<repo-path>` | Target repository; defaults to cwd |
 
 ## Run banner
@@ -140,8 +156,8 @@ showing `team default` when both are unset:
 ```
 Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
-Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-high)
-Subagent preset: <selected model preset>
+Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: <model: in this skill's frontmatter, else "session model">)
+Subagent preset: <selected model preset> (<pinned --subagent-model alias, else the -auto profile's model:, else resolved default>)
 
 Phase              Subagent                    Model
 Discovery + DFD    discovery-subagent          <model>
@@ -151,12 +167,16 @@ Report QA          report-qa-subagent          <model>
 ```
 
 The orchestrator must run on a SWE-class model — this skill declares
-`model: swe-2-high`, which overrides the session model while the skill runs. If the
+`model: swe-2-high` by default (or whatever `--orchestrator-model` last
+pinned), which overrides the session model while the skill runs. If the
 session was launched on `adaptive` or a `-low`/`-none` tier anyway (the
 `Orchestrator:` line shows `DEVIN_MODEL`, which the driver also records as
 `orchestrator_model` in `driver-state.json`), say so in the banner and
 recommend restarting with `devin --model swe-2-high` — a low-tier orchestrator has
-stalled on large `call_subagents` batches.
+stalled on large `call_subagents` batches. When `driver-state.json` records
+an `orchestrator_model_requested` that differs from the detected model, say
+so and tell the user the pin applies to the next invocation — restart with
+`/model <name>` to use it now.
 
 Add `Sampled mode — coverage is partial; see the Appendix.` when `mode` is
 `sampled`, `Full coverage — every cap lifted by explicit request (--full);

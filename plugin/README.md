@@ -70,15 +70,18 @@ devin --model swe-2-high --permission-mode bypass
 # then, inside the session: /model swe-2-high and /bypass
 ```
 
-The review asks which specialist-subagent preset to use when invoked
-interactively: `swe-2-high` (default), `swe-2-medium`, or `auto`. `auto` runs
-on the model you pin into the plugin's `-auto` profiles with
-`scripts/set_subagent_model.py --model <alias>`, or on your configured
-`agent.subagent_model`/team default when unpinned — the way to run the
-specialists on any org-allowed model. Set the preset explicitly with
-`--model-preset <preset>` for headless runs. Devin's `/model` selection does
-not dynamically reconfigure custom subagents; the orchestrator and `triage`
-skill remain pinned to `swe-2-high`.
+The review asks which model to use when invoked interactively — for the
+specialist subagents and the orchestrator. Specialist presets: `swe-2-high`
+(default), `swe-2-medium`, or `auto`. `auto` runs on the model you pin into
+the plugin's `-auto` profiles — pass it directly with
+`--subagent-model <alias>` (or type it at the prompt's "Other" option) — or
+on your configured `agent.subagent_model`/team default when unpinned, the
+way to run the specialists on any org-allowed model. `--orchestrator-model
+<alias>|auto` repins (or unpins, for the session `/model`) the review
+skill's own model for future invocations. Set the flags explicitly for
+headless runs; `sec_review.py status` reports the resolved settings.
+Devin's `/model` selection does not dynamically reconfigure custom
+subagents, and the `triage` skill remains pinned to `swe-2-high`.
 
 ```bash
 # Review the current repository

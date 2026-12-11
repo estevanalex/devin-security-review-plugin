@@ -62,6 +62,11 @@ import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+# Sibling module: the frontmatter pin/clear helpers shared by
+# `init --subagent-model` / `init --orchestrator-model` and the
+# `set_subagent_model` maintenance command.
+import set_subagent_model as ssm
+
 STATE_NAME = "driver-state.json"
 STATE_VERSION = 1
 
@@ -74,12 +79,18 @@ DEFAULT_MODEL_PRESET = "swe-2-high"
 MODEL_PRESET_SUFFIXES = {
     "swe-2-high": "",
     "swe-2-medium": "-medium",
-    # "auto" profiles pin no `model:` — they resolve to the session's default
-    # subagent model (the user's agent.subagent_model config, else the team's
-    # admin-pinned or router-selected default). This is how a user runs the
-    # specialists on any model their org allows without a per-model profile.
+    # "auto" profiles carry whatever model the user pinned with
+    # `init --subagent-model` / `set_subagent_model.py`; unpinned they resolve
+    # to the session's default subagent model (the user's
+    # agent.subagent_model config, else the team's admin-pinned or
+    # router-selected default). This is how a user runs the specialists on
+    # any model their org allows without a per-model profile.
     "auto": "-auto",
 }
+
+# `init --orchestrator-model` writes this file's `model:` frontmatter line;
+# "auto" removes it so the skill inherits the session's /model selection.
+REVIEW_SKILL = Path("skills") / "review" / "SKILL.md"
 
 # -- emit / io -----------------------------------------------------------------
 
@@ -1692,7 +1703,49 @@ def cmd_init(args: argparse.Namespace) -> int:
         print(f"[sec_review] archived prior work dir -> {archive}",
               file=sys.stderr)
     plugin_root = Path(__file__).resolve().parent.parent
+    if args.model_preset is not None and args.model_preset != "auto" \
+            and args.subagent_model is not None:
+        print(f"[sec_review] --subagent-model selects the 'auto' preset; "
+              f"it cannot be combined with --model-preset "
+              f"{args.model_preset}", file=sys.stderr)
+        return 2
+    model_preset = args.model_preset or (
+        "auto" if args.subagent_model else DEFAULT_MODEL_PRESET)
+    if args.subagent_model is not None:
+        if not ssm.MODEL_RE.match(args.subagent_model):
+            print(f"[sec_review] invalid model alias "
+                  f"'{args.subagent_model}' — expected a Devin model name "
+                  "such as opus, sonnet, gpt-5 or swe-2-high",
+                  file=sys.stderr)
+            return 2
+        profiles = ssm._profiles(plugin_root)
+        missing = [n for n, p in profiles.items() if not p.is_file()]
+        if missing:
+            print(f"[sec_review] auto profile(s) not found under "
+                  f"{plugin_root / 'agents'}: {missing}", file=sys.stderr)
+            return 2
+        for path in profiles.values():
+            ssm._write_model(path, args.subagent_model)
+        print(f"[sec_review] pinned '{args.subagent_model}' into "
+              f"{len(profiles)} -auto profiles", file=sys.stderr)
     orchestrator_model = os.environ.get("DEVIN_MODEL")
+    if args.orchestrator_model is not None:
+        req = args.orchestrator_model
+        pin = None if req == "auto" else req
+        if pin is not None and not ssm.MODEL_RE.match(pin):
+            print(f"[sec_review] invalid model alias '{req}' — expected a "
+                  "Devin model name such as opus, sonnet, gpt-5, swe-2-high "
+                  "or 'auto' (inherit the session model)", file=sys.stderr)
+            return 2
+        skill = plugin_root / REVIEW_SKILL
+        if not skill.is_file():
+            print(f"[sec_review] review skill not found: {skill}",
+                  file=sys.stderr)
+            return 2
+        ssm._write_model(skill, pin)
+        print(f"[sec_review] orchestrator model set to "
+              f"'{req}' in {skill.name} — takes effect on the next review "
+              "invocation", file=sys.stderr)
     state = {
         "version": STATE_VERSION,
         "config": {
@@ -1705,7 +1758,9 @@ def cmd_init(args: argparse.Namespace) -> int:
             "since": args.since,
             "sampled": bool(args.sampled),
             "full": bool(args.full),
-            "model_preset": args.model_preset,
+            "model_preset": model_preset,
+            "subagent_model": args.subagent_model,
+            "orchestrator_model_requested": args.orchestrator_model,
             "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
             "orchestrator_model": orchestrator_model,
         },
@@ -1724,6 +1779,16 @@ def cmd_init(args: argparse.Namespace) -> int:
               "`model: swe-2-high`); low-tier models have stalled on large "
               "call_subagents batches. Recommend restarting with "
               "`devin --model swe-2-high`.")
+    if args.orchestrator_model and args.orchestrator_model != "auto" \
+            and orchestrator_model \
+            and orchestrator_model != args.orchestrator_model:
+        _note(state,
+              f"orchestrator model '{args.orchestrator_model}' was requested "
+              "and pinned into the review skill, but the running session is "
+              f"on '{orchestrator_model}' — the pin applies to the next "
+              "invocation; restart with `/model "
+              f"{args.orchestrator_model}` and re-run the review to use it "
+              "now.")
     print(f"[sec_review] work dir: {work_dir}", file=sys.stderr)
     action = compute_action(state)
     _save_state(work_dir, state)
@@ -1787,6 +1852,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"work_dir:    {work_dir}")
     print(f"interactive: {state['config'].get('interactive')}")
     print(f"model preset: {state['config'].get('model_preset', DEFAULT_MODEL_PRESET)}")
+    if state["config"].get("subagent_model"):
+        print(f"subagent model: {state['config']['subagent_model']} "
+              "(pinned in -auto profiles)")
+    if state["config"].get("orchestrator_model_requested"):
+        print(f"orchestrator requested: "
+              f"{state['config']['orchestrator_model_requested']} "
+              f"(detected: {state['config'].get('orchestrator_model')})")
     print(f"completed:   {len(state['done'])} step(s)")
     for sid, entry in state["done"].items():
         suffix = f" (exit {entry['exit']})" if "exit" in entry else ""
@@ -1842,10 +1914,22 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", default=None)
     p.add_argument("--interactive", action="store_true")
     p.add_argument("--model-preset", choices=sorted(MODEL_PRESET_SUFFIXES),
-                   default=DEFAULT_MODEL_PRESET,
+                   default=None,
                    help="model used by specialized review subagents: "
                         "swe-2-high (default), swe-2-medium, or auto "
-                        "(your configured default subagent model)")
+                        "(the model pinned with --subagent-model, else your "
+                        "configured default subagent model)")
+    p.add_argument("--subagent-model", default=None, metavar="<alias>",
+                   help="pin this Devin model alias into the -auto profiles "
+                        "and run the specialists on it (selects the auto "
+                        "preset; persists in the installed plugin until "
+                        "changed or cleared with set_subagent_model.py)")
+    p.add_argument("--orchestrator-model", default=None, metavar="<alias>",
+                   help="model the review orchestrator (this skill) should "
+                        "use: a Devin model alias pinned into the skill's "
+                        "frontmatter for future invocations, or 'auto' to "
+                        "inherit the session /model. The current run keeps "
+                        "its already-loaded model")
     p.add_argument("--since", nargs="?", const="", default=None,
                    metavar="<ref>",
                    help="diff-scoped review: with <ref>, new-finding "
