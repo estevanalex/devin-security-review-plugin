@@ -1,0 +1,15 @@
+version: 2
+
+# Manifests under evaluation/corpora/ are intentionally pinned test fixtures for
+# the review pipeline; they must not receive automated updates. They are marked
+# linguist-vendored/linguist-generated in .gitattributes, which is what excludes
+# them from the dependency graph and Dependabot alerts.
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
