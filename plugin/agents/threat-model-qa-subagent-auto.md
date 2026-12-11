@@ -1,6 +1,6 @@
 ---
 name: threat-model-qa-subagent-auto
-description: Unpinned-model variant for threat-model consolidation and QA. Resolves to the session's default subagent model (agent.subagent_model or the team default).
+description: Customizable-model variant for threat-model consolidation and QA. Carries the user's pinned model when set with set_subagent_model.py; otherwise resolves to the session's default subagent model (agent.subagent_model or the team default).
 max-nesting: 0
 allowed-tools:
   - read

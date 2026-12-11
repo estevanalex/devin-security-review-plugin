@@ -1299,13 +1299,18 @@ does not infer or dynamically forward the session's `/model` selection to
 custom subagents. This replaces the all-roles-fixed model choice in decision 33.
 
 `auto` exists because a pinned preset per supported model would mean a
-profile file per role per model. Instead its profiles omit `model:` entirely,
-which Devin resolves to the session's default subagent model — the user's
+profile file per role per model. Its profiles ship without `model:`, which
+Devin resolves to the session's default subagent model — the user's
 `agent.subagent_model` config setting, else the admin-pinned or
-router-selected team default. That single preset lets users run the
-specialists on any org-allowed model (opus, gpt-5, sonnet, …) by editing one
-config key, at the cost of the plugin not knowing the resolved model until
-the manifests report `model_used`.
+router-selected team default. `auto` is also the persisted customization
+surface: `scripts/set_subagent_model.py --model <alias>` writes the pin
+directly into the four `-auto` profiles, so users who prefer a committed
+choice over config-file resolution get it without hand-editing frontmatter
+(`--clear` restores unpinned). Resolution order is profile pin →
+`agent.subagent_model` → team default. The trade-off remains: the plugin
+does not know the resolved model until the manifests report `model_used`,
+and profile edits live in the installed copy so they must be re-applied
+after a plugin update.
 
 ## Open Items
 

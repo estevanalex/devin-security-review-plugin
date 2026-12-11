@@ -53,12 +53,14 @@ not to decide what runs next.
    |---|---|
    | `swe-2-high` | Recommended — deepest reasoning for every specialist |
    | `swe-2-medium` | Faster and cheaper — same checks, lighter reasoning |
-   | `auto` | Your configured subagent model (`agent.subagent_model`), or your team's default |
+   | `auto` | The model pinned in the `-auto` profiles (`set_subagent_model.py`), else your configured subagent model |
 
    Use the selected label verbatim. If the user skips, use `swe-2-high`. If
    they pick "Other" and name a different model (e.g. `opus`, `gpt-5`),
-   explain that `auto` runs the specialists on whatever
-   `agent.subagent_model` is set to in their Devin config, and let them
+   explain that `auto` runs the specialists on the model pinned into the
+   plugin's `-auto` profiles — set once with
+   `python <plugin_root>/scripts/set_subagent_model.py --model <name>` —
+   or on `agent.subagent_model`/team default when unpinned, then let them
    re-choose from the table. For headless runs, use the explicit preset or
    default to `swe-2-high` without prompting. This preset selects pre-shipped
    role profiles; it does not read or inherit Devin's `/model` selection.
@@ -129,10 +131,11 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 When the `preflight` action completes, before executing the next action, print
 the banner once. Read `model:` from the selected profile for each role in
 `<plugin_root>/agents/` (do not hardcode) and the rest from `preflight.json`.
-When the preset is `auto` the profiles pin no model: read
+When the preset is `auto` the profiles may pin a user-set model: read
+`model:` from the selected `-auto` profile first, and when it is absent read
 `agent.subagent_model` from the user's Devin config
-(`~/.config/devin/config.json`, or `%APPDATA%\devin\config.json` on Windows)
-and show it as the model, or `team default` when unset:
+(`~/.config/devin/config.json`, or `%APPDATA%\devin\config.json` on Windows),
+showing `team default` when both are unset:
 
 ```
 Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>

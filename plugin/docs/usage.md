@@ -54,10 +54,29 @@ in the interactive prompt or pass it explicitly:
 /security-architecture-review:review --model-preset auto /path/to/repo
 ```
 
-**Using any other model.** The `auto` preset leaves the specialist profiles
-unpinned, so they run on Devin's *default subagent model*. Set that once in
-your user config — `~/.config/devin/config.json` (`%APPDATA%\devin\config.json`
-on Windows):
+**Using any other model.** The `auto` preset is your customization surface.
+Its profiles either carry a `model:` you pinned yourself or resolve to
+Devin's default subagent model — so any model your organization allows can
+run the specialists.
+
+*Option 1 — pin your model into the plugin (recommended for repeat use).*
+Run once, from a terminal:
+
+```bash
+python <plugin>/scripts/set_subagent_model.py --model opus
+```
+
+This writes `model: opus` into the four `*-subagent-auto` profiles
+(`--show` reports the current pin, `--clear` removes it). Every subsequent
+`--model-preset auto` run — yours or a colleague's, on this machine — uses
+that model until you change it. The edit lives in your installed copy of the
+plugin, so re-run the command after a plugin update replaces the profile
+files.
+
+*Option 2 — set your session's default subagent model.* With no pin in the
+`-auto` profiles, `auto` resolves to `agent.subagent_model` from your user
+config — `~/.config/devin/config.json` (`%APPDATA%\devin\config.json` on
+Windows):
 
 ```json
 {
@@ -67,10 +86,13 @@ on Windows):
 }
 ```
 
-Any model your organization allows works there (`opus`, `sonnet`, `gpt-5`,
-`swe-1-6-fast`, …). If you leave `subagent_model` unset, `auto` falls back to
-your team's configured default subagent model, or the server-side router.
-The setting applies to new sessions — set it before launching `devin`.
+If that is unset too, `auto` falls back to your team's configured default
+subagent model, or the server-side router. `subagent_model` applies to new
+sessions — set it before launching `devin`.
+
+So `auto` resolves in this order: **pin in the `-auto` profiles →
+`agent.subagent_model` → team default → router**. Any model your organization
+allows works (`opus`, `sonnet`, `gpt-5`, `swe-1-6-fast`, …).
 
 Two things the preset does **not** do: it doesn't read Devin's `/model`
 picker (custom subagents ignore the session model; profiles pin their own or
