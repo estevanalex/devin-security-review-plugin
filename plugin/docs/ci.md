@@ -31,7 +31,7 @@ prompt-file pattern (the same precedent `evaluation/` uses to materialise a
 corpus, run the plugin against it, then collect `findings.json`):
 
 ```bash
-devin --model swe-2-1-high --permission-mode bypass -p "$(cat .devin/review-prompt.txt)"
+devin --model swe-2-high --permission-mode bypass -p "$(cat .devin/review-prompt.txt)"
 ```
 
 where `.devin/review-prompt.txt` is a checked-in prompt that names the skill,
@@ -39,13 +39,17 @@ the target and the output directory, and forbids checkpoint pauses:
 
 ```
 Run /security-architecture-review:review on this repository with
---out sec-review-out. This is a non-interactive CI run: do not pause for
-checkpoints, do not ask questions, and do not modify repository files.
+--out sec-review-out --model-preset swe-2-high. This is a non-interactive CI
+run: do not pause for checkpoints, do not ask questions, and do not modify
+repository files.
 ```
 
-`--model swe-2-1-high --permission-mode bypass` mirrors the interactive session setup
+`--model swe-2-high --permission-mode bypass` mirrors the interactive session setup
 (see `docs/usage.md` — a weak orchestrator tier stalls on the parallel
 subagent batches, and the plugin's own write guard still confines writes).
+The prompt's `--model-preset swe-2-high` selects the default specialist-agent
+profiles without requiring an interactive model question; `swe-2-medium` or
+`auto` (the runner's configured default subagent model) work the same way.
 A `--since <ref>` flag in the prompt scopes the review to the diff, which is
 the natural PR-pipeline shape.
 
@@ -170,7 +174,7 @@ steps:
   displayName: 'Select Python'
 
 - script: |
-    devin --model swe-2-1-high --permission-mode bypass -p "$(cat .devin/review-prompt.txt)"
+    devin --model swe-2-high --permission-mode bypass -p "$(cat .devin/review-prompt.txt)"
   displayName: 'Run security architecture review (headless)'
   env:
     DEVIN_API_TOKEN: $(DEVIN_API_TOKEN)

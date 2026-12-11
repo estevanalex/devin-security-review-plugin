@@ -3,10 +3,10 @@
 ## Recommended session setup
 
 Before invoking the skill, start (or reconfigure) the session with the
-`swe-2-1-high` model and Bypass permission mode:
+`swe-2-high` model and Bypass permission mode:
 
 ```bash
-devin --model swe-2-1-high --permission-mode bypass
+devin --model swe-2-high --permission-mode bypass
 ```
 
 or, equivalently, via environment variables — this also makes the banner's
@@ -14,29 +14,71 @@ or, equivalently, via environment variables — this also makes the banner's
 export `DEVIN_MODEL` into the session environment the plugin reads:
 
 ```bash
-DEVIN_MODEL=swe-2-1-high DEVIN_PERMISSION_MODE=bypass devin
+DEVIN_MODEL=swe-2-high DEVIN_PERMISSION_MODE=bypass devin
 ```
 
 Inside an already-running session, the same two settings are:
 
 ```
-/model swe-2-1-high
+/model swe-2-high
 /bypass          (aliases: /yolo, /dangerous — or cycle with Shift+Tab)
 ```
 
 Why both matter:
 
-- **`swe-2-1-high`** — the orchestrator skill declares `model: swe-2-1-high`,
-  but an explicit session model supersedes the declaration. A weak or
-  Adaptive-routed orchestrator has stalled on large parallel subagent
-  batches in the field; the banner reports what the session is actually
-  running so you can catch it early.
+- **`swe-2-high`** — the review orchestrator skill and the default specialist
+  preset use this model. A weak or Adaptive-routed orchestrator has stalled
+  on large parallel subagent batches in the field; the banner reports what
+  the session is actually running so you can catch it early.
 - **Bypass mode** — a review issues hundreds of script and subagent calls;
   Normal mode would prompt on every one. The plugin's own fail-closed
   `PreToolUse` write guard still confines every write to the review roots
   (`docs/guardrails.md`), so bypassing the CLI approval layer does not
   widen what the run can touch — it only removes the prompts.
   Admin-enforced deny rules still take priority over Bypass mode.
+
+## Specialist model presets
+
+The review's four specialist agents — discovery + DFD, per-group threat
+modeling, threat-model QA, report QA — run on the preset you choose. Pick one
+in the interactive prompt or pass it explicitly:
+
+| Preset | Specialists run on |
+|---|---|
+| `swe-2-high` (default) | `swe-2-high`, pinned |
+| `swe-2-medium` | `swe-2-medium` — faster and cheaper, same checks |
+| `auto` | Your configured subagent model, or your team's default (see below) |
+
+```bash
+/security-architecture-review:review --model-preset swe-2-medium /path/to/repo
+/security-architecture-review:review --model-preset auto /path/to/repo
+```
+
+**Using any other model.** The `auto` preset leaves the specialist profiles
+unpinned, so they run on Devin's *default subagent model*. Set that once in
+your user config — `~/.config/devin/config.json` (`%APPDATA%\devin\config.json`
+on Windows):
+
+```json
+{
+  "agent": {
+    "subagent_model": "opus"
+  }
+}
+```
+
+Any model your organization allows works there (`opus`, `sonnet`, `gpt-5`,
+`swe-1-6-fast`, …). If you leave `subagent_model` unset, `auto` falls back to
+your team's configured default subagent model, or the server-side router.
+The setting applies to new sessions — set it before launching `devin`.
+
+Two things the preset does **not** do: it doesn't read Devin's `/model`
+picker (custom subagents ignore the session model; profiles pin their own or
+resolve through `subagent_model`), and it never touches the orchestrator or
+`triage` skill, which stay pinned to `swe-2-high`. Choose a model enabled for
+your account — the plugin cannot query model entitlements before spawning
+agents. The close-out reports models recorded by the agent manifests so any
+routing difference is visible.
 
 ## Commands
 
@@ -227,47 +269,49 @@ Scope: full · all files · out: C:/repos/acme-api/.devin/sec-review
 Phase              Subagent                    Model
 Preflight          scripts/preflight.py        —
 Scout              scripts/scout_repo.py       —
-Discovery + DFD    discovery-subagent          swe-2-1-high
-Threat Model       threat-model-subagent       swe-2-1-high    (per component group)
+Discovery + DFD    discovery-subagent          swe-2-high
+Threat Model       threat-model-subagent       swe-2-high      (per component group)
 Verify groups      scripts/verify_threat_groups.py  —
 Check adjudication scripts/check_adjudication_coverage.py  —
 Aggregate          scripts/aggregate_threat_groups.py  — (non-destructive: no dedup/rewrite)
-Threat Model QA    threat-model-qa-subagent    swe-2-1-high
+Threat Model QA    threat-model-qa-subagent    swe-2-high
 Findings state     scripts/findings_state.py   —
 Remap              scripts/remap_pending_ids.py  —
 Sort               scripts/sort_findings.py    —
-Report QA          report-qa-subagent          swe-2-1-high
+Report QA          report-qa-subagent          swe-2-high
 
-Threat model QA runs on `swe-2-1-high` — the deepest reasoning pass in this run. Even single-component
+Threat model QA runs on the selected preset (default `swe-2-high`). Even single-component
 repositories run one threat-model group; the orchestrator always verifies,
 non-destructively aggregates, and then consolidates the per-group outputs.
 
 ✓ Preflight — guard self-test passed · 14 files · 3 services · 2 projects
 ▸ Scout — scout_repo.py
 ✓ Scout — 14 files categorized · repo-index.json and repo-facts.json written
-▸ Discovery + Data Flow — discovery-subagent (swe-2-1-high)
+▸ Discovery + Data Flow — discovery-subagent (swe-2-high)
 ✓ Discovery + Data Flow — 14 components · 9 entry points · 5 boundaries · 3 secret candidates (1 live) · 11 flows · 4 diagrams · 18 crossings
-▸ Threat Model — threat-model-subagent (swe-2-1-high)
+▸ Threat Model — threat-model-subagent (swe-2-high)
 ✓ Threat Model — 3 groups completed
-▸ Threat Model QA — threat-model-qa-subagent (swe-2-1-high)
+▸ Threat Model QA — threat-model-qa-subagent (swe-2-high)
 ✓ Threat Model QA — 24 findings · C2 H7 M11 L4 · 5 frameworks · 3 groups consolidated
 ✓ Findings delta — 6 new · 16 persisting · 2 resolved · 1 accepted
-▸ Report QA — report-qa-subagent (swe-2-1-high)
+▸ Report QA — report-qa-subagent (swe-2-high)
 ✓ Report QA — PASS_WITH_DEFECTS · 9 citations verified · 0 unsupported · defects C0 M1 m3
 
 Report: C:/repos/acme-api/.devin/sec-review/security-review-20260828-a1b2c3d4.md
 Session: a1b2c3d4 — quote this for a follow-up DFD correction or a comment on a
 specific finding.
-Models used: discovery swe-2-1-high · dfd swe-2-1-high · threat-model swe-2-1-high · threat-model-qa swe-2-1-high · qa swe-2-1-high
+Models used: discovery swe-2-high · dfd swe-2-high · threat-model swe-2-high · threat-model-qa swe-2-high · qa swe-2-high
 Run cost: run /session-stats to see the credits / ACUs this session consumed.
 ```
 
-The banner shows models **as configured** in `agents/*.md`. Each subagent also reports the model that actually generated its response, and the close-out reconciles the two — if a session-level `--model` override superseded a profile, you are told.
+The banner shows the selected specialist preset and the models **as configured**
+in the chosen profiles. The manifests' `model_used` fields report the model that
+actually generated each response; the close-out surfaces any difference.
 
-The **orchestrator** — the session running the skill — is expected to be a SWE-class model: `skills/review/SKILL.md` declares `model: swe-2-1-high`, and the banner's `Orchestrator:` line shows the detected `DEVIN_MODEL` value. If your session runs on `adaptive` routing or a low tier anyway, restart it as shown in the session-setup section above; a weak orchestrator has stalled on large parallel subagent batches in the field.
+The **orchestrator** — the session running the skill — is expected to be a SWE-class model: `skills/review/SKILL.md` declares `model: swe-2-high`, and the banner's `Orchestrator:` line shows the detected `DEVIN_MODEL` value. If your session runs on `adaptive` routing or a low tier anyway, restart it as shown in the session-setup section above; a weak orchestrator has stalled on large parallel subagent batches in the field.
 
 ## Why the plugin does not print your ACU cost
 
 `/session-stats` (alias `/stats`) is the accurate source, and only you can run it. The CLI exposes no quota or usage API to a skill: there is no `devin usage` command, the session store records context tokens rather than cost, and the transcripts that do carry per-step ACU are not reliably written. The orchestrator is therefore **forbidden from stating or estimating any ACU, credit, or currency figure** — a plugin built on refusing unevidenced claims should not attach a guessed number to its own output. Reasoning in `decisions.md`.
 
-Every shipped profile uses `swe-2-1-high`: discovery, DFD, per-group threat modeling, threat-model QA consolidation, report QA and the interactive `triage` skill. Override `model` in the agent profiles only if you explicitly accept the quality trade-off.
+Every shipped review profile supports `swe-2-high` (default), `swe-2-medium`, and `auto` for discovery, DFD, per-group threat modeling, threat-model QA consolidation, and report QA — see [Specialist model presets](#specialist-model-presets). The interactive `triage` skill stays pinned to `swe-2-high`.

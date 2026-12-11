@@ -20,7 +20,7 @@ Manual security architecture reviews are expensive, inconsistent and hard to rep
 - Evidence-first data-flow tracing: flows are read and verified before being drawn, repeated endpoints are sampled as groups, and upstream findings are carried on flows without appearing in the diagrams.
 - Threat modeling that triages discovery evidence first and scores each risk by answering the question that would falsify it.
 - A deterministic `repo-index.json` plus a `repo-facts.json` produced by `scout_repo.py` that gives every subagent a verified inventory and a starting set of security-relevant facts (secret candidates, credentials, unpinned dependencies, IaC exposure keys, runtime settings, API contracts, high-risk code patterns, MFE/shared runtime, and large/binary files).
-- Always-multi-group threat modeling: even single-component repositories get a per-group run. Discovery, DFD, per-group threat modeling, threat-model QA consolidation and the report audit all run on `swe-2-1-high`; a deterministic `aggregate_threat_groups.py` step collects the per-group outputs, then the `swe-2-1-high` `threat-model-qa-subagent` consolidates, deduplicates and QA-checks them before stable IDs are assigned.
+- Always-multi-group threat modeling: even single-component repositories get a per-group run. Discovery, DFD, per-group threat modeling, threat-model QA consolidation and the report audit default to `swe-2-high`; pick `swe-2-medium` or `auto` (your configured `agent.subagent_model`) at launch when preferred. A deterministic `aggregate_threat_groups.py` step collects per-group outputs before the threat-model QA subagent consolidates, deduplicates and QA-checks them.
 - Interactive DFD review (`--interactive`).
 - Diff-scoped reviews (`--since [<ref>]`) that derive only new findings from changed files while discovery still describes the whole repository, explicit sampled coverage (`--sampled`) for large repositories, and explicit full coverage (`--full`) — the opt-in that lifts every internal cap when complete coverage is worth the significantly higher cost.
 - A fail-loud guard-arming probe: the run aborts rather than proceed unverified when the write guard cannot be confirmed armed on the current surface, and exec-tool calls are counted and disclosed in the report's coverage section.
@@ -62,13 +62,20 @@ See [`docs/install.md`](docs/install.md) for all three Distribution lanes — fl
 
 ## Quick usage
 
-Run the session on `swe-2-1-high` with Bypass permission mode —
+Run the session on `swe-2-high` with Bypass permission mode —
 the plugin's own write guard still confines writes to the review roots:
 
 ```bash
-devin --model swe-2-1-high --permission-mode bypass
-# then, inside the session: /model swe-2-1-high and /bypass
+devin --model swe-2-high --permission-mode bypass
+# then, inside the session: /model swe-2-high and /bypass
 ```
+
+The review asks which specialist-subagent preset to use when invoked
+interactively: `swe-2-high` (default), `swe-2-medium`, or `auto` (your
+configured `agent.subagent_model`, or your team's default subagent model).
+Set it explicitly with `--model-preset <preset>` for headless runs. Devin's
+`/model` selection does not dynamically reconfigure custom subagents; the
+orchestrator and `triage` skill remain pinned to `swe-2-high`.
 
 ```bash
 # Review the current repository
