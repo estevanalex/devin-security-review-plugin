@@ -1332,6 +1332,30 @@ sessions but unprovisioned for subagent dispatch), the run aborts with the
 recovery options rather than spending persist/retry cycles on a
 deterministic failure.
 
+### 35. Deterministic release prep runs as a workflow, not by hand
+
+Release prep splits into mechanical edits (version propagation across the
+manifest, skill frontmatter, README table, and requirements Status; license
+presence and byte-equality) and authored content (version choice, changelog
+prose, release notes). The mechanical half is now `tools/prepare_release.py`,
+driven by the `prepare-release` workflow: dispatch with `X.Y.Z` on `main`
+produces the complete release unit, validates it, and opens `release/vX.Y.Z`
+as a PR. The split is deliberate, not convenience — `protect-main` forbids
+direct pushes, so automation can only ever open a PR, which is also exactly
+the reviewable-unit shape the release model requires.
+
+Authored files are scaffolded, never generated: a missing CHANGELOG entry or
+`docs/releases/vX.Y.Z.md` is created with `TODO(release)` markers, and
+`build_release.py` refuses to publish while markers remain, so a placeholder
+can never ship as release evidence. `prepare_release.py` validates identity
+with `allow_scaffolds=True` — the same validators, minus the marker gate —
+and never clobbers existing authored files.
+
+The alternative considered was folding prep into `release.yml` itself, but
+that would require pushing to protected `main` mid-publish. Two workflows —
+prepare (opens PR) then release (publishes merged head) — keep the human
+gate between drafting and publishing.
+
 ## Open Items
 
 None.
