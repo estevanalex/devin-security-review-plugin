@@ -2,7 +2,7 @@
 
 **Target platform:** Devin CLI plugin (skills + subagents + hooks bundle)
 **Purpose:** Automated Security Architecture Review and Threat Modeling against a provided repository
-**Status:** v0.8.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
+**Status:** v0.9.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
 
 ---
 

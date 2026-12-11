@@ -14,13 +14,13 @@ Maintainer-facing runbook for governed releases of the `security-architecture-re
 6. deterministic plugin zip asset;
 7. SHA-256 checksum asset.
 
-The first governed release is **`v0.8.1`**. Do not cut a retroactive `v0.8.0` release: plugin code changed after the `0.8.0` version bump. Tag protection must already be active before the `v0.8.1` release workflow is dispatched.
+The first governed release is **`v0.9.0`**. Do not cut a retroactive `v0.8.0` release: plugin code changed after the `0.8.0` version bump. Tag protection must already be active before the `v0.9.0` release workflow is dispatched.
 
 ## 1. One-time operator setup: `protect-release-tags`
 
 An operator with repository administration access must create this ruleset manually. The release workflow does not create, edit, or verify rulesets and must not receive additional API permissions for that purpose.
 
-Create the ruleset **before the first governed release**. The practical checkpoint is before dispatching `v0.8.1`; earlier is better.
+Create the ruleset **before the first governed release**. The practical checkpoint is before dispatching `v0.9.0`; earlier is better.
 
 GitHub UI path: **Settings → Rules → Rulesets → New ruleset → New tag ruleset**.
 
@@ -58,7 +58,7 @@ The release PR must contain the complete release unit in one reviewable change:
 - The version references required by the repository maintenance rules in `security-architecture-review-plugin-requirements.md` and `decisions.md`.
 - A top-level `CHANGELOG.md` entry whose first release heading is `## vX.Y.Z` (additional heading text after the version is allowed).
 - Curated installer-facing release notes at `docs/releases/vX.Y.Z.md`. The workflow uses this file as the GitHub Release body, so review it as the exact release communication rather than treating it as a draft.
-- License synchronization when applicable. Root `LICENSE` and `plugin/LICENSE` must both exist and be byte-identical before packaging can succeed. For the first governed release, `v0.8.1`, the agreed license transition is part of the release PR: add the MIT license text to both files and change the plugin manifest license from `UNLICENSED` to `MIT`.
+- License synchronization when applicable. Root `LICENSE` and `plugin/LICENSE` must both exist and be byte-identical before packaging can succeed. For the first governed release, `v0.9.0`, the agreed license transition is part of the release PR: add the MIT license text to both files and change the plugin manifest license from `UNLICENSED` to `MIT`.
 
 The packaging command mechanically checks the manifest, skill versions, `plugin/README.md` version reference, changelog identity, release-notes document, and license file equality. The remaining synchronized files are still required by `AGENTS.md` even when they are not part of that mechanical identity check.
 
@@ -71,7 +71,7 @@ python tools/validate-sec-review-plugin.py
 python tools/build_release.py --version X.Y.Z --output-dir <temporary-empty-output-directory>
 ```
 
-The second command must use the bare version (`0.8.1`, for example), not the tag name (`v0.8.1`). It validates release identity before writing artifacts and should produce:
+The second command must use the bare version (`0.9.0`, for example), not the tag name (`v0.9.0`). It validates release identity before writing artifacts and should produce:
 
 - `security-architecture-review-vX.Y.Z.zip`
 - `security-architecture-review-vX.Y.Z.zip.sha256`
@@ -90,7 +90,7 @@ In GitHub:
 2. Open the release publishing workflow.
 3. Choose **Run workflow**.
 4. Use `main` as the branch context if the UI presents a branch selector.
-5. Enter the intended bare semantic version in the `version` input — for the first governed release, exactly `0.8.1`.
+5. Enter the intended bare semantic version in the `version` input — for the first governed release, exactly `0.9.0`.
 6. Start the run.
 
 The input must exactly match the plugin manifest version at the current head of `main`. Do not include a `v` prefix. A missing, malformed, `v`-prefixed, or mismatched version must fail before the release zip is written or the tag is created. There is deliberately no commit input.
@@ -178,14 +178,14 @@ Use a clean temporary directory. If the machine already has a machine-local inst
 
 The smoke test passes only when installation succeeds, `devin plugins info` loads the expected version and metadata, and the test install is removed cleanly.
 
-## 8. First governed release: `v0.8.1`
+## 8. First governed release: `v0.9.0`
 
 Use this condensed checklist for the first governed release:
 
 - [ ] Confirm `protect-release-tags` is active with target `refs/tags/v*`, update and deletion restricted, creation unrestricted, and an empty bypass list.
-- [ ] Open the maintainer-authored `v0.8.1` release PR with synchronized versions, the top-level `## v0.8.1` changelog entry, `docs/releases/v0.8.1.md`, and the agreed MIT license synchronization.
-- [ ] Run the full repository validator and the packaging command locally for version `0.8.1`.
+- [ ] Open the maintainer-authored `v0.9.0` release PR with synchronized versions, the top-level `## v0.9.0` changelog entry, `docs/releases/v0.9.0.md`, and the agreed MIT license synchronization.
+- [ ] Run the full repository validator and the packaging command locally for version `0.9.0`.
 - [ ] Merge the release PR to protected `main`.
-- [ ] Manually dispatch the release workflow with version input `0.8.1` before unrelated commits land on `main`.
-- [ ] Inspect the created annotated `v0.8.1` tag, GitHub Release, zip, and checksum.
+- [ ] Manually dispatch the release workflow with version input `0.9.0` before unrelated commits land on `main`.
+- [ ] Inspect the created annotated `v0.9.0` tag, GitHub Release, zip, and checksum.
 - [ ] Perform the manual Devin CLI smoke test against the published zip.

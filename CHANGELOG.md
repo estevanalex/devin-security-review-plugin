@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.9.0 — specialist model selection; first governed release; MIT license
+
+The first governed release. Packaging is deterministic (`tools/build_release.py`
+produces the installable zip plus a SHA-256 checksum), publishing is a manual,
+gated workflow, and the plugin is now MIT licensed — root `LICENSE` and
+`plugin/LICENSE` are byte-identical and the manifest license moved from
+`UNLICENSED` to `MIT`.
+
+- **Specialist model presets and per-role overrides.** `sec_review.py init`
+  accepts `--model-preset swe-2-high|swe-2-medium|auto` for all four specialist
+  subagents, or per-specialist flags `--model-discovery`, `--model-threat-model`,
+  `--model-threat-model-qa`, and `--model-report-qa` taking a preset label or an
+  explicit alias. `--orchestrator-model` selects the main-agent model (`auto`
+  inherits the session default). `swe-2-high` remains the recommended default;
+  `swe-2-medium` trades depth for speed and cost; `auto` resolves each
+  specialist from the session's configured subagent model.
+- **Pinned models are persisted, unroutable models fail fast.** A user-pinned
+  `auto` choice is written into the `*-auto` agent profiles at init, and an
+  unresolvable alias aborts the run at argument resolution rather than
+  mid-pipeline.
+- **Distribution lanes documented.** `docs/install.md` covers floating git,
+  pinned git, and zip upload; `docs/release-operations.md` (development
+  repository only) is the governed-release runbook.
+
 ## v0.8.0 — earned enforcement, accounted rejections, and mechanical coverage
 
 An external quality assessment (`research/plugin-qa-improvement-2026-11-20.md`)
