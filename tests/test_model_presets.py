@@ -215,6 +215,37 @@ def test_per_role_flag_wins_over_subagent_model_and_auto_clears() -> None:
         _restore(snap)
 
 
+def test_provider_error_aborts_instead_of_recovering() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        wdir = Path(tmp) / "work"
+        wdir.mkdir()
+        resp = wdir / "discovery-response.txt"
+        resp.write_text(
+            "The Discovery subagent failed to start: no API providers are "
+            "available for gpt-5-6-luna-high", encoding="utf-8")
+        state = {"config": {"work_dir": str(wdir),
+                            "plugin_root": str(PLUGIN_ROOT)},
+                 "done": {"discovery": {"ts": "x"}}, "notes": [],
+                 "retries": {}}
+        missing = [wdir / "discovery-section.md"]
+        action = sec_review._subagent_gate(state, "discovery", missing)
+        assert action["action"] == "abort"
+        assert "gpt-5-6-luna-high" in action["errors"][0]
+        # A response without the signature still takes the recovery path.
+        resp.write_text("subagent ran out of turns", encoding="utf-8")
+        action = sec_review._subagent_gate(state, "discovery", missing)
+        assert action["action"] == "run_script"
+        assert "persist_subagent_output.py" in json.dumps(action)
+        # No response file at all -> recovery path too.
+        resp.unlink()
+        action = sec_review._subagent_gate(
+            {"config": {"work_dir": str(wdir),
+                        "plugin_root": str(PLUGIN_ROOT)},
+             "done": {"discovery": {"ts": "x"}}, "notes": [],
+             "retries": {}}, "discovery", missing)
+        assert action["action"] == "run_script"
+
+
 def main() -> int:
     tests = (
         test_init_defaults_to_high_preset_and_accepts_alternates,
@@ -225,6 +256,7 @@ def main() -> int:
         test_init_orchestrator_model_repins_skill_frontmatter,
         test_per_role_model_overrides,
         test_per_role_flag_wins_over_subagent_model_and_auto_clears,
+        test_provider_error_aborts_instead_of_recovering,
     )
     for test in tests:
         test()

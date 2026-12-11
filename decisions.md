@@ -1324,6 +1324,13 @@ warns when it differs from the detected session model. Resolution order for
 trade-off remains: the plugin does not know the resolved subagent model
 until the manifests report `model_used`, and profile/skill edits live in
 the installed copy so they must be re-applied after a plugin update.
+Aliases are validated by shape only — no allowlist — because org custom
+deployments are legitimate names we cannot enumerate; instead the driver
+fails fast at runtime: when a saved subagent response carries the
+dispatcher's `no API providers are available` error (an alias valid for
+sessions but unprovisioned for subagent dispatch), the run aborts with the
+recovery options rather than spending persist/retry cycles on a
+deterministic failure.
 
 ## Open Items
 
