@@ -127,9 +127,17 @@ CSPROJ_EXECUTABLE_RE = re.compile(
 # than silently running with a wider boundary than the design intends.
 ANALYSIS_PROFILES = (
     "discovery-subagent",
+    "discovery-subagent-medium",
+    "discovery-subagent-auto",
     "threat-model-subagent",
+    "threat-model-subagent-medium",
+    "threat-model-subagent-auto",
     "threat-model-qa-subagent",
+    "threat-model-qa-subagent-medium",
+    "threat-model-qa-subagent-auto",
     "report-qa-subagent",
+    "report-qa-subagent-medium",
+    "report-qa-subagent-auto",
 )
 
 

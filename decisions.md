@@ -1286,6 +1286,27 @@ orchestrator warning in `sec_review.py` and the interactive/CI session
 docs name the same alias. Cost claims were removed from user-facing model
 guidance rather than tied to a time-limited promotion.
 
+### 34. Specialist model presets are profile-based
+
+The review orchestrator and interactive triage skill default to
+`swe-2-high`. Review users choose `swe-2-high` (default), `swe-2-medium`, or
+`auto` for the four specialized review roles at invocation, or pass
+`--model-preset` for non-interactive runs. Devin's `run_subagent` interface
+accepts a profile rather than a model argument, so each preset is represented
+by pre-shipped custom profiles; the medium and auto variants delegate to the
+canonical role profiles for shared instructions and restrictions. The plugin
+does not infer or dynamically forward the session's `/model` selection to
+custom subagents. This replaces the all-roles-fixed model choice in decision 33.
+
+`auto` exists because a pinned preset per supported model would mean a
+profile file per role per model. Instead its profiles omit `model:` entirely,
+which Devin resolves to the session's default subagent model — the user's
+`agent.subagent_model` config setting, else the admin-pinned or
+router-selected team default. That single preset lets users run the
+specialists on any org-allowed model (opus, gpt-5, sonnet, …) by editing one
+config key, at the cost of the plugin not knowing the resolved model until
+the manifests report `model_used`.
+
 ## Open Items
 
 None.

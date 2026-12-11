@@ -70,6 +70,16 @@ STATE_VERSION = 1
 # (a large monorepo run, 2026-09-21).  Remaining calls are re-emitted as the next
 # batch once the current one is marked done.
 SUBAGENT_BATCH = 8
+DEFAULT_MODEL_PRESET = "swe-2-high"
+MODEL_PRESET_SUFFIXES = {
+    "swe-2-high": "",
+    "swe-2-medium": "-medium",
+    # "auto" profiles pin no `model:` — they resolve to the session's default
+    # subagent model (the user's agent.subagent_model config, else the team's
+    # admin-pinned or router-selected default). This is how a user runs the
+    # specialists on any model their org allows without a per-model profile.
+    "auto": "-auto",
+}
 
 # -- emit / io -----------------------------------------------------------------
 
@@ -135,6 +145,14 @@ def _agent_model(plugin_root: str, profile: str) -> str | None:
         if line.startswith("model:"):
             return line.split(":", 1)[1].strip().strip('"').strip("'") or None
     return None
+
+
+def _agent_profile(state: dict, role: str) -> str:
+    """Resolve a role to its pre-shipped profile for the selected model preset."""
+    preset = state["config"].get("model_preset", DEFAULT_MODEL_PRESET)
+    if preset not in MODEL_PRESET_SUFFIXES:
+        raise ValueError(f"unsupported model preset: {preset}")
+    return role + MODEL_PRESET_SUFFIXES[preset]
 
 
 def _py() -> str:
@@ -714,11 +732,12 @@ def compute_action(state: dict) -> dict:
             "feedback": state.get("answers", {}).get("dfd_feedback"),
         }
         _write_task(W / "discovery-task.json", task)
+        profile = _agent_profile(state, "discovery-subagent")
         return _subagent_action(
-            state, "discovery", "discovery-subagent", W / "discovery-task.json",
+            state, "discovery", profile, W / "discovery-task.json",
             DISCOVERY_PROMPT.format(plugin_root=P, work_dir=W),
             disc_writes,
-            progress_before="▸ Discovery + Data Flow — discovery-subagent")
+            progress_before=f"▸ Discovery + Data Flow — {profile}")
     recovery = _subagent_gate(state, "discovery", disc_writes)
     if recovery:
         return recovery
@@ -731,7 +750,8 @@ def compute_action(state: dict) -> dict:
             state, "verify_discovery", "verify_manifest.py",
             ["--section", str(disc_summary), "--manifest", str(disc_manifest),
              "--repair", "--model",
-             _agent_model(P, "discovery-subagent") or "unknown"],
+             _agent_model(P, _agent_profile(state, "discovery-subagent"))
+             or "unknown"],
             on_fail="note")
 
     # ---- Step 1b: interactive context + scope gate ---------------------------
@@ -857,7 +877,9 @@ def compute_action(state: dict) -> dict:
                     ["--section", str(disc_summary),
                      "--manifest", str(disc_manifest), "--repair",
                      "--model",
-                     _agent_model(P, "discovery-subagent") or "unknown"],
+                     _agent_model(
+                         P, _agent_profile(state, "discovery-subagent"))
+                     or "unknown"],
                     on_fail="note")
         elif gate.get("choice") in ("rerun", "correct") and not _done(state, "dfd_rerun"):
             state["answers"]["dfd_feedback"] = gate.get("feedback")
@@ -884,12 +906,13 @@ def compute_action(state: dict) -> dict:
             task["corrections_path"] = str(corrections) if corrections.is_file() else None
             task["feedback"] = gate.get("feedback")
             _write_task(W / "discovery-task.json", task)
+            profile = _agent_profile(state, "discovery-subagent")
             return _subagent_action(
-                state, "dfd_rerun", "discovery-subagent",
+                state, "dfd_rerun", profile,
                 W / "discovery-task.json",
                 DISCOVERY_PROMPT.format(plugin_root=P, work_dir=W),
                 disc_writes,
-                progress_before="▸ Data Flow (corrections) — discovery-subagent")
+                progress_before=f"▸ Data Flow (corrections) — {profile}")
 
     # ---- Step 2c-e: merge, assets, seed, drift --------------------------------
     if not _done(state, "merge_dfd"):
@@ -1003,14 +1026,15 @@ def compute_action(state: dict) -> dict:
                      "--manifest-out", str(gdir / "threat-model-manifest.json")],
                     on_fail="note")
             continue  # recovered or failed; do not re-emit the subagent
+        profile = _agent_profile(state, "threat-model-subagent")
         pending_calls.append({
             "id": mark,
-            "profile": "threat-model-subagent",
+            "profile": profile,
             "task_file": str(gdir / "threat-model-task.json"),
             "prompt": THREAT_GROUP_PROMPT.format(plugin_root=P, group_dir=gdir),
             "writes": [str(p) for p in _group_writes(gdir)],
             "response_path": str(gdir / "response.txt"),
-            "progress_before": f"▸ Threat Model ({name}) — threat-model-subagent",
+            "progress_before": f"▸ Threat Model ({name}) — {profile}",
         })
     if pending_calls:
         batch = pending_calls[:SUBAGENT_BATCH]
@@ -1043,18 +1067,18 @@ def compute_action(state: dict) -> dict:
             continue
         rkey = f"group-missing:{name}"
         if not _done(state, rkey):
+            profile = _agent_profile(state, "threat-model-subagent")
             return {"action": "call_subagents", "id": f"missing_{name}",
                     "calls": [{
                         "id": rkey,
-                        "profile": "threat-model-subagent",
+                        "profile": profile,
                         "task_file": str(gdir / "threat-model-task.json"),
                         "prompt": THREAT_GROUP_PROMPT.format(
                             plugin_root=P, group_dir=gdir),
                         "writes": [str(p) for p in _group_writes(gdir)],
                         "response_path": str(gdir / "response-missing.txt"),
                         "progress_before":
-                            f"▸ Threat Model ({name}, re-invoke) — "
-                            "threat-model-subagent",
+                            f"▸ Threat Model ({name}, re-invoke) — {profile}",
                     }],
                     "then": f"run: python {_script(state, 'sec_review.py')} "
                             f"done {rkey} --work-dir \"{cfg['work_dir']}\" "
@@ -1103,15 +1127,16 @@ def compute_action(state: dict) -> dict:
             continue
         if _done(state, rkey):
             continue
+        profile = _agent_profile(state, "threat-model-subagent")
         retry_pending.append({
             "id": rkey,
-            "profile": "threat-model-subagent",
+            "profile": profile,
             "task_file": str(groups[name] / "threat-model-task.json"),
             "prompt": THREAT_GROUP_PROMPT.format(plugin_root=P,
                                                  group_dir=groups[name]),
             "writes": [str(p) for p in _group_writes(groups[name])],
             "response_path": str(groups[name] / "response-retry.txt"),
-            "progress_before": f"▸ Threat Model ({name}, retry) — threat-model-subagent",
+            "progress_before": f"▸ Threat Model ({name}, retry) — {profile}",
         })
     if retry_pending:
         batch = retry_pending[:SUBAGENT_BATCH]
@@ -1248,10 +1273,11 @@ def compute_action(state: dict) -> dict:
             arch_graph_path=qt.get("arch_graph_path", str(graph)),
             findings_file=out.get("findings_file", str(findings)),
             repo_path=R)
+        profile = _agent_profile(state, "threat-model-qa-subagent")
         return _subagent_action(
-            state, "threat_qa", "threat-model-qa-subagent", qa_task, prompt,
+            state, "threat_qa", profile, qa_task, prompt,
             [tm_summary, tm_manifest, recommendations_md],
-            progress_before="▸ Threat Model QA — threat-model-qa-subagent")
+            progress_before=f"▸ Threat Model QA — {profile}")
     recovery = _subagent_gate(
         state, "threat_qa", [tm_summary, tm_manifest, recommendations_md])
     if recovery:
@@ -1542,11 +1568,12 @@ def compute_action(state: dict) -> dict:
             "citation_quotes_path": str(quotes) if quotes.is_file() else None,
         }
         _write_task(W / "qa-task.json", task)
+        profile = _agent_profile(state, "report-qa-subagent")
         return _subagent_action(
-            state, "report_qa", "report-qa-subagent", W / "qa-task.json",
+            state, "report_qa", profile, W / "qa-task.json",
             REPORT_QA_PROMPT.format(plugin_root=P, work_dir=W),
             [W / "report-qa-response.txt"],
-            progress_before="▸ Report QA — report-qa-subagent",
+            progress_before=f"▸ Report QA — {profile}",
             response_path=W / "report-qa-response.txt")
     # report_qa is read-only: its manifest is the response file itself.
     resp = W / "report-qa-response.txt"
@@ -1678,6 +1705,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "since": args.since,
             "sampled": bool(args.sampled),
             "full": bool(args.full),
+            "model_preset": args.model_preset,
             "out_arg": str(Path(out_arg).expanduser().resolve()) if out_arg else None,
             "orchestrator_model": orchestrator_model,
         },
@@ -1693,9 +1721,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         _note(state,
               f"orchestrator model is '{orchestrator_model}' — this pipeline "
               "expects a SWE-class orchestrator (the skill declares "
-              "`model: swe-2-1-high`); low-tier models have stalled on large "
+              "`model: swe-2-high`); low-tier models have stalled on large "
               "call_subagents batches. Recommend restarting with "
-              "`devin --model swe-2-1-high`.")
+              "`devin --model swe-2-high`.")
     print(f"[sec_review] work dir: {work_dir}", file=sys.stderr)
     action = compute_action(state)
     _save_state(work_dir, state)
@@ -1758,6 +1786,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 2
     print(f"work_dir:    {work_dir}")
     print(f"interactive: {state['config'].get('interactive')}")
+    print(f"model preset: {state['config'].get('model_preset', DEFAULT_MODEL_PRESET)}")
     print(f"completed:   {len(state['done'])} step(s)")
     for sid, entry in state["done"].items():
         suffix = f" (exit {entry['exit']})" if "exit" in entry else ""
@@ -1812,6 +1841,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", required=True)
     p.add_argument("--out", default=None)
     p.add_argument("--interactive", action="store_true")
+    p.add_argument("--model-preset", choices=sorted(MODEL_PRESET_SUFFIXES),
+                   default=DEFAULT_MODEL_PRESET,
+                   help="model used by specialized review subagents: "
+                        "swe-2-high (default), swe-2-medium, or auto "
+                        "(your configured default subagent model)")
     p.add_argument("--since", nargs="?", const="", default=None,
                    metavar="<ref>",
                    help="diff-scoped review: with <ref>, new-finding "

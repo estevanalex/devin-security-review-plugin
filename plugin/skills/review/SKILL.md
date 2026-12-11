@@ -12,9 +12,9 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto] [<repo-path>]"
 user-invocable: true
-model: swe-2-1-high
+model: swe-2-high
 triggers:
   - user
   - model
@@ -43,10 +43,30 @@ not to decide what runs next.
 ## The loop
 
 1. Resolve `repo_path` (argument or cwd) to an absolute path, expand `~`.
-2. Run the driver:
+2. Select the specialized-subagent model preset. Honor an explicit
+   `--model-preset`; otherwise, in an interactive session, ask one
+   single-select question with `ask_user_question` (header `Model`, question
+   "Which model should the review's specialist agents use?") with these
+   options:
+
+   | Label | Description |
+   |---|---|
+   | `swe-2-high` | Recommended — deepest reasoning for every specialist |
+   | `swe-2-medium` | Faster and cheaper — same checks, lighter reasoning |
+   | `auto` | Your configured subagent model (`agent.subagent_model`), or your team's default |
+
+   Use the selected label verbatim. If the user skips, use `swe-2-high`. If
+   they pick "Other" and name a different model (e.g. `opus`, `gpt-5`),
+   explain that `auto` runs the specialists on whatever
+   `agent.subagent_model` is set to in their Devin config, and let them
+   re-choose from the table. For headless runs, use the explicit preset or
+   default to `swe-2-high` without prompting. This preset selects pre-shipped
+   role profiles; it does not read or inherit Devin's `/model` selection.
+   The review orchestrator stays on `swe-2-high`.
+3. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" --model-preset "<model_preset>" [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
 ```
 
 It prints `<work_dir>` on stderr and the first action as JSON on stdout.
@@ -101,18 +121,24 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--since [<ref>]` | Diff-scoped review. New-finding derivation is scoped to files changed since the merge-base of `<ref>` and `HEAD`; with no ref, the basis is the merge-base against the upstream branch. Structural discovery still covers the whole repo. No upstream or unresolvable basis → the run fails at preflight rather than silently running full. Local refs only — never fetches |
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `--full` | Force full coverage above the scale limits — the explicit-request uncapping. Keeps `full` mode even when the thresholds would select `sampled` and lifts every internal cap: unbounded git-history scan, no hygiene fact cap, subagent read/adjudication budgets disabled. Significantly higher cost — pass it only when the user explicitly asked for a complete scan. Mutually exclusive with `--sampled` |
+| `--model-preset` | Select `swe-2-high`, `swe-2-medium`, or `auto` for discovery, threat modeling, threat-model QA, and report QA. `auto` runs the specialists on the session's default subagent model (`agent.subagent_model` in the user's Devin config, else the team default). Defaults to `swe-2-high`; the review orchestrator and `triage` skill remain on `swe-2-high`. |
 | `<repo-path>` | Target repository; defaults to cwd |
 
 ## Run banner
 
 When the `preflight` action completes, before executing the next action, print
-the banner once. Read `model:` from each profile in `<plugin_root>/agents/`
-(do not hardcode) and the rest from `preflight.json`:
+the banner once. Read `model:` from the selected profile for each role in
+`<plugin_root>/agents/` (do not hardcode) and the rest from `preflight.json`.
+When the preset is `auto` the profiles pin no model: read
+`agent.subagent_model` from the user's Devin config
+(`~/.config/devin/config.json`, or `%APPDATA%\devin\config.json` on Windows)
+and show it as the model, or `team default` when unset:
 
 ```
 Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
-Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-1-high)
+Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: swe-2-high)
+Subagent preset: <selected model preset>
 
 Phase              Subagent                    Model
 Discovery + DFD    discovery-subagent          <model>
@@ -122,11 +148,11 @@ Report QA          report-qa-subagent          <model>
 ```
 
 The orchestrator must run on a SWE-class model — this skill declares
-`model: swe-2-1-high`, which overrides the session model while the skill runs. If the
+`model: swe-2-high`, which overrides the session model while the skill runs. If the
 session was launched on `adaptive` or a `-low`/`-none` tier anyway (the
 `Orchestrator:` line shows `DEVIN_MODEL`, which the driver also records as
 `orchestrator_model` in `driver-state.json`), say so in the banner and
-recommend restarting with `devin --model swe-2-1-high` — a low-tier orchestrator has
+recommend restarting with `devin --model swe-2-high` — a low-tier orchestrator has
 stalled on large `call_subagents` batches.
 
 Add `Sampled mode — coverage is partial; see the Appendix.` when `mode` is

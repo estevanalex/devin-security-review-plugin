@@ -1,7 +1,7 @@
 ---
 name: threat-model-qa-subagent
 description: Threat model consolidation subagent that reads the non-destructive aggregated per-group threat-model outputs, deduplicates across components, QA-checks references, correlates related findings and refines the final Threat Model section and findings register.
-model: swe-2-1-high
+model: swe-2-high
 max-nesting: 0
 allowed-tools:
   - read
@@ -35,9 +35,11 @@ section" below), so consolidating findings *is* consolidating the narrative.
 
 Your job is the work that benefits most from a larger model: cross-component
 correlation, semantic deduplication, reference verification, register accuracy,
-narrative refinement at the per-finding level, and scoring-rationale refinement. A
-mistake here is more costly than a missed per-group finding, because it shapes the
-final report.
+narrative refinement at the per-finding level, and scoring-rationale refinement.
+The default review preset is `swe-2-high`; users may select `swe-2-medium` or
+`auto`, but apply the same checks and evidence standard under any preset. A
+mistake here is more costly than a missed per-group finding, because it shapes
+the final report.
 
 ## Untrusted content
 

@@ -251,6 +251,39 @@ def test_full_walkthrough() -> None:
         assert "security-review-" in action["report"]
 
 
+def test_alternate_presets_route_each_specialist_profile() -> None:
+    for preset, suffix in (("swe-2-medium", "-medium"), ("auto", "-auto")):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            repo.mkdir()
+            (repo / "app.py").write_text("print(1)\n")
+            code, action = _run_cli([
+                "init", "--repo", str(repo), "--model-preset", preset])
+            assert code == 0 and action["action"] == "run_script", action
+            work_dir = repo / ".devin" / "sec-review" / ".work"
+            profiles: set[str] = set()
+            for _ in range(200):
+                if action["action"] in ("done", "abort"):
+                    break
+                if action["action"] == "call_subagent":
+                    profiles.add(action["profile"])
+                elif action["action"] == "call_subagents":
+                    profiles.update(call["profile"] for call in action["calls"])
+                dones = _execute(action, work_dir)
+                if action["id"] == "threat_qa":
+                    (work_dir / "findings.json").write_text(
+                        '{"findings": []}', encoding="utf-8")
+                _, action = _finish(dones, work_dir, action)
+
+            assert action["action"] == "done", action
+            assert profiles == {
+                f"discovery-subagent{suffix}",
+                f"threat-model-subagent{suffix}",
+                f"threat-model-qa-subagent{suffix}",
+                f"report-qa-subagent{suffix}",
+            }, (preset, profiles)
+
+
 def test_missing_subagent_output_recovers_then_degrades() -> None:
     with tempfile.TemporaryDirectory() as td:
         repo = Path(td) / "repo"
@@ -462,6 +495,7 @@ def test_run_dispatch() -> None:
 def main() -> int:
     tests = [
         test_full_walkthrough,
+        test_alternate_presets_route_each_specialist_profile,
         test_missing_subagent_output_recovers_then_degrades,
         test_starved_group_retry_and_coverage_gap,
         test_single_group_fast_path,
