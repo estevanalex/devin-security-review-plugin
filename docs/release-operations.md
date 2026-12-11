@@ -48,6 +48,11 @@ This runbook only documents the operator action. Do not activate or modify the r
 
 Release preparation is maintainer-authored. Automation packages and publishes; it does not choose the version, invent release notes, or classify changes.
 
+Two lanes produce the release PR:
+
+- **Automated (default):** dispatch the `prepare-release` workflow with the intended `X.Y.Z` version. It runs `tools/prepare_release.py` on `main`, which performs every mechanical edit below, scaffolds the CHANGELOG entry and `docs/releases/vX.Y.Z.md` with `TODO(release)` markers when absent, runs the repository validator, and opens `release/vX.Y.Z` as a PR. The maintainer replaces the scaffold text in that PR — `build_release.py` rejects `TODO(release)` markers at publish time, so a merged scaffold can never ship. Note that workflow-authored PRs may not trigger pull_request checks automatically; preparation and validation already ran inside the prepare-release job.
+- **Manual:** perform the edits below by hand, then run both checks at the end of this section.
+
 Choose a bare semantic version `X.Y.Z`. Tags add the `v` prefix, but the version value stored in the manifest and passed to the workflow has no prefix. Prerelease, build-metadata, partial-version, and leading-zero forms are unsupported.
 
 The release PR must contain the complete release unit in one reviewable change:
@@ -183,8 +188,8 @@ The smoke test passes only when installation succeeds, `devin plugins info` load
 Use this condensed checklist for the first governed release:
 
 - [ ] Confirm `protect-release-tags` is active with target `refs/tags/v*`, update and deletion restricted, creation unrestricted, and an empty bypass list.
-- [ ] Open the maintainer-authored `v0.9.0` release PR with synchronized versions, the top-level `## v0.9.0` changelog entry, `docs/releases/v0.9.0.md`, and the agreed MIT license synchronization.
-- [ ] Run the full repository validator and the packaging command locally for version `0.9.0`.
+- [ ] Open the `v0.9.0` release PR — either dispatch the `prepare-release` workflow with version `0.9.0` and complete the scaffolded sections, or author the PR manually with synchronized versions, the top-level `## v0.9.0` changelog entry, `docs/releases/v0.9.0.md`, and the agreed MIT license synchronization.
+- [ ] Run the full repository validator and the packaging command locally for version `0.9.0` (the automated lane runs both inside the prepare-release job).
 - [ ] Merge the release PR to protected `main`.
 - [ ] Manually dispatch the release workflow with version input `0.9.0` before unrelated commits land on `main`.
 - [ ] Inspect the created annotated `v0.9.0` tag, GitHub Release, zip, and checksum.

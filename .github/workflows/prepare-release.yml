@@ -1,0 +1,112 @@
+name: prepare-release
+
+# Performs the deterministic portion of release preparation described in
+# docs/release-operations.md and opens the release PR for maintainer review.
+# Authored content (changelog prose, release notes) is scaffolded with
+# TODO(release) markers that build_release.py rejects at publish time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version in X.Y.Z form (no v prefix)
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: prepare release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      BRANCH: release/v${{ inputs.version }}
+    steps:
+      - name: Require dispatch from main
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          if [[ "$DISPATCH_REF" != "refs/heads/main" ]]; then
+            echo "prepare-release workflow must be dispatched from main; got $DISPATCH_REF" >&2
+            exit 1
+          fi
+
+      - name: Validate version input shape
+        run: |
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "version input '$VERSION' must be a semantic version in X.Y.Z form (no leading zeros, v prefix, prerelease, or build metadata)" >&2
+            exit 1
+          fi
+
+      - name: Refuse existing release branch
+        run: |
+          if git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" >/dev/null 2>&1; then
+            echo "release branch $BRANCH already exists; review the open release PR instead" >&2
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Run release preparation
+        run: python tools/prepare_release.py --version "$VERSION" | tee prep-output.txt
+
+      - name: Run repository validation
+        run: python tools/validate-sec-review-plugin.py
+
+      - name: Commit release unit and push branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "release preparation produced no changes; the release unit for v$VERSION may already exist" >&2
+            exit 1
+          fi
+          git commit -m "release: prepare v$VERSION governed release unit"
+          git push -u origin "$BRANCH"
+
+      - name: Open release PR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          {
+            echo "Automated release-prep PR for \`v$VERSION\` (prepare-release workflow)."
+            echo
+            echo "Checklist before merge:"
+            echo
+            echo "- [ ] Review authored sections — the CHANGELOG \`## v$VERSION\` entry and \`docs/releases/v$VERSION.md\` (used verbatim as the GitHub Release body). Any \`TODO(release)\` scaffold text must be replaced; \`build_release.py\` rejects scaffolds at publish time."
+            echo "- [ ] Confirm the version sync: plugin.json, every SKILL.md, plugin/README.md, requirements Status line."
+            echo "- [ ] Merge, then promptly dispatch the \`release\` workflow with version \`$VERSION\` — it publishes the current head of \`main\`."
+            echo
+            if grep -q "^  scaffolded" prep-output.txt; then
+              echo "Files scaffolded by the workflow:"
+              echo
+              grep "^  scaffolded" prep-output.txt | sed 's/^  scaffolded (\(.*\)): \(.*\)$/- `\2`/'
+            else
+              echo "No scaffolded files — authored content was already present."
+            fi
+            echo
+            echo "Note: this PR was opened by \`github-actions[bot]\`; pull_request checks may not trigger automatically — preparation and repository validation ran inside the prepare-release job."
+          } > pr-body.md
+          gh pr create --title "release: prepare v$VERSION governed release unit" --body-file pr-body.md --base main

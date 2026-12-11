@@ -35,6 +35,9 @@ FRONTMATTER_VERSION_RE = re.compile(
     r"(?m)^version:\s*[\"']?([^\s\"']+)[\"']?\s*(?:#.*)?$"
 )
 ZIP_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
+# prepare_release.py scaffolds the authored release files with this marker;
+# publishing must reject it so a placeholder can never ship as release evidence.
+SCAFFOLD_MARKER = "TODO(release)"
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -238,7 +241,36 @@ def _validate_license_files(repo_root: Path, errors: list) -> None:
         errors.append("root LICENSE and package plugin/LICENSE must be byte-identical")
 
 
-def validate_release_identity(repo_root: Path, version: str) -> tuple:
+def _validate_no_scaffold_markers(repo_root: Path, version: str, errors: list) -> None:
+    """The authored release files must not carry prepare-time scaffold markers."""
+    notes_path = repo_root / "docs" / "releases" / f"v{version}.md"
+    rel_notes = f"docs/releases/v{version}.md"
+    try:
+        if notes_path.is_file() and SCAFFOLD_MARKER in _read_text(notes_path):
+            errors.append(
+                f"release notes {rel_notes} still contain {SCAFFOLD_MARKER} scaffold "
+                "text; replace it with authored notes before publishing"
+            )
+    except (OSError, UnicodeDecodeError):
+        pass  # readability problems are reported by _validate_release_notes
+
+    changelog_path = repo_root / "CHANGELOG.md"
+    try:
+        lines = _read_text(changelog_path).splitlines() if changelog_path.is_file() else []
+    except (OSError, UnicodeDecodeError):
+        return
+    headings = [i for i, line in enumerate(lines) if line.startswith("## ")]
+    if not headings:
+        return
+    top_entry = lines[headings[0]:headings[1] if len(headings) > 1 else len(lines)]
+    if any(SCAFFOLD_MARKER in line for line in top_entry):
+        errors.append(
+            f"changelog top-level entry still contains {SCAFFOLD_MARKER} scaffold "
+            "text; replace it with authored prose before publishing"
+        )
+
+
+def validate_release_identity(repo_root: Path, version: str, allow_scaffolds: bool = False) -> tuple:
     """Return (errors, plugin_name) for every release-identity input."""
     errors = []
     plugin_name = _validate_manifest(repo_root, version, errors)
@@ -247,6 +279,8 @@ def validate_release_identity(repo_root: Path, version: str) -> tuple:
     _validate_changelog(repo_root, version, errors)
     _validate_release_notes(repo_root, version, errors)
     _validate_license_files(repo_root, errors)
+    if not allow_scaffolds:
+        _validate_no_scaffold_markers(repo_root, version, errors)
     return errors, plugin_name
 
 
