@@ -72,8 +72,34 @@ profiles at `init` time and selects the `auto` preset, so the run uses it
 immediately — no separate command to find or run. The pin **persists** in
 your installed copy of the plugin: every later `--model-preset auto` run —
 yours or a colleague's, on this machine — uses that model until you change
-it. Re-apply after a plugin update replaces the profile files. To inspect
-or remove the pin from inside Devin:
+it. Re-apply after a plugin update replaces the profile files.
+
+**A different model per specialist.** Each specialist can be set
+independently — useful when you want, say, a deeper model on the
+threat-model groups and a cheaper one elsewhere. Per-role flags accept a
+preset name *or* any model alias:
+
+```bash
+/security-architecture-review:review --model-threat-model opus --model-report-qa gpt-5 /path/to/repo
+```
+
+| Flag | Specialist |
+|---|---|
+| `--model-discovery <preset\|alias>` | Discovery + DFD |
+| `--model-threat-model <preset\|alias>` | Per-group threat modeling |
+| `--model-threat-model-qa <preset\|alias>` | Threat-model QA consolidation |
+| `--model-report-qa <preset\|alias>` | Report QA |
+
+A preset name routes that role to the shipped variant (`auto` clears the
+role's pin so it resolves to the default); any other alias is pinned into
+that role's `-auto` profile. Per-role flags override `--subagent-model`
+for their role; roles without a flag follow `--model-preset` (default
+`swe-2-high`). In the interactive prompt, pick `per-role` to answer one
+question per specialist. `init` prints the resolved model per specialist
+to stderr, `sec_review.py status` lists them for a run in progress, and
+the run banner shows them per phase.
+
+To inspect or remove the pin from inside Devin:
 
 ```bash
 python <plugin>/scripts/sec_review.py run set_subagent_model.py -- --show
@@ -156,6 +182,9 @@ review. The `triage` skill stays pinned to `swe-2-high`.
 
 # Pin the specialists to any Devin model (selects the auto preset; persists)
 /security-architecture-review:review --subagent-model opus /path/to/repo
+
+# Different model per specialist — preset name or any alias per role
+/security-architecture-review:review --model-threat-model opus --model-report-qa swe-2-medium /path/to/repo
 
 # Repin the orchestrator skill's model — applies from the next invocation
 /security-architecture-review:review --orchestrator-model opus /path/to/repo

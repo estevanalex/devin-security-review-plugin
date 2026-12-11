@@ -1308,7 +1308,13 @@ four `-auto` profiles at run setup (same mechanism as
 `scripts/set_subagent_model.py`, whose frontmatter helpers the driver
 imports), so the choice is made through plugin parameters — a flag or the
 interactive prompt's "Other" option — never by a command the user must find
-outside Devin (`--clear` restores unpinned). The orchestrator's model is
+outside Devin (`--clear` restores unpinned). Model selection is per-role as
+well: `--model-<discovery|threat-model|threat-model-qa|report-qa>` accepts a
+preset name (routing that role to the shipped variant; `auto` clears the
+role's pin) or any alias (pinned into that role's `-auto` profile), and
+overrides `--subagent-model` for that role. `init` prints the resolved
+per-role model list and `status` echoes it, so the effective settings are
+always visible rather than implied. The orchestrator's model is
 wired the same way: `init --orchestrator-model <alias>` rewrites `model:`
 in `skills/review/SKILL.md` (`auto` removes the line → session `/model`),
 which takes effect on the next invocation since a skill's model binds when

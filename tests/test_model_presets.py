@@ -160,6 +160,61 @@ def test_init_orchestrator_model_repins_skill_frontmatter() -> None:
         _restore(snap)
 
 
+def test_per_role_model_overrides() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--model-threat-model", "opus",
+                  "--model-report-qa", "swe-2-medium")
+            state = json.loads(
+                (repo / ".devin" / "sec-review" / ".work" /
+                 "driver-state.json").read_text(encoding="utf-8"))
+            overrides = state["config"]["subagent_models"]
+            assert overrides["threat-model-subagent"] == "opus"
+            assert overrides["report-qa-subagent"] == "swe-2-medium"
+            assert "discovery-subagent" not in overrides
+            # Alias -> pinned -auto profile; preset name -> shipped variant;
+            # unflagged roles stay on the base preset.
+            assert "model: opus" in (
+                PLUGIN_ROOT / "agents" /
+                "threat-model-subagent-auto.md").read_text(encoding="utf-8")
+            assert sec_review._agent_profile(
+                state, "threat-model-subagent") == \
+                "threat-model-subagent-auto"
+            assert sec_review._agent_profile(
+                state, "report-qa-subagent") == "report-qa-subagent-medium"
+            assert sec_review._agent_profile(
+                state, "discovery-subagent") == "discovery-subagent"
+    finally:
+        _restore(snap)
+
+
+def test_per_role_flag_wins_over_subagent_model_and_auto_clears() -> None:
+    snap = _snapshot(AUTO_PROFILE_FILES)
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init(repo, "--force", "--subagent-model", "sonnet",
+                  "--model-threat-model", "opus")
+            assert "model: opus" in (
+                PLUGIN_ROOT / "agents" /
+                "threat-model-subagent-auto.md").read_text(encoding="utf-8")
+            assert "model: sonnet" in (
+                PLUGIN_ROOT / "agents" /
+                "report-qa-subagent-auto.md").read_text(encoding="utf-8")
+            # An explicit per-role 'auto' drops that role's pin.
+            _init(repo, "--force", "--model-report-qa", "auto")
+            content = (PLUGIN_ROOT / "agents" /
+                       "report-qa-subagent-auto.md").read_text(
+                           encoding="utf-8")
+            assert "\nmodel:" not in f"\n{content}"
+    finally:
+        _restore(snap)
+
+
 def main() -> int:
     tests = (
         test_init_defaults_to_high_preset_and_accepts_alternates,
@@ -168,6 +223,8 @@ def main() -> int:
         test_init_subagent_model_pins_auto_profiles,
         test_init_subagent_model_conflicts_with_pinned_preset,
         test_init_orchestrator_model_repins_skill_frontmatter,
+        test_per_role_model_overrides,
+        test_per_role_flag_wins_over_subagent_model_and_auto_clears,
     )
     for test in tests:
         test()

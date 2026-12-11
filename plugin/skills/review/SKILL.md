@@ -12,7 +12,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto | --subagent-model <alias>] [--orchestrator-model <alias>|auto] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto | --subagent-model <alias>] [--model-<discovery|threat-model|threat-model-qa|report-qa> <preset|alias>] [--orchestrator-model <alias>|auto] [<repo-path>]"
 user-invocable: true
 model: swe-2-high
 triggers:
@@ -49,21 +49,34 @@ not to decide what runs next.
    missing (one call, up to two questions). In a headless run use the
    explicit flags or the defaults without prompting.
 
-   **Specialist model** — ask only when no `--model-preset` or
-   `--subagent-model` was given (header `Subagents`, question "Which model
-   should the review's specialist agents use?"):
+   **Specialist model** — ask only when no `--model-preset`,
+   `--subagent-model`, or per-role `--model-<role>` flag was given (header
+   `Subagents`, question "Which model should the review's specialist agents
+   use?"):
 
    | Label | Description |
    |---|---|
    | `swe-2-high` | Recommended — deepest reasoning for every specialist |
    | `swe-2-medium` | Faster and cheaper — same checks, lighter reasoning |
    | `auto` | The model pinned in the `-auto` profiles, else your configured subagent model |
+   | `per-role` | Pick a model for each specialist separately |
 
-   The first two map to `--model-preset`. `auto` maps to `--model-preset
+   The first two map to `--model-preset`; `auto` maps to `--model-preset
    auto`. If the user skips, use `swe-2-high`. If they pick "Other" and name
    a model (e.g. `opus`, `gpt-5`), pass it verbatim as
-   `--subagent-model <name>` — init pins it into the `-auto` profiles and
-   the run uses it directly.
+   `--subagent-model <name>` — init pins it into all four `-auto` profiles
+   and the run uses it directly.
+
+   If they pick `per-role`, ask a second `ask_user_question` round with one
+   question per specialist (headers `Discovery`, `Threat model`,
+   `Threat-model QA`, `Report QA`; question "Model for <phase>?"), each with
+   options `swe-2-high`, `swe-2-medium`, `auto` and "Other" for any alias.
+   Map each answer to `--model-discovery`, `--model-threat-model`,
+   `--model-threat-model-qa`, `--model-report-qa` — a preset label or a
+   typed alias verbatim (aliases pin that role's `-auto` profile;
+   `auto` clears it). A skipped question leaves that role on the base
+   preset — omit its flag. Then confirm the resolved list back to the user
+   before running init.
 
    **Orchestrator model** — ask only when no `--orchestrator-model` was
    given (header `Orchestrator`, question "Which model should orchestrate
@@ -82,10 +95,12 @@ not to decide what runs next.
 3. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--model-preset "<preset>" | --subagent-model "<alias>"] [--orchestrator-model "<alias>"] [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--model-preset "<preset>" | --subagent-model "<alias>"] [--model-discovery "<preset|alias>"] [--model-threat-model "<preset|alias>"] [--model-threat-model-qa "<preset|alias>"] [--model-report-qa "<preset|alias>"] [--orchestrator-model "<alias>"] [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
 ```
 
-It prints `<work_dir>` on stderr and the first action as JSON on stdout.
+It prints `<work_dir>` and the resolved model for each specialist role on
+stderr, and the first action as JSON on stdout. Show the resolved
+per-specialist model list to the user as confirmation of the settings.
 `<work_dir>` is `<output_dir>/.work`; default `output_dir` is
 `<repo>/.devin/sec-review/`.
 
@@ -138,7 +153,8 @@ real exit code — the driver's `on_fail` policy decides what happens next.
 | `--sampled` | Force sampled review mode regardless of the scale thresholds — the explicit-request narrowing. Coverage stays partial and disclosed exactly as a threshold-selected sampled run |
 | `--full` | Force full coverage above the scale limits — the explicit-request uncapping. Keeps `full` mode even when the thresholds would select `sampled` and lifts every internal cap: unbounded git-history scan, no hygiene fact cap, subagent read/adjudication budgets disabled. Significantly higher cost — pass it only when the user explicitly asked for a complete scan. Mutually exclusive with `--sampled` |
 | `--model-preset` | Select `swe-2-high`, `swe-2-medium`, or `auto` for discovery, threat modeling, threat-model QA, and report QA. `auto` runs the specialists on the model pinned with `--subagent-model`, else the session's default subagent model (`agent.subagent_model` in the user's Devin config, else the team default). Defaults to `swe-2-high`. |
-| `--subagent-model <alias>` | Pin any Devin model alias into the `-auto` profiles and run the specialists on it — selects the `auto` preset. Persists in the installed plugin until changed or cleared (`sec_review.py run set_subagent_model.py -- --clear`). Mutually exclusive with a pinned `--model-preset`. |
+| `--subagent-model <alias>` | Pin any Devin model alias into all four `-auto` profiles — selects the `auto` preset. Persists in the installed plugin until changed or cleared (`sec_review.py run set_subagent_model.py -- --clear`). Mutually exclusive with a pinned `--model-preset`. |
+| `--model-discovery`, `--model-threat-model`, `--model-threat-model-qa`, `--model-report-qa` | Per-specialist override: a preset name (`swe-2-high`, `swe-2-medium`, `auto` — `auto` clears that role's pin) routes that role to the matching profile; any other alias is pinned into that role's `-auto` profile. Overrides `--subagent-model` for that role; roles without a flag follow `--model-preset` (default `swe-2-high`). |
 | `--orchestrator-model <alias>\|auto` | Model the review orchestrator should use: a Devin alias pins it into this skill's frontmatter; `auto` removes the pin so the session's `/model` applies. Takes effect on the next invocation — the current run keeps its already-loaded model. |
 | `<repo-path>` | Target repository; defaults to cwd |
 
@@ -157,7 +173,7 @@ showing `team default` when both are unset:
 Security Architecture Review — <repo basename> @ <head_sha[:7]> · session <session_id> · plugin <plugin_version>
 Scope: <mode> · <file_count> files · out: <output_dir>
 Orchestrator: <DEVIN_MODEL env value, or "not detectable"> (expected: <model: in this skill's frontmatter, else "session model">)
-Subagent preset: <selected model preset> (<pinned --subagent-model alias, else the -auto profile's model:, else resolved default>)
+Subagent preset: <selected model preset> (<pinned --subagent-model alias, else resolved default>; per-role --model-<role> overrides show in the table below)
 
 Phase              Subagent                    Model
 Discovery + DFD    discovery-subagent          <model>

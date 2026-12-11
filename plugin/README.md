@@ -76,7 +76,11 @@ specialist subagents and the orchestrator. Specialist presets: `swe-2-high`
 the plugin's `-auto` profiles — pass it directly with
 `--subagent-model <alias>` (or type it at the prompt's "Other" option) — or
 on your configured `agent.subagent_model`/team default when unpinned, the
-way to run the specialists on any org-allowed model. `--orchestrator-model
+way to run the specialists on any org-allowed model. Each specialist can
+also be set independently: `--model-discovery`, `--model-threat-model`,
+`--model-threat-model-qa`, `--model-report-qa` each take a preset name or
+any model alias, and the resolved per-specialist list is printed at `init`
+and shown in `status`. `--orchestrator-model
 <alias>|auto` repins (or unpins, for the session `/model`) the review
 skill's own model for future invocations. Set the flags explicitly for
 headless runs; `sec_review.py status` reports the resolved settings.
