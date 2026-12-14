@@ -50,7 +50,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 |---|---|
 | `section_file` | The final assembled Markdown report (`<output_dir>/security-review-<YYYYMMDD>-<session_id>.md`) |
 | `findings_path` | The final `findings.json` you audit against `references/findings-schema.json` |
-| `findings_delta_path` | `<work_dir>/findings-delta.json` — the new/persisting/resolved breakdown for re-runs |
+| `findings_delta_path` | `<work_dir>/findings-delta.json` — the new/persisting/resolved breakdown for re-runs, including the prior-finding lifecycle buckets (`resolved_findings[].resolution_kind`: `retired`/`superseded`/`not-observed`) |
 | `verdict` | `PASS`, `PASS_WITH_DEFECTS`, or `FAIL` in the audit manifest |
 
 ## Reference files
@@ -180,7 +180,13 @@ evidence, or be dismissed with a reason in the Discovery/DFD coverage gaps.
 Also verify `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` are
 documented or explicitly absent, that `## Threat Model` contains no
 `### Group:` headings, and that `## Findings Register` contains a
-`### Components Assessed — No Findings` subsection. Spot-check that `Finding`
+`### Components Assessed — No Findings` subsection. Check `### Resolved
+Since Last Review` against `findings_delta_path`: every
+`resolved_findings[]` entry sits in the bucket its `resolution_kind` names
+(retired / superseded / not-observed), and the Executive Summary's delta
+bullet counts only retired + superseded toward `Resolved` — a
+not-observed finding rendered as resolved, or a `not_observed` count
+folded into the resolved claim, is a defect. Spot-check that `Finding`
 cells carry a bare `**title**` and that the separate `Narrative` column carries
 `description` — an empty `Narrative` cell, or one that just restates `Finding`,
 is a defect: `### Threat Narrative by Component` was retired, so `Narrative`

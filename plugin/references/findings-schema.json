@@ -428,10 +428,13 @@
     },
     "delta_summary": {
       "type": "object",
-      "description": "Delta-tracking roll-up written by findings_state.py: is_rerun, previous_missing, per-status counts (new/persisting/resolved/accepted/changed), ID bookkeeping (ids_assigned/id_collisions/ids_overridden), baseline_decisions_applied, attack-path ID counts. Optional -- absent when findings_state did not run.",
+      "description": "Delta-tracking roll-up written by findings_state.py: is_rerun, previous_missing, per-status counts (new/persisting/resolved/accepted/changed), ID bookkeeping (ids_assigned/id_collisions/ids_overridden), baseline_decisions_applied, attack-path ID counts. The prior-finding lifecycle buckets are reported separately (retired/superseded/not_observed); `resolved` counts only retired+superseded, so a not-observed finding never inflates the resolved claim. Optional -- absent when findings_state did not run.",
       "properties": {
         "is_rerun": { "type": "boolean" },
-        "previous_missing": { "type": "boolean" }
+        "previous_missing": { "type": "boolean" },
+        "retired": { "type": "integer", "description": "Prior findings absent this run that a human baseline decision dispositioned." },
+        "superseded": { "type": "integer", "description": "Prior findings absent this run that re-derived under a new stable ID (superseded_by names the successor)." },
+        "not_observed": { "type": "integer", "description": "Prior findings absent this run with no resolution evidence -- an explicit uncertainty state, never counted toward resolved." }
       }
     },
     "rating_summary": {

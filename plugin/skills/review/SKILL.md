@@ -214,7 +214,17 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   risk counts reconcile exactly with the register; lead with Scope, then
   Attack paths, then risk posture. The residual-risk roll-up is inserted
   mechanically by `finalize_report.py` from `findings.json` — never write it
-  yourself.
+  yourself. On a re-run, the **Delta since last review** bullet quotes
+  `findings-delta.json`'s `delta_summary` keys verbatim and decomposes the
+  prior-finding exits: `Resolved` counts only `retired` + `superseded`, and
+  `not_observed` is stated as its own count — never fold an unobserved
+  absence into the resolved claim.
+- **Findings Register tails** — `### Resolved Since Last Review` is rendered
+  mechanically by `finalize_report.py` (via `render_prior_findings.py`) as
+  separate retired / superseded / not-observed buckets from
+  `findings-delta.json`, and `### Components Assessed — No Findings` is
+  inserted the same way — never author either; the `register-extra.md`
+  spec owns only `### Accepted and Suppressed Findings`.
 - **Scope and Context** — assembled mechanically from the manifests the spec
   names; every absent source gets its stated plain-English fallback, never an
   omitted subsection.
