@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.10.1 — finalize crash fix and run-anomaly hotfix
+
+A live 0.10.0 run crashed at the `assemble` step and surfaced three
+non-blocking anomalies. This patch fixes the crash, the two real anomaly
+defects, and the coverage gap that let a runtime `NameError` ship green —
+no contract or schema changes.
+
+- **`finalize_report.py` no longer crashes in
+  `_reconcile_register_cells`.** The spec-67 refactor converged every
+  Markdown row-splitter onto `report_integrity.split_md_row` but left one
+  orphaned call to the deleted private `_split_row`; the call site now
+  delegates to the canonical splitter. `tests/test_finalize_register_reconcile.py`
+  drives the reconcile end-to-end — fixture register row, drifted
+  mechanical cell rewritten and re-bolded, untouched rows preserved.
+- **`verify_threat_groups.py` backfills manifest keys it can derive.**
+  `section_file`, `manifest_file` and `findings_file` are fixed by the
+  `threat-groups/<name>/` layout, and `findings_total` derives from
+  `findings.json`'s list length once the file parses — all four now
+  backfill with a warning and a rewritten manifest, mirroring the
+  existing `candidates_processed` reconcile, instead of exiting 1 on a
+  field the verifier already knows. A required key still missing after
+  the derivable fills fails closed; the subagent contract still requires
+  every field.
+- **Carried-forward prior findings get citation repair.** The delta
+  merge carries prior findings' prose verbatim, so stale basename
+  citations in fields like `mitigation.recommendation` previously
+  bypassed `repair_citations.py` forever. `sec_review.py` now runs a
+  second in-place repair pass over `findings-delta.json` after
+  `findings_state.py` (and after its triage rerun); ambiguous basenames
+  keep the existing drop-with-note semantics.
+- **A deterministic unbound-name check guards every script.**
+  `tools/unbound_names.py` — a stdlib `symtable`+AST check for
+  module-scope names referenced but never bound — is wired into
+  `tools/validate-sec-review-plugin.py` as a per-script failing check,
+  closing the gap that let the `_split_row` `NameError` pass 61/61 tests
+  and 141 validator checks. Verified against the pre-fix script, which
+  it flags at the exact crash site.
+
 ## v0.10.0 — honest finding deltas and deterministic report integrity
 
 A real-world re-run showed the analysis was sound but the deterministic
