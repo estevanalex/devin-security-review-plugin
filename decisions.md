@@ -1356,6 +1356,28 @@ that would require pushing to protected `main` mid-publish. Two workflows —
 prepare (opens PR) then release (publishes merged head) — keep the human
 gate between drafting and publishing.
 
+### 36. Pending-ID closure is a property of assembly, not of the merge that produced the IDs
+
+`remap_pending_ids.py` ran once at Step 3f over a fixed file list, which made
+placeholder correctness depend on *when* a record was merged: `flow_checks[]`/
+`sweep_disposition[]` rows carried into the consolidated manifest after that
+pass, or section prose naming a placeholder the list did not cover, shipped
+`SR-PENDING-*`/`AP-PENDING-*` into the report, the manifest copy, and the
+rendered coverage accounting. `finalize_report.py` now re-runs the same remap
+at assembly — over `threat-model-manifest.json` before the coverage
+fragments render and the manifest copy ships, and over the assembled report
+before attack-path diagrams are spliced and masking runs — and
+`validate_report.py` gained a whole-report check so a placeholder the map
+cannot resolve is a gate error, not a silent leak.
+
+The same pass closed the disclosure-dedup gap that let one real run ship two
+coverage paragraphs: the detection-coverage refresh anchor named only the
+`(heuristic)` variant, so re-assembly after the detection provenance changed
+appended the new variant beside the stale one. The anchor now covers every
+`**Detection coverage (<variant>).**` form — heuristic, schema-verified,
+mixed — which keeps re-assembly idempotent without enumerating variants in
+two places.
+
 ## Open Items
 
 None.
