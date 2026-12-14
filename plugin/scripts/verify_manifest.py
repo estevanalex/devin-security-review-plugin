@@ -45,32 +45,15 @@ def _demojibake(value: str) -> str:
     return fixed
 
 
-def _repair_mojibake(obj: object, path: str = "$",
-                     changes: list[str] | None = None) -> list[str]:
+def _repair_mojibake(obj: object) -> list[str]:
     """Walk a decoded JSON structure, repairing mojibake in string values.
-    Returns a list of change descriptions."""
-    if changes is None:
-        changes = []
-    if isinstance(obj, dict):
-        for key, val in list(obj.items()):
-            child = f"{path}.{key}"
-            if isinstance(val, str):
-                fixed = _demojibake(val)
-                if fixed != val:
-                    obj[key] = fixed
-                    changes.append(f"{child}: repaired double-encoded text")
-            else:
-                _repair_mojibake(val, child, changes)
-    elif isinstance(obj, list):
-        for i, val in enumerate(obj):
-            child = f"{path}[{i}]"
-            if isinstance(val, str):
-                fixed = _demojibake(val)
-                if fixed != val:
-                    obj[i] = fixed
-                    changes.append(f"{child}: repaired double-encoded text")
-            else:
-                _repair_mojibake(val, child, changes)
+    Returns a list of change descriptions.
+
+    Delegates to ``report_integrity.repair_jsonable`` -- the shared
+    traversal -- with its per-field change collection, so the repair and
+    the accounting cannot drift from the other repair seams."""
+    changes: list[str] = []
+    report_integrity.repair_jsonable(obj, changes=changes)
     return changes
 
 

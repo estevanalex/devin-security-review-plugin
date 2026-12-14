@@ -8,12 +8,14 @@ but the report used to fold all of that into one hand-authored
 re-derived" findings ended up reading as fixed. These tests pin the
 rendering contract:
 
-1. `render_prior_findings.py` renders the three lifecycle buckets
-   separately — superseded/renamed, human-retired, and not-observed —
-   each naming its member IDs and its kind-specific metadata
+1. `render_prior_findings.py` renders the lifecycle buckets
+   separately — retired, accepted-risk, false-positive,
+   superseded/renamed, and not-observed — each naming its member IDs
+   and its kind-specific metadata
    (`superseded_by`/`supersession_basis`, the baseline decision,
    `not_observed_since`/`unobserved_runs`). The accounting line
-   reconciles: `Resolved` claims only retired + superseded.
+   reconciles: `Resolved` claims every dispositioned kind —
+   retired + accepted-risk + false-positive + superseded.
 2. A resolved entry carrying no `resolution_kind` (a legacy or malformed
    record) lands in the not-observed bucket — uncertainty is the honest
    default, never "resolved".
@@ -27,6 +29,9 @@ rendering contract:
    `####` subheadings inside it are not mistaken for section
    boundaries, and a missing subsection is appended at the end of the
    Findings Register. Re-assembly is idempotent.
+6. `accepted-risk` and `false-positive` dispositions render as their own
+   buckets with honest labels — an accepted risk is still live and a
+   false positive was never a defect; neither may read as "fixed".
 
 Usage
 -----
@@ -101,7 +106,7 @@ def main() -> int:
 
     # ------------------------------------------------------------------
     # Case 1: three buckets render separately with their metadata, and the
-    # accounting line reconciles retired+superseded vs not-observed.
+    # accounting line reconciles the dispositioned kinds vs not-observed.
     # ------------------------------------------------------------------
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
@@ -161,7 +166,7 @@ def main() -> int:
         if "retired" not in head.lower() or "superseded" not in head.lower():
             failures.append(
                 "case 1: accounting line must decompose Resolved into "
-                "retired + superseded")
+                "the dispositioned kinds")
         # stdout summary exposes the same bucket counts the report shows.
         try:
             summary = json.loads(out)
@@ -367,6 +372,76 @@ def main() -> int:
         twice = tm.read_text(encoding="utf-8")
         if once != twice:
             failures.append("case 5e: re-assembly is not idempotent")
+
+    # ------------------------------------------------------------------
+    # Case 6: accepted-risk and false-positive dispositions render in
+    # their own buckets -- an accepted risk is still live and a false
+    # positive was never a defect; neither may be labelled "retired".
+    # ------------------------------------------------------------------
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        doc = _delta(
+            [
+                _entry("SR-aaaa000011", "accepted-risk",
+                       baseline={"decision": "accepted-risk",
+                                 "owner": "Sec Lead",
+                                 "reason": "Compensating control in place",
+                                 "date": "2026-01-05",
+                                 "review_by": "2026-06-01"}),
+                _entry("SR-bbbb000012", "false-positive",
+                       baseline={"decision": "false-positive",
+                                 "owner": "Sec Lead",
+                                 "reason": "Test fixture, not shipped",
+                                 "date": "2026-01-05"}),
+                _entry("SR-cccc000013", "retired",
+                       baseline={"decision": "resolved",
+                                 "owner": "J. Smith",
+                                 "reason": "Confirmed fixed",
+                                 "date": "2026-01-05"}),
+            ],
+            retired=1, superseded=0, not_observed=0,
+            accepted_risk=1, false_positive=1, resolved=3,
+        )
+        rc, text, out, err = _render(doc, t)
+        if rc != 0:
+            failures.append(f"case 6: render_prior_findings exited {rc}: {err}")
+        for head in ("Retired by triage decision (1)",
+                     "Accepted as residual risk (1)",
+                     "Dispositioned as false positive (1)"):
+            if f"#### {head}" not in text:
+                failures.append(f"case 6: missing '#### {head}' bucket heading")
+        accepted = _bucket(text, "Accepted as residual risk")
+        false_pos = _bucket(text, "Dispositioned as false positive")
+        retired = _bucket(text, "Retired by triage decision")
+        if "SR-aaaa000011" not in accepted:
+            failures.append("case 6: accepted-risk bucket missing its id")
+        if "accepted-risk" not in accepted or "2026-06-01" not in accepted:
+            failures.append(
+                "case 6: accepted-risk bucket must show the decision and "
+                "review_by date")
+        if "SR-bbbb000012" not in false_pos:
+            failures.append("case 6: false-positive bucket missing its id")
+        if "SR-cccc000013" not in retired:
+            failures.append("case 6: retired bucket missing its id")
+        # Bucket isolation: an accepted risk must not read as retired/fixed.
+        if "SR-aaaa000011" in retired or "SR-bbbb000012" in retired:
+            failures.append(
+                "case 6: accepted/false-positive ids leaked into retired")
+        head_text = text.split("#### ")[0].lower()
+        if "accepted" not in head_text or "false positive" not in head_text:
+            failures.append(
+                "case 6: accounting line must name the accepted-risk and "
+                "false-positive dispositions")
+        try:
+            summary = json.loads(out)
+        except json.JSONDecodeError:
+            summary = {}
+        for key, want in (("retired", 1), ("accepted_risk", 1),
+                          ("false_positive", 1)):
+            if summary.get(key) != want:
+                failures.append(
+                    f"case 6: stdout summary {key} expected {want}, got "
+                    f"{summary.get(key)!r}")
 
     if failures:
         print("FAILURES:")

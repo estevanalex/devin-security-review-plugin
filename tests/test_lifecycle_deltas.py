@@ -27,6 +27,14 @@ These tests pin the additive lifecycle contract:
    bucket, not `not-observed`.
 7. `qa_consolidate_findings.py` applies `supersessions[]` from qa-decisions to
    the target finding's `supersedes` field and rejects malformed hints.
+8. Baseline decision kinds map to honest resolution kinds — `accepted-risk`
+   and `false-positive` are their own dispositions, never rendered as
+   `retired` (which reads as "fixed").
+9. A human baseline decision outranks the deterministic successor match:
+   the entry records the decision's kind and keeps the inferred link only
+   as `inferred_successor` transparency — no supersession is recorded.
+10. An explicit QA `supersedes` hint outranks the baseline decision too:
+    the adjudicated link wins over `retired`.
 
 Usage
 -----
@@ -494,6 +502,192 @@ def main() -> int:
         if delta.get("not_observed") != 0:
             failures.append(
                 f"case 6: a human-retired finding is not not-observed: {delta}")
+
+    # ------------------------------------------------------------------
+    # Case 8: baseline decision kinds map to distinct resolution kinds.
+    # 'accepted-risk'/'false-positive' must not be folded into 'retired' —
+    # an accepted risk is still live, a false positive was never real;
+    # neither is "fixed".
+    # ------------------------------------------------------------------
+    for decision_kind, want_kind, delta_key in (
+        ("accepted-risk", "accepted-risk", "accepted_risk"),
+        ("false-positive", "false-positive", "false_positive"),
+        ("resolved", "retired", "retired"),
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            prior = _finding("committed-live-credential",
+                             f"config/case8-{decision_kind}.env:1",
+                             fid=f"SR-d8{decision_kind[:2]}000")
+            rc, run1, err = _run_state(
+                {"findings": [prior]}, tmp_path, name="run1.json")
+            if rc != 0:
+                failures.append(
+                    f"case 8 ({decision_kind}) setup: exited {rc}: {err}")
+                continue
+            prior_id = run1["findings"][0]["id"]
+            baseline = {
+                "schema_version": "1.0",
+                "decisions": [{
+                    "id": prior_id,
+                    "decision": decision_kind,
+                    "owner": "J. Smith",
+                    "reason": "Triage call.",
+                    "date": "2026-01-02",
+                    "review_by": None,
+                }],
+            }
+            current = _finding("missing-tenant-predicate", "src/api/x.py:1",
+                               fid="SR-PENDING-other")
+            rc, data, err = _run_state(
+                {"findings": [current]}, tmp_path, name="run2.json",
+                previous=run1, baseline=baseline, review_date="2026-01-03")
+            if rc != 0:
+                failures.append(
+                    f"case 8 ({decision_kind}): exited {rc}: {err}")
+                continue
+            entry = next((f for f in data.get("resolved_findings", [])
+                          if f.get("id") == prior_id), None)
+            if entry is None:
+                failures.append(
+                    f"case 8 ({decision_kind}): prior not in resolved_findings")
+            else:
+                if entry.get("resolution_kind") != want_kind:
+                    failures.append(
+                        f"case 8 ({decision_kind}): expected resolution_kind "
+                        f"{want_kind!r}, got {entry.get('resolution_kind')!r}")
+                if (entry.get("baseline") or {}).get("decision") != decision_kind:
+                    failures.append(
+                        f"case 8 ({decision_kind}): entry must carry the "
+                        "baseline decision")
+            delta = data.get("delta_summary", {})
+            if delta.get(delta_key) != 1:
+                failures.append(
+                    f"case 8 ({decision_kind}): expected "
+                    f"delta_summary.{delta_key}=1, got {delta}")
+            if delta.get("resolved") != 1:
+                failures.append(
+                    f"case 8 ({decision_kind}): a dispositioned exit must "
+                    f"count toward resolved, got {delta}")
+            if delta.get("not_observed") != 0:
+                failures.append(
+                    f"case 8 ({decision_kind}): a decided finding is not "
+                    f"not-observed: {delta}")
+
+    # ------------------------------------------------------------------
+    # Case 9: a human baseline decision outranks the deterministic
+    # successor match. The prior still has a qualifying candidate (same
+    # anchor + same family), but the recorded kind is the decision's --
+    # the inferred link survives only as `inferred_successor`
+    # transparency, and no supersession back-link is written.
+    # ------------------------------------------------------------------
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        prior = _finding("sql-injection-sink", "src/db/query.py:12",
+                         fid="SR-e999000009", stride="I")
+        rc, run1, err = _run_state(
+            {"findings": [prior]}, tmp_path, name="run1.json")
+        if rc != 0:
+            failures.append(f"case 9 setup: exited {rc}: {err}")
+        prior_id = run1["findings"][0]["id"]
+
+        baseline = {
+            "schema_version": "1.0",
+            "decisions": [{
+                "id": prior_id,
+                "decision": "accepted-risk",
+                "owner": "J. Smith",
+                "reason": "Risk accepted pending redesign.",
+                "date": "2026-01-02",
+                "review_by": None,
+            }],
+        }
+        current = _finding("command-injection-sink", "src/db/query.py:40",
+                           fid="SR-PENDING-new", stride="I",
+                           component="Renamed Component")
+        rc, data, err = _run_state(
+            {"findings": [current]}, tmp_path, name="run2.json",
+            previous=run1, baseline=baseline, review_date="2026-01-03")
+        if rc != 0:
+            failures.append(f"case 9: findings_state exited {rc}: {err}")
+        successor_id = _stable_id_of(
+            data, "command-injection-sink", "src/db/query.py")
+        entry = next((f for f in data.get("resolved_findings", [])
+                      if f.get("id") == prior_id), None)
+        if entry is None:
+            failures.append(f"case 9: prior {prior_id} not in resolved_findings")
+        else:
+            if entry.get("resolution_kind") != "accepted-risk":
+                failures.append(
+                    "case 9: the human decision must outrank the inferred "
+                    f"match -- expected 'accepted-risk', got "
+                    f"{entry.get('resolution_kind')!r}")
+            if entry.get("inferred_successor") != successor_id:
+                failures.append(
+                    f"case 9: inferred_successor should record {successor_id} "
+                    f"for transparency, got {entry.get('inferred_successor')!r}")
+            if "superseded_by" in entry:
+                failures.append(
+                    "case 9: a decision-dispositioned entry must not carry "
+                    "superseded_by -- the link was not honored")
+        cur = next((f for f in data.get("findings", [])
+                    if f.get("id") == successor_id), None)
+        if cur is not None and prior_id in (cur.get("supersedes") or []):
+            failures.append(
+                "case 9: no supersession back-link may be written when the "
+                "human decision won")
+        delta = data.get("delta_summary", {})
+        if delta.get("accepted_risk") != 1 or delta.get("superseded") != 0:
+            failures.append(
+                f"case 9: expected accepted_risk=1 superseded=0, got {delta}")
+
+    # ------------------------------------------------------------------
+    # Case 10: the explicit QA supersedes hint still outranks a baseline
+    # decision -- the adjudicated link is the strongest claim.
+    # ------------------------------------------------------------------
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_path = Path(tmp)
+        prior = _finding("committed-live-credential", "config/c10.env:1",
+                         fid="SR-faa0000010")
+        rc, run1, err = _run_state(
+            {"findings": [prior]}, tmp_path, name="run1.json")
+        if rc != 0:
+            failures.append(f"case 10 setup: exited {rc}: {err}")
+        prior_id = run1["findings"][0]["id"]
+
+        baseline = {
+            "schema_version": "1.0",
+            "decisions": [{
+                "id": prior_id,
+                "decision": "resolved",
+                "owner": "J. Smith",
+                "reason": "Believed fixed.",
+                "date": "2026-01-02",
+                "review_by": None,
+            }],
+        }
+        current = _finding("missing-tenant-predicate", "src/api/x.py:1",
+                           fid="SR-PENDING-hint",
+                           extra={"supersedes": [prior_id]})
+        rc, data, err = _run_state(
+            {"findings": [current]}, tmp_path, name="run2.json",
+            previous=run1, baseline=baseline, review_date="2026-01-03")
+        if rc != 0:
+            failures.append(f"case 10: findings_state exited {rc}: {err}")
+        entry = next((f for f in data.get("resolved_findings", [])
+                      if f.get("id") == prior_id), None)
+        if entry is None:
+            failures.append(f"case 10: prior {prior_id} not in resolved_findings")
+        else:
+            if entry.get("resolution_kind") != "superseded":
+                failures.append(
+                    "case 10: the explicit QA hint must outrank the baseline "
+                    f"decision -- expected 'superseded', got "
+                    f"{entry.get('resolution_kind')!r}")
+            if entry.get("supersession_basis") != "qa-declared":
+                failures.append(
+                    f"case 10: expected supersession_basis 'qa-declared', got "
+                    f"{entry.get('supersession_basis')!r}")
 
     # ------------------------------------------------------------------
     # Case 7: qa_consolidate_findings.py applies qa-decisions

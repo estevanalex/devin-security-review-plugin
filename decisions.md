@@ -1525,6 +1525,52 @@ The integration pass also repaired pre-existing mojibake in
 added the missing `render_prior_findings.py` row to that file's script
 table so the structure doc matches `docs/scripts.md`.
 
+### 41. Human dispositions keep their own names; delta bullet reconciles mechanically (spec #67 review fixes)
+
+A code review of the spec-#67 integration branch surfaced seven defects in
+the lifecycle and report-integrity work; the fixes share one theme — the
+human's vocabulary wins, and every rendered count reconciles against the
+machine-readable register.
+
+Disposition precedence is now explicit QA `supersedes` hint → human
+baseline decision → deterministic successor match. Previously the
+deterministic match ran first, so an inferred successor could label a
+finding `superseded` even after a human had accepted the risk or marked it
+a false positive. A coexisting inferred match is still recorded — as
+`inferred_successor` on the resolved entry — so the link stays auditable
+without overriding the decision's `resolution_kind`.
+
+`retired` no longer conflates every baseline decision kind: `resolved`
+decisions render `resolution_kind: retired` (the fix claim), while
+`accepted-risk` and `false-positive` keep their own kind strings end to
+end — `findings_state.py` writes them, `findings-schema.json` declares the
+five-value enum, `render_prior_findings.py` renders them as their own
+bucket tables (with `review_by` on the accepted table), and
+`delta_summary` gains additive `accepted_risk`/`false_positive` keys.
+`resolved` now counts every dispositioned exit — all but `not-observed` —
+so an accepted risk never reads as remediated. The schema stays `3.0`;
+every field is optional.
+
+`validate_report.py` now reconciles the Executive Summary's `Delta since
+last review` bullet against `findings-delta.json`'s `delta_summary` — the
+parser lives in `report_integrity.py` (`delta_bullet_counts`) next to the
+other count-reconciliation helpers. A drifted count, a dropped nonzero
+bucket, an undecomposed `Resolved` on a run with exits, or a re-run with
+no bullet at all is an error; when `delta_summary` is unavailable the
+check skips rather than guessing.
+
+The duplicated Markdown row-splitters converged: `split_md_row` /
+`is_separator` live only in `report_integrity.py`, with
+`finalize_report.py`'s private copies deleted and
+`validate_report.py`'s `Report._split_md_row` delegating. The dead helpers
+are gone or used: `trust_boundary_section`/`trust_boundary_span` now back
+both `finalize_report._reconcile_trust_boundary_header` and
+`check_trust_boundary_counts`, `FLOW_ID_RE` is used inside
+`normalize_flow_id`/`flow_inventory_rows`, and
+`verify_manifest._repair_mojibake` delegates to `repair_jsonable`, which
+now collects per-path change descriptions instead of the manifest
+verifier keeping a second copy.
+
 ## Open Items
 
 None.

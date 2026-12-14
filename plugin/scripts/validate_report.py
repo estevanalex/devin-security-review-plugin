@@ -233,30 +233,11 @@ class Report:
 
     @staticmethod
     def _split_md_row(line: str) -> list[str]:
-        """Split a Markdown table row into cells, honoring `\\|` escapes and
-        backtick code spans. A naive ``split("|")`` miscounts cells that carry
-        grep-pattern enumerations like ``SELECT\\|FROM`` or ``a|b`` inside
-        backticks -- both render as literal text, not delimiters.
-        """
-        s = line.strip().strip("|")
-        cells, cur, in_code, esc = [], [], False, False
-        for ch in s:
-            if esc:
-                cur.append(ch)
-                esc = False
-            elif ch == "\\":
-                esc = True
-                cur.append(ch)
-            elif ch == "`":
-                in_code = not in_code
-                cur.append(ch)
-            elif ch == "|" and not in_code:
-                cells.append("".join(cur))
-                cur = []
-            else:
-                cur.append(ch)
-        cells.append("".join(cur))
-        return cells
+        """Split a Markdown table row into cells -- delegates to
+        ``report_integrity.split_md_row``, the single implementation shared
+        with ``finalize_report.py`` so a row the finalizer counts as
+        well-formed is scored identically here."""
+        return report_integrity.split_md_row(line)
 
     def check_table_column_counts(self) -> None:
         """Every Markdown table must have the same number of columns in its
@@ -895,7 +876,7 @@ class Report:
         counts (checked only when the prose enumerates at least two
         classes, since a single-class mention is incidental, not a claim of
         completeness)."""
-        section = self._subsection_text("Trust-boundary Assessment")
+        section = report_integrity.trust_boundary_section(self.text)
         if not section.strip():
             return
         parsed = report_integrity.parse_boundary_counts(section)
@@ -1175,6 +1156,84 @@ class Report:
                 "Findings delta bullet must state that the previous run's findings.json "
                 "was not found, not present an unqualified 'N new' count"
             )
+
+    def check_delta_summary_counts(self, delta_summary: dict) -> None:
+        """The Executive Summary's delta bullet must quote `delta_summary`
+        verbatim (references/report-template.md's pinned format:
+        `New: n · Persisting: n · Resolved: n (retired r · superseded s ·
+        accepted-risk a · false-positive f) · Not observed: m · Accepted: a`).
+
+        Every number in that bullet is a claim about the register -- an
+        authored count that drifted from `findings-delta.json` inflates or
+        hides real movement, the same defect class the lifecycle buckets
+        exist to kill. A stated count that disagrees, a nonzero bucket the
+        bullet drops, a `Resolved` that skips its decomposition, and a
+        re-run with no delta bullet at all are all errors; a first run
+        (`is_rerun` false) may omit the bullet legitimately.
+        """
+        stated = report_integrity.delta_bullet_counts(self.text)
+        if stated is None:
+            if delta_summary.get("is_rerun"):
+                self.error(
+                    "findings-delta.json reports a re-run, but the Executive "
+                    "Summary carries no 'Delta since last review' bullet "
+                    "stating the New/Persisting/Resolved counts -- the "
+                    "template requires it on every re-run"
+                )
+            return
+
+        def _int(value) -> "int | None":
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+
+        for key in ("new", "persisting", "resolved", "not_observed",
+                    "accepted"):
+            actual = _int(delta_summary.get(key))
+            if key in stated:
+                if actual is not None and stated[key] != actual:
+                    self.error(
+                        f"the delta bullet states {key}: {stated[key]} but "
+                        f"delta_summary.{key} is {actual} -- the bullet must "
+                        "quote findings-delta.json's delta_summary verbatim"
+                    )
+            elif actual:
+                self.error(
+                    f"the delta bullet omits '{key}' but delta_summary.{key} "
+                    f"is {actual} -- every delta count the register computed "
+                    "must be stated, a dropped count hides real movement"
+                )
+
+        decomp = {
+            k: v for k, v in stated.items()
+            if k in report_integrity.DELTA_DECOMP_KEYS
+        }
+        for key, value in decomp.items():
+            actual = _int(delta_summary.get(key))
+            if actual is not None and value != actual:
+                self.error(
+                    f"the delta bullet states {key}: {value} but "
+                    f"delta_summary.{key} is {actual} -- the bullet must "
+                    "quote findings-delta.json's delta_summary verbatim"
+                )
+        resolved_stated = stated.get("resolved", 0)
+        if resolved_stated > 0:
+            if not decomp:
+                self.error(
+                    f"the delta bullet states Resolved: {resolved_stated} "
+                    "without the (retired · superseded · accepted-risk · "
+                    "false-positive) decomposition the template requires -- "
+                    "a bare Resolved count reads as 'fixed'"
+                )
+            elif sum(decomp.values()) != resolved_stated:
+                self.error(
+                    f"the delta bullet's Resolved decomposition "
+                    f"({', '.join(f'{k} {v}' for k, v in decomp.items())}) "
+                    f"sums to {sum(decomp.values())} but states "
+                    f"Resolved: {resolved_stated} -- the parenthetical must "
+                    "account for every exit"
+                )
 
 
 def check_scope_completeness(f: dict, rep: Report) -> None:
@@ -2734,6 +2793,7 @@ def main() -> int:
                 delta_data = None
             if isinstance(delta_data, dict) and isinstance(delta_data.get("delta_summary"), dict):
                 rep.check_previous_missing_disclosure(delta_data["delta_summary"])
+                rep.check_delta_summary_counts(delta_data["delta_summary"])
         else:
             rep.warn(f"--findings-delta path does not exist: {delta_path}")
 
