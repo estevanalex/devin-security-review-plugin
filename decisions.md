@@ -1504,6 +1504,27 @@ cannot drift (same role as `secret_mask.py`/`test_scope.py`):
   `flows_used` (`check_flow_count_statements`). Prose judgment stays a
   warning; arithmetic disagreement is an error.
 
+### 40. Spec #67 ships as one minor bump — v0.10.0
+
+The report-integrity work landed as six tickets on the
+`integration/spec-67-report-integrity` branch (decisions 36–39 plus the
+lifecycle-metadata engine and the agent actor-evidence contracts), and
+the approved plan calls for a single version bump for the whole spec
+rather than a bump per ticket. The manifest, every `SKILL.md` version
+field, `plugin/README.md`, the requirements `Status:` line, and the
+top-level `CHANGELOG.md` entry moved together to `0.10.0` — a minor
+bump, since every schema and contract change is additive: `findings.json`
+stays at schema `3.0`, the new lifecycle fields are optional, and the
+new validator gates only reject artifacts that were already defective.
+`docs/releases/v0.10.0.md` is intentionally not authored here — the
+governed `prepare-release` workflow scaffolds it at release time.
+
+The integration pass also repaired pre-existing mojibake in
+`plugin/docs/plugin-structure.md` with the plugin's own
+`report_integrity.repair_text` — 20 corrupted em-dash segments — and
+added the missing `render_prior_findings.py` row to that file's script
+table so the structure doc matches `docs/scripts.md`.
+
 ## Open Items
 
 None.

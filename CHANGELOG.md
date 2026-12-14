@@ -1,5 +1,60 @@
 # Changelog
 
+## v0.10.0 — honest finding deltas and deterministic report integrity
+
+A real-world re-run showed the analysis was sound but the deterministic
+bookkeeping weakened trust in the artifact: every absent prior finding
+claimed `Resolved`, canonical disclosures duplicated on re-assembly,
+`SR-PENDING-*` placeholders leaked into the shipped report, mojibake
+entered report prose, and generated counts disagreed with their own
+tables. This release makes the lifecycle honest and the report
+mechanically reconciled — the schema stays at `3.0` with purely additive
+fields, so SARIF export, work-item export, and the CI gate keep working
+unchanged.
+
+- **Prior findings carry an honest `resolution_kind`, never assumed
+  fixed.** `findings_state.py` dispositions each prior finding absent
+  from the current register as `superseded` (re-derived under a new
+  stable ID — explicit QA `supersessions[]` hints honored first, else a
+  deterministic match requiring BOTH a shared evidence anchor/component
+  AND a shared STRIDE letter or defect family), `retired` (a human
+  baseline decision), or `not-observed` (an explicit uncertainty state
+  carried forward with `not_observed_since`/`unobserved_runs`).
+  `delta_summary` reports the buckets separately and counts only
+  retired+superseded toward `resolved`.
+- **The report renders the same buckets.** `render_prior_findings.py`
+  generates the `### Resolved Since Last Review` subsection mechanically
+  from `findings-delta.json` — retired, superseded, and not-observed
+  tables plus an accounting line decomposing `Resolved` — and the
+  Executive Summary delta bullet pins the same decomposition.
+- **Assembly is idempotent and pending-ID-closed.** The
+  detection-coverage disclosure anchor covers every variant so
+  re-assembly refreshes rather than duplicates; `finalize_report.py`
+  re-runs the pending→stable remap over the consolidated manifest and
+  the assembled report so late-merged `flow_checks[]`/
+  `sweep_disposition[]` records cannot leak `SR-PENDING-*`/
+  `AP-PENDING-*`, and `validate_report.py` fails the whole report on any
+  placeholder that survives.
+- **Mojibake is repaired deterministically and gated at validation.**
+  The shared `report_integrity.py` library repairs
+  utf-8-misread-as-cp1252 corruption segment by segment at the
+  persistence, manifest-repair, and assembly seams; residual `â€`-family
+  mojibake, duplicated canonical disclosures, Trust-boundary
+  header-vs-table count mismatches, and flow-count disagreements against
+  the `F<n>` inventory and manifests are gate errors, not silent
+  inconsistencies.
+- **Scanner and telemetry correctness.** `scout_repo.py` honors
+  workspace-root lockfiles for declared member manifests (pnpm/npm/yarn,
+  uv/rye, Cargo, go.work) instead of demanding a sibling lockfile per
+  package, and `exec_telemetry.py` names the first meaningfully invoked
+  program — `cd repo && npm install` reports `npm`, not `cd`.
+- **Actor-evidence contracts tightened.** Named actors and roles in
+  `reachable_by[]` and finding prose must rest on route-level
+  authorization evidence, and reachability bounds and `Inferred, not
+  confirmed` labels stay attached wherever the claim is restated —
+  enforced as `references/threat-actors.md` rules 7–8 across the
+  threat-model, threat-model-QA, and report-QA profiles and skills.
+
 ## v0.9.0 — specialist model selection; first governed release; MIT license
 
 The first governed release. Packaging is deterministic (`tools/build_release.py`
