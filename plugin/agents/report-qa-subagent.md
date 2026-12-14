@@ -204,16 +204,18 @@ Work through every item and report against each.
   coverage now, mechanically, not a per-component heading.
 - `### Resolved Since Last Review` — rendered mechanically by
   `render_prior_findings.py` at assembly, splits prior findings that left the
-  active register into three buckets: **retired by triage decision**,
+  active register into five buckets: **retired by triage decision**,
+  **accepted as residual risk**, **dispositioned as false positive**,
   **superseded by a successor finding**, and **not observed this run**.
   Reconcile it against `findings_delta_path`: every `resolved_findings[]`
   entry must appear in the bucket its `resolution_kind` names — a
-  not-observed finding rendered as resolved, a missing bucket member, or a
+  not-observed finding rendered as resolved, an accepted risk rendered
+  under the fix bucket, a missing bucket member, or a
   `superseded_by`/`not_observed_since` detail the register does not carry is
   a defect. The Executive Summary's delta bullet must decompose the same
-  way — `Resolved` counts only retired + superseded; a `not_observed`
-  count folded into `Resolved` inflates a fix claim the pipeline cannot
-  evidence.
+  way — `Resolved` counts retired + accepted-risk + false-positive +
+  superseded; a `not_observed` count folded into `Resolved` inflates a
+  fix claim the pipeline cannot evidence.
 - Every Findings Register `Finding` cell is a bare `**title**`, and its
   `Narrative` cell carries `description`. `description` is the sole carrier of
   a finding's architectural context (what the code/config does, why the gap

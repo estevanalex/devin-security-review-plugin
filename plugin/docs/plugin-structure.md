@@ -94,7 +94,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/remap_pending_ids.py` | Replace `SR-PENDING-*` and `AP-PENDING-*` placeholders with stable IDs in Markdown and JSON |
 | `scripts/sort_findings.py` | Deterministic sort of Markdown register tables and `findings.json` by risk, component, and ID |
 | `scripts/list_assessed_without_findings.py` | Compute the "### Components Assessed — No Findings" subsection |
-| `scripts/render_prior_findings.py` | Render the `### Resolved Since Last Review` lifecycle buckets (retired / superseded / not-observed) mechanically from `findings-delta.json` |
+| `scripts/render_prior_findings.py` | Render the `### Resolved Since Last Review` lifecycle buckets (retired / accepted-risk / false-positive / superseded / not-observed) mechanically from `findings-delta.json` |
 | `scripts/finalize_report.py` | Sort, insert no-findings list, insert the exec-call telemetry disclosure into Coverage and Limitations, build `sections.json`, assemble the report, and run the quality gate |
 | `scripts/validate_report.py` | Structural quality gate |
 | `scripts/validate_user_inputs.py` | Validate `baseline.json`, `context.json`, and `dfd-corrections.md` before subagents run |

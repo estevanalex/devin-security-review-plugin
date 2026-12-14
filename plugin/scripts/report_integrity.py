@@ -14,8 +14,9 @@ drift (same role as ``secret_mask.py`` and ``test_scope.py``):
   ``validate_report.py`` fails the gate on.
 - **Trust-boundary count reconciliation.** The ``### Trust-boundary
   Assessment`` header states per-class counts and a "distinct boundaries"
-  total; ``parse_boundary_counts`` extracts both the stated numbers and the
-  rendered boundary tables' numbers so ``finalize_report.py`` can
+  total; ``trust_boundary_span``/``trust_boundary_section`` locate the
+  subsection, ``parse_boundary_counts`` extracts both the stated numbers
+  and the rendered boundary tables' numbers so ``finalize_report.py`` can
   regenerate the header (``rewrite_stated_counts``) and
   ``validate_report.py`` can fail a mismatch.
 - **Flow-count reconciliation.** ``flow_inventory_rows`` reads the rendered
@@ -23,6 +24,15 @@ drift (same role as ``secret_mask.py`` and ``test_scope.py``):
   ``FLOW_COUNT_STMT_RE``/``PROPERTY_ROWS_RE`` find the generated
   "N security-category flow(s)" / "N property rows" statements the gate
   reconciles against the inventory and the manifests.
+- **Delta-bullet reconciliation.** ``delta_bullet_counts`` parses the
+  Executive Summary's ``Delta since last review`` bullet into
+  ``delta_summary`` keys so ``validate_report.py`` can fail a report whose
+  authored delta counts disagree with ``findings-delta.json``.
+- **Markdown table mechanics.** ``split_md_row``/``is_separator`` are the
+  single row-splitting rules every consumer shares — pipes inside
+  backtick code spans and ``\\|`` escapes are literal text, not
+  delimiters — so a row one script counts as well-formed is never read
+  differently by another.
 
 Standard library only.
 """
@@ -134,28 +144,46 @@ def repair_text(text: str) -> tuple[str, int]:
     return "".join(out), repaired
 
 
-def repair_jsonable(obj: object) -> int:
+def repair_jsonable(
+    obj: object,
+    *,
+    path: str = "$",
+    changes: "list[str] | None" = None,
+) -> int:
     """Apply ``repair_text`` to every string inside a JSON-shaped
-    structure in place. Returns the number of segments repaired."""
+    structure in place. Returns the number of segments repaired.
+
+    When ``changes`` is a list, each repaired field also appends
+    ``"<json-path>: repaired double-encoded text"`` -- the per-field
+    accounting ``verify_manifest.py --repair`` reports, collected here so
+    the traversal has exactly one implementation."""
     total = 0
     if isinstance(obj, dict):
         for key, val in list(obj.items()):
+            child = f"{path}.{key}"
             if isinstance(val, str):
                 fixed, n = repair_text(val)
                 if n:
                     obj[key] = fixed
                     total += n
+                    if changes is not None:
+                        changes.append(
+                            f"{child}: repaired double-encoded text")
             else:
-                total += repair_jsonable(val)
+                total += repair_jsonable(val, path=child, changes=changes)
     elif isinstance(obj, list):
         for i, val in enumerate(obj):
+            child = f"{path}[{i}]"
             if isinstance(val, str):
                 fixed, n = repair_text(val)
                 if n:
                     obj[i] = fixed
                     total += n
+                    if changes is not None:
+                        changes.append(
+                            f"{child}: repaired double-encoded text")
             else:
-                total += repair_jsonable(val)
+                total += repair_jsonable(val, path=child, changes=changes)
     return total
 
 
@@ -180,22 +208,40 @@ _DISTINCT_RE = re.compile(
     r"\b(\d+)\*{0,2}\s*distinct\b[^.\n]{0,40}?boundar", re.IGNORECASE)
 
 
-def trust_boundary_section(text: str) -> str:
-    """Return the body of the ``### Trust-boundary Assessment`` subsection,
-    or '' when absent."""
+def trust_boundary_span(text: str) -> "tuple[int, int] | None":
+    """Return ``(start, end)`` offsets of the ``### Trust-boundary
+    Assessment`` subsection body, or ``None`` when absent.
+
+    The span form (rather than a text slice) is what callers that splice a
+    regenerated section back into the document need —
+    ``finalize_report._reconcile_trust_boundary_header`` writes
+    ``text[:start] + new_section + text[end:]``."""
     m = re.search(
         r"^###\s+Trust[-\s]*boundar\w*\s+Assessment\s*$",
         text, re.MULTILINE | re.IGNORECASE)
     if not m:
-        return ""
+        return None
     start = m.end()
     nxt = re.search(r"^#{2,3}\s", text[start:], re.MULTILINE)
-    return text[start:start + nxt.start()] if nxt else text[start:]
+    end = start + nxt.start() if nxt else len(text)
+    return start, end
 
 
-def _split_row(line: str) -> list[str]:
-    """Split a Markdown table row into cells — the same rules
-    validate_report.py's _split_md_row uses."""
+def trust_boundary_section(text: str) -> str:
+    """Return the body of the ``### Trust-boundary Assessment`` subsection,
+    or '' when absent."""
+    span = trust_boundary_span(text)
+    return text[span[0]:span[1]] if span else ""
+
+
+def split_md_row(line: str) -> list[str]:
+    """Split a Markdown table row into cells — the single rule shared by
+    ``report_integrity``, ``finalize_report.py`` and
+    ``validate_report.py`` so a row one script counts as well-formed is
+    never read differently by another. A naive ``split("|")`` miscounts
+    cells that carry grep-pattern enumerations like ``SELECT\\|FROM`` or
+    ``a|b`` inside backticks — both render as literal text, not
+    delimiters."""
     s = line.strip().strip("|")
     cells, cur, in_code, esc = [], [], False, False
     for ch in s:
@@ -217,11 +263,12 @@ def _split_row(line: str) -> list[str]:
     return cells
 
 
-def _is_separator(line: str) -> bool:
+def is_separator(line: str) -> bool:
+    """True when ``line`` is a Markdown table's `|---|---|` delimiter row."""
     s = line.strip()
     if not s.startswith("|"):
         return False
-    cells = _split_row(s)
+    cells = split_md_row(s)
     return bool(cells) and all(re.match(r"^:?-+:?$", c) for c in cells)
 
 
@@ -236,14 +283,14 @@ def _iter_tables(section: str):
         start = pos
         pos += len(line) + 1
         if not line.strip().startswith("|") or i + 1 >= len(lines) \
-                or not _is_separator(lines[i + 1]):
+                or not is_separator(lines[i + 1]):
             i += 1
             continue
-        header = [c.strip().lower() for c in _split_row(line)]
+        header = [c.strip().lower() for c in split_md_row(line)]
         rows = []
         j = i + 2
         while j < len(lines) and lines[j].strip().startswith("|"):
-            rows.append([c.strip() for c in _split_row(lines[j])])
+            rows.append([c.strip() for c in split_md_row(lines[j])])
             pos += len(lines[j]) + 1
             j += 1
         pos += len(lines[i + 1]) + 1
@@ -373,7 +420,9 @@ def rewrite_stated_counts(text: str, counts: dict, total: int) -> tuple[str, int
 # Flow inventory + flow-count statements
 # =====================================================================
 
-FLOW_ID_RE = re.compile(r"\bF-?\d+\b")
+# A rendered or manifest flow ID: ``F3`` or ``F-3``. The capture group is
+# the numeric suffix ``normalize_flow_id`` canonicalizes on.
+FLOW_ID_RE = re.compile(r"\bF-?(\d+)\b", re.IGNORECASE)
 
 # "N security-category flow(s)" — the generated flow-checklist claim.
 FLOW_COUNT_STMT_RE = re.compile(
@@ -385,7 +434,7 @@ PROPERTY_ROWS_RE = re.compile(
 
 def normalize_flow_id(fid: str) -> str:
     """``F-3``/``F3`` -> ``F3`` so rendered and manifest IDs compare."""
-    m = re.search(r"F-?(\d+)", str(fid or ""), re.IGNORECASE)
+    m = FLOW_ID_RE.search(str(fid or ""))
     return f"F{m.group(1)}" if m else str(fid or "")
 
 
@@ -407,17 +456,92 @@ def flow_inventory_rows(section_text: str) -> list[tuple[str, str]]:
     lines = body.split("\n")
     for i, line in enumerate(lines):
         if not line.strip().startswith("|") or i + 1 >= len(lines) \
-                or not _is_separator(lines[i + 1]):
+                or not is_separator(lines[i + 1]):
             continue
         rows: list[tuple[str, str]] = []
         j = i + 2
         while j < len(lines) and lines[j].strip().startswith("|"):
-            cells = [c.strip() for c in _split_row(lines[j])]
+            cells = [c.strip() for c in split_md_row(lines[j])]
             if cells:
-                fid = re.search(r"F-?\d+", cells[0])
+                fid = FLOW_ID_RE.search(cells[0])
                 cat = cells[1] if len(cells) > 1 else ""
                 if fid:
-                    rows.append((normalize_flow_id(fid.group()), cat))
+                    rows.append((normalize_flow_id(fid.group(0)), cat))
             j += 1
         return rows
     return []
+
+
+# =====================================================================
+# Executive Summary "Delta since last review" bullet
+# =====================================================================
+#
+# The bullet format is pinned by references/report-template.md:
+#
+#   New: n · Persisting: n · Resolved: n (retired r · superseded s ·
+#   accepted-risk a · false-positive f) · Not observed: m · Accepted: a
+#
+# Every number is a verbatim quote of findings-delta.json's delta_summary;
+# validate_report.py reconciles them mechanically so an authored count
+# cannot drift from the register.
+
+_DELTA_LINE_RE = re.compile(
+    r"delta\s+since\s+last\s+review|findings\s+delta", re.IGNORECASE)
+# One "Label: n" / "label n" pair. Multi-word labels precede their prefixes
+# so 'accepted-risk 1' never reads as 'accepted 1'; optional colon and bold
+# markers are tolerated on both sides of the count.
+_DELTA_PAIR_RE = re.compile(
+    r"\b(not[-\s]observed|accepted[-\s]risk|false[-\s]positive|persisting"
+    r"|superseded|resolved|retired|accepted|new)\s*:?\s*\**\s*(\d+)\s*\**",
+    re.IGNORECASE)
+# Rendered label (lowercased, '-' normalized to ' ') -> delta_summary key.
+DELTA_BULLET_KEYS = {
+    "new": "new",
+    "persisting": "persisting",
+    "resolved": "resolved",
+    "not observed": "not_observed",
+    "accepted": "accepted",
+    "retired": "retired",
+    "superseded": "superseded",
+    "accepted risk": "accepted_risk",
+    "false positive": "false_positive",
+}
+# The decomposition labels inside Resolved's parenthetical.
+DELTA_DECOMP_KEYS = ("retired", "superseded", "accepted_risk",
+                     "false_positive")
+
+
+def delta_bullet_counts(text: str) -> "dict | None":
+    """Parse the Executive Summary's delta bullet into
+    ``{delta_summary_key: stated_count}``.
+
+    Returns ``None`` when the report carries no delta bullet — a first-run
+    report legitimately omits it, so absence is a verdict the caller makes,
+    not the parser. The scan is confined to the ``## Executive Summary``
+    section (or the whole text when that section is absent, so the defect
+    is still caught where the section itself is missing) and a line must
+    state at least two delta counts to qualify — an incidental
+    ``Resolved: 3`` elsewhere in the summary is not the bullet.
+    """
+    m = re.search(r"^##\s+Executive\s+Summary\s*$", text,
+                  re.MULTILINE | re.IGNORECASE)
+    scope = text
+    if m:
+        start = m.end()
+        nxt = re.search(r"^##\s", text[start:], re.MULTILINE)
+        scope = text[start:start + nxt.start()] if nxt else text[start:]
+    lines = scope.splitlines()
+    # Prefer the labelled bullet; fall back to any line stating two or
+    # more delta counts (an unlabelled but correctly formatted bullet).
+    for labelled_only in (True, False):
+        for line in lines:
+            if labelled_only and not _DELTA_LINE_RE.search(line):
+                continue
+            stated: dict[str, int] = {}
+            for label, num in _DELTA_PAIR_RE.findall(line):
+                key = DELTA_BULLET_KEYS.get(label.lower().replace("-", " "))
+                if key:
+                    stated[key] = int(num)
+            if len(stated) >= 2:
+                return stated
+    return None

@@ -216,13 +216,15 @@ The `write_files` action carries per-file `spec`s. Three rules on top:
   mechanically by `finalize_report.py` from `findings.json` — never write it
   yourself. On a re-run, the **Delta since last review** bullet quotes
   `findings-delta.json`'s `delta_summary` keys verbatim and decomposes the
-  prior-finding exits: `Resolved` counts only `retired` + `superseded`, and
-  `not_observed` is stated as its own count — never fold an unobserved
-  absence into the resolved claim.
+  prior-finding exits: `Resolved` counts `retired` + `superseded` +
+  `accepted_risk` + `false_positive` (the human dispositions keep their
+  own names — an accepted risk is not a fix), and `not_observed` is stated
+  as its own count — never fold an unobserved absence into the resolved
+  claim.
 - **Findings Register tails** — `### Resolved Since Last Review` is rendered
   mechanically by `finalize_report.py` (via `render_prior_findings.py`) as
-  separate retired / superseded / not-observed buckets from
-  `findings-delta.json`, and `### Components Assessed — No Findings` is
+  separate retired / accepted-risk / false-positive / superseded /
+  not-observed buckets from `findings-delta.json`, and `### Components Assessed — No Findings` is
   inserted the same way — never author either; the `register-extra.md`
   spec owns only `### Accepted and Suppressed Findings`.
 - **Scope and Context** — assembled mechanically from the manifests the spec

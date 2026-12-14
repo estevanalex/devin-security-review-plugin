@@ -513,6 +513,84 @@ def test_validator_flow_counts(tmp: Path) -> list[str]:
     return failures
 
 
+def test_validator_delta_counts(tmp: Path) -> list[str]:
+    """The exec-summary delta bullet must quote delta_summary verbatim."""
+    failures = []
+
+    report = (
+        "# Report\n\n## Executive Summary\n\n"
+        "- **Scope.** full repository.\n"
+        "- **Delta since last review.** New: 3 · Persisting: 5 · "
+        "Resolved: 2 (retired 1 · superseded 1) · Not observed: 1 · "
+        "Accepted: 2\n\n## Appendix\n\nText.\n"
+    )
+    delta = {
+        "is_rerun": True, "new": 3, "persisting": 5, "resolved": 2,
+        "retired": 1, "superseded": 1, "accepted_risk": 0,
+        "false_positive": 0, "not_observed": 1, "accepted": 2,
+    }
+
+    # Consistent bullet: no error.
+    rep = vr.Report(report)
+    rep.check_delta_summary_counts(delta)
+    if rep.errors:
+        failures.append(f"consistent delta bullet flagged: {rep.errors}")
+
+    # A drifted count is an error -- the bullet must quote delta_summary.
+    drifted = report.replace("New: 3", "New: 4")
+    rep = vr.Report(drifted)
+    rep.check_delta_summary_counts(delta)
+    if not any("new" in e.lower() for e in rep.errors):
+        failures.append(f"drifted New count produced no error: {rep.errors}")
+
+    # A decomposition that does not sum to the stated Resolved is an error.
+    short_parens = report.replace(
+        "(retired 1 · superseded 1)", "(retired 1)")
+    rep = vr.Report(short_parens)
+    rep.check_delta_summary_counts(delta)
+    if not rep.errors:
+        failures.append("incomplete Resolved decomposition produced no error")
+
+    # A dispositioned kind the bullet does not decompose is caught too:
+    # delta says one exit was risk-accepted, the parens only name retired.
+    delta_acc = dict(delta, resolved=2, retired=1, superseded=0,
+                     accepted_risk=1)
+    rep = vr.Report(report)
+    rep.check_delta_summary_counts(delta_acc)
+    if not rep.errors:
+        failures.append(
+            "unstated accepted_risk decomposition produced no error")
+
+    # Missing bullet on a re-run is an error; a first run may omit it.
+    no_bullet = (
+        "# Report\n\n## Executive Summary\n\n- **Scope.** full.\n\n"
+        "## Appendix\n\nText.\n"
+    )
+    rep = vr.Report(no_bullet)
+    rep.check_delta_summary_counts(delta)
+    if not rep.errors:
+        failures.append("re-run report without a delta bullet produced no error")
+    first_run = dict(delta, is_rerun=False)
+    rep = vr.Report(no_bullet)
+    rep.check_delta_summary_counts(first_run)
+    if rep.errors:
+        failures.append(f"first-run report without a bullet flagged: {rep.errors}")
+
+    # Bolded numbers and a 'Not observed' variant spelling still reconcile.
+    styled = (
+        "# Report\n\n## Executive Summary\n\n"
+        "- **Delta since last review.** New: **3** · Persisting: **5** · "
+        "Resolved: **2** (retired 1 · superseded 1) · "
+        "Not-observed: **1** · Accepted: **2**\n\n## Appendix\n\nText.\n"
+    )
+    rep = vr.Report(styled)
+    rep.check_delta_summary_counts(delta)
+    if rep.errors:
+        failures.append(f"styled delta bullet flagged: {rep.errors}")
+
+    return failures
+
+
 def main() -> int:
     failures = []
     with tempfile.TemporaryDirectory() as td:
@@ -533,6 +611,8 @@ def main() -> int:
         failures += test_finalize_regenerates_boundary_header(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_validator_flow_counts(Path(td))
+    with tempfile.TemporaryDirectory() as td:
+        failures += test_validator_delta_counts(Path(td))
 
     if failures:
         print("FAILURES:")

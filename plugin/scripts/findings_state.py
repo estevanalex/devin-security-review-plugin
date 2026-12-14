@@ -37,14 +37,19 @@ The baseline is USER-OWNED. This script reads it, and only appends when asked
 with --update-baseline. It never rewrites or deletes a human decision: a triage
 decision represents accountability that a tool has no standing to overwrite.
 
-Absent prior findings are dispositioned honestly, never assumed fixed: each
-gets a `resolution_kind` of `superseded` (a current finding is linked as its
-successor -- via an explicit QA `supersedes` hint first, else a conservative
-deterministic match requiring BOTH a shared evidence anchor/component AND a
-shared STRIDE letter or defect family), `retired` (a human baseline decision),
-or `not-observed` (the default -- an explicit uncertainty state, not a fix
-claim). `not-observed` entries carry forward across runs with
-`not_observed_since` and `unobserved_runs` until superseded or human-retired.
+Absent prior findings are dispositioned honestly, never assumed fixed. The
+disposition precedence is: an explicit QA `supersedes` hint first, then a
+human baseline decision, then a conservative deterministic successor match
+(requiring BOTH a shared evidence anchor/component AND a shared STRIDE
+letter or defect family), else `not-observed` (the default -- an explicit
+uncertainty state, not a fix claim). The resulting `resolution_kind` is
+`superseded` (a current finding is linked as its successor), `retired`
+(the baseline decision was `resolved` -- a fix claim), `accepted-risk` or
+`false-positive` (the baseline decision's own words -- an accepted risk is
+still live, a false positive was never a defect; neither is "fixed"), or
+`not-observed`. `not-observed` entries carry forward across runs with
+`not_observed_since` and `unobserved_runs` until superseded or
+human-dispositioned.
 
 Accepted findings are never dropped from the output. Suppression changes how a
 finding is presented, not whether it appears -- hiding triaged risk from a reader
@@ -88,19 +93,39 @@ VALID_DECISIONS = ("accepted-risk", "false-positive", "resolved")
 # every entry -- it was absent this run), but `resolution_kind` distinguishes
 # WHY the entry left the active register:
 #
-#   retired       a human baseline decision dispositioned the finding
-#                 ("human-retired/accepted" in the delta's accounting)
-#   superseded    the defect was re-derived under a new stable ID; the prior
-#                 entry's `superseded_by` names the successor
-#   not-observed  the finding simply was not derived this run -- an explicit
-#                 uncertainty state, never presented as evidence of a fix
+#   retired         a human baseline decision of `resolved` dispositioned
+#                   the finding -- the only "fixed" claim in the vocabulary
+#   accepted-risk   a human baseline decision accepted the risk -- the
+#                   defect is still live; the risk is borne knowingly
+#   false-positive  a human baseline decision found the finding was never a
+#                   real defect
+#   superseded      the defect was re-derived under a new stable ID; the prior
+#                   entry's `superseded_by` names the successor
+#   not-observed    the finding simply was not derived this run -- an explicit
+#                   uncertainty state, never presented as evidence of a fix
 #
 # Absence alone is never a resolution: only a successor link (explicit QA
 # hint or a conservative deterministic match) or a human baseline decision
-# moves a prior finding out of `not-observed`.
+# moves a prior finding out of `not-observed`. The `accepted-risk` and
+# `false-positive` kinds deliberately reuse the baseline decision's own
+# vocabulary -- folding them into `retired` presented a still-live accepted
+# risk as remediated.
 RESOLUTION_RETIRED = "retired"
 RESOLUTION_SUPERSEDED = "superseded"
 RESOLUTION_NOT_OBSERVED = "not-observed"
+RESOLUTION_ACCEPTED_RISK = "accepted-risk"
+RESOLUTION_FALSE_POSITIVE = "false-positive"
+
+# Baseline decision -> resolution kind for an absent prior. `resolved` is
+# the fix claim; the other two decisions keep their own names so the delta
+# accounting cannot present them as fixes. An unlisted decision value falls
+# back to `retired` -- index_baseline has already validated it against
+# VALID_DECISIONS, so this is unreachable in practice.
+_DECISION_RESOLUTION = {
+    "resolved": RESOLUTION_RETIRED,
+    "accepted-risk": RESOLUTION_ACCEPTED_RISK,
+    "false-positive": RESOLUTION_FALSE_POSITIVE,
+}
 
 _defect_classes_cache = None
 _defect_families_cache = None
@@ -889,8 +914,10 @@ def main() -> int:
     # ---- absent prior findings: lifecycle disposition ---------------------
     # A prior finding absent from the current register is not automatically
     # resolved: absence alone proves nothing about remediation. Every absent
-    # prior gets a `resolution_kind` (retired / superseded / not-observed)
-    # and only the first two count toward delta_summary.resolved.
+    # prior gets a `resolution_kind` (superseded / retired / accepted-risk /
+    # false-positive / not-observed) and every kind but not-observed counts
+    # toward delta_summary.resolved -- "left the register with a recorded
+    # disposition".
     current_ids = {f["id"] for f in findings}
 
     # Explicit QA supersession hints -- a current finding's `supersedes[]`
@@ -937,6 +964,8 @@ def main() -> int:
     kind_counts = {
         RESOLUTION_RETIRED: 0,
         RESOLUTION_SUPERSEDED: 0,
+        RESOLUTION_ACCEPTED_RISK: 0,
+        RESOLUTION_FALSE_POSITIVE: 0,
         RESOLUTION_NOT_OBSERVED: 0,
     }
     families = _load_defect_families()
@@ -991,12 +1020,18 @@ def main() -> int:
         entry = dict(prev)
         # `status` stays Resolved for every absent prior -- the field means
         # "no longer in the active register" and downstream consumers key on
-        # it (SARIF baselineState 'absent' is literally true for all three
-        # kinds). `resolution_kind` is the honest accounting of WHY.
+        # it (SARIF baselineState 'absent' is literally true for every
+        # kind). `resolution_kind` is the honest accounting of WHY.
         entry["status"] = "Resolved"
 
+        # Disposition precedence: the explicit QA `supersedes` hint, then
+        # the human baseline decision, then the deterministic successor
+        # match -- human triage always outranks the inferred link, and the
+        # adjudicated hint outranks both.
         successor = supersession_claims.get(fid)
         supersession_basis = "qa-declared" if successor is not None else None
+        decision = decisions.get(fid)
+        inferred = None
         if successor is None:
             best = None
             for cur in findings:
@@ -1004,9 +1039,11 @@ def main() -> int:
                 if score is not None and (best is None or score < best[0]):
                     best = (score, cur)
             if best is not None:
-                successor, supersession_basis = best[1], "deterministic"
+                if decision is None:
+                    successor, supersession_basis = best[1], "deterministic"
+                else:
+                    inferred = best[1]
 
-        decision = decisions.get(fid)
         if successor is not None:
             entry["resolution_kind"] = RESOLUTION_SUPERSEDED
             entry["resolved_on"] = review_date
@@ -1020,11 +1057,14 @@ def main() -> int:
             if fid not in supersedes:
                 supersedes.append(fid)
         elif decision:
-            # A human triage decision is the explicit way to retire a
-            # finding: resolved means the owner says it is fixed;
-            # accepted-risk/false-positive means it was already
-            # dispositioned and its absence needs no further accounting.
-            entry["resolution_kind"] = RESOLUTION_RETIRED
+            # A human triage decision is the explicit way to disposition a
+            # finding's absence. The decision's own vocabulary becomes the
+            # resolution kind: `resolved` retires (the fix claim),
+            # `accepted-risk`/`false-positive` carry their own names so an
+            # accepted risk or a disproven finding never reads as fixed.
+            entry["resolution_kind"] = _DECISION_RESOLUTION.get(
+                decision.get("decision"), RESOLUTION_RETIRED
+            )
             entry["resolved_on"] = review_date
             entry["baseline"] = {
                 "decision": decision.get("decision"),
@@ -1033,6 +1073,12 @@ def main() -> int:
                 "date": decision.get("date"),
                 "review_by": decision.get("review_by"),
             }
+            if inferred is not None:
+                # The deterministic match suggested a successor, but the
+                # human decision dispositions this absence -- record the
+                # candidate for transparency without honoring the link (no
+                # superseded_by, no supersedes back-write).
+                entry["inferred_successor"] = inferred["id"]
         else:
             entry["resolution_kind"] = RESOLUTION_NOT_OBSERVED
             entry.pop("resolved_on", None)
@@ -1048,7 +1094,10 @@ def main() -> int:
         kind_counts[entry["resolution_kind"]] += 1
         resolved.append(entry)
     counts["Resolved"] += (
-        kind_counts[RESOLUTION_RETIRED] + kind_counts[RESOLUTION_SUPERSEDED]
+        kind_counts[RESOLUTION_RETIRED]
+        + kind_counts[RESOLUTION_SUPERSEDED]
+        + kind_counts[RESOLUTION_ACCEPTED_RISK]
+        + kind_counts[RESOLUTION_FALSE_POSITIVE]
     )
 
     # ---- sort findings by risk, highest first -----------------------------
@@ -1075,13 +1124,17 @@ def main() -> int:
         "previous_missing": previous_missing,
         "new": counts["New"],
         "persisting": counts["Persisting"],
-        # `resolved` counts only absences with retirement evidence: a human
-        # baseline decision (`retired`) or a linked successor (`superseded`).
+        # `resolved` counts every absence with a recorded disposition: a
+        # linked successor (`superseded`) or a human baseline decision
+        # (`retired` for a fix claim, `accepted_risk`/`false_positive` for
+        # the dispositions named in the decision's own vocabulary).
         # `not_observed` priors are carried separately so "absent this run"
         # never reads as "fixed".
         "resolved": counts["Resolved"],
         "retired": kind_counts[RESOLUTION_RETIRED],
         "superseded": kind_counts[RESOLUTION_SUPERSEDED],
+        "accepted_risk": kind_counts[RESOLUTION_ACCEPTED_RISK],
+        "false_positive": kind_counts[RESOLUTION_FALSE_POSITIVE],
         "not_observed": kind_counts[RESOLUTION_NOT_OBSERVED],
         "accepted": counts["Accepted"],
         "changed": len(changed_findings),
@@ -1230,7 +1283,9 @@ def main() -> int:
         "delta       : "
         f"New {counts['New']} | Persisting {counts['Persisting']} | "
         f"Resolved {counts['Resolved']} (retired {kind_counts[RESOLUTION_RETIRED]}, "
-        f"superseded {kind_counts[RESOLUTION_SUPERSEDED]}) | "
+        f"superseded {kind_counts[RESOLUTION_SUPERSEDED]}, "
+        f"accepted-risk {kind_counts[RESOLUTION_ACCEPTED_RISK]}, "
+        f"false-positive {kind_counts[RESOLUTION_FALSE_POSITIVE]}) | "
         f"Not-observed {kind_counts[RESOLUTION_NOT_OBSERVED]} | "
         f"Accepted {counts['Accepted']}"
         + rerun_note

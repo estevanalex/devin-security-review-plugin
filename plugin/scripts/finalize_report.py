@@ -306,15 +306,11 @@ def _reconcile_trust_boundary_header(dfd_path: Path) -> int:
         text = dfd_path.read_text(encoding="utf-8")
     except OSError:
         return 0
-    m = re.search(
-        r"^###\s+Trust[-\s]*boundar\w*\s+Assessment\s*$",
-        text, re.MULTILINE | re.IGNORECASE)
-    if not m:
+    span = report_integrity.trust_boundary_span(text)
+    if span is None:
         return 0
-    start = m.end()
-    nxt = re.search(r"^#{2,3}\s", text[start:], re.MULTILINE)
-    end = start + nxt.start() if nxt else len(text)
-    section = text[start:end]
+    start, end = span
+    section = report_integrity.trust_boundary_section(text)
     parsed = report_integrity.parse_boundary_counts(section)
     authoritative = parsed["count_table"] or parsed["row_table"]
     if not authoritative:
@@ -330,41 +326,6 @@ def _reconcile_trust_boundary_header(dfd_path: Path) -> int:
     return n
 
 
-def _split_row(line: str) -> list[str]:
-    """Split a Markdown table row into cells -- the same rules
-    validate_report.py's _split_md_row uses (pipes inside backtick code spans
-    and ``\\|`` escapes are literal text, not delimiters), so a row the
-    validator counts as well-formed is never "repaired" into a broken one.
-    """
-    s = line.strip().strip("|")
-    cells, cur, in_code, esc = [], [], False, False
-    for ch in s:
-        if esc:
-            cur.append(ch)
-            esc = False
-        elif ch == "\\":
-            esc = True
-            cur.append(ch)
-        elif ch == "`":
-            in_code = not in_code
-            cur.append(ch)
-        elif ch == "|" and not in_code:
-            cells.append("".join(cur))
-            cur = []
-        else:
-            cur.append(ch)
-    cells.append("".join(cur))
-    return cells
-
-
-def _is_separator(line: str) -> bool:
-    stripped = line.strip()
-    if not stripped.startswith("|"):
-        return False
-    cells = _split_row(stripped)
-    return bool(cells) and all(re.match(r"^:?-+:?$", c) for c in cells)
-
-
 def _normalise_report_tables(report_path: Path) -> int:
     """Normalize every Markdown table's data rows to its header width.
 
@@ -372,7 +333,10 @@ def _normalise_report_tables(report_path: Path) -> int:
     cells) or a truncated row (too few) -- validate_report.py then fails the
     run on an inconsistent-column-count error. Padding short rows and merging
     overflow cells into the last column as ``&#124;`` keeps every cell's
-    content while making the table render. Returns rows adjusted.
+    content while making the table render. Row splitting delegates to
+    ``report_integrity.split_md_row``/``is_separator`` so a row the validator
+    counts as well-formed is never "repaired" into a broken one. Returns
+    rows adjusted.
     """
     try:
         text = report_path.read_text(encoding="utf-8")
@@ -384,13 +348,16 @@ def _normalise_report_tables(report_path: Path) -> int:
     while i < len(lines):
         line = lines[i].strip()
         if not line.startswith("|") or i + 1 >= len(lines) \
-                or not _is_separator(lines[i + 1]):
+                or not report_integrity.is_separator(lines[i + 1]):
             i += 1
             continue
-        width = len(_split_row(line))
+        width = len(report_integrity.split_md_row(line))
         j = i + 2
         while j < len(lines) and lines[j].strip().startswith("|"):
-            cells = [c.strip() for c in _split_row(lines[j].strip())]
+            cells = [
+                c.strip()
+                for c in report_integrity.split_md_row(lines[j].strip())
+            ]
             if len(cells) < width:
                 cells += [""] * (width - len(cells))
                 lines[j] = "| " + " | ".join(cells) + " |"
