@@ -58,9 +58,13 @@ context while preserving least-privilege on paper. `verify_manifest.py
 
 **Deterministic spine; models own judgment.** Scripts perform every
 mechanical check and every repair that can be proven: `verify_threat_groups.py`
-backfills `reachable_by` from `graph-annotations.json` actors and rebuilds
-empty register tables from `findings.json`; in `--merged-section` mode it
-checks the consolidated register, not frozen group artifacts.
+backfills `reachable_by` from `graph-annotations.json` actors, rebuilds
+empty register tables from `findings.json`, and backfills manifest keys
+fixed by the `threat-groups/<name>/` layout (`section_file`,
+`manifest_file`, `findings_file`, and `findings_total` once
+`findings.json` parses) — a live run once exited 1 on a missing
+`manifest_file` the verifier could derive itself; in `--merged-section`
+mode it checks the consolidated register, not frozen group artifacts.
 `link_tenancy_findings.py` matches summary rows to manifest entries by
 `data_store` name (index-matching silently mis-assigns when the subagent's
 table and manifest drift). `validate_report.py` exits 0 on warnings-only,
