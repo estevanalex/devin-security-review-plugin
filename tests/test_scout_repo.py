@@ -725,6 +725,134 @@ def test_package_usage_scan_marks_import_sites() -> None:
             "sites": ["src/main.rs:4"], "total": 1}, serde_json
 
 
+def test_workspace_root_lockfile_covers_pnpm_members() -> None:
+    """pnpm-workspace member manifests are pinned by the root lockfile.
+
+    Regression test for a real-run defect: every `packages/*/package.json`
+    in a pnpm monorepo was reported in `unpinned_dependency_manifests`
+    because the check required a *sibling* lockfile and pnpm keeps a single
+    `pnpm-lock.yaml` at the workspace root. A package.json that no workspace
+    declaration covers must still be reported.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        (repo / "packages" / "api").mkdir(parents=True)
+        (repo / "packages" / "web").mkdir(parents=True)
+        (repo / "tools" / "stray").mkdir(parents=True)
+
+        (repo / "package.json").write_text(json.dumps({
+            "name": "mono-root", "private": True}), encoding="utf-8")
+        (repo / "pnpm-workspace.yaml").write_text(
+            "packages:\n  - 'packages/*'\n", encoding="utf-8")
+        (repo / "pnpm-lock.yaml").write_text(
+            "lockfileVersion: '9.0'\n", encoding="utf-8")
+        (repo / "packages" / "api" / "package.json").write_text(json.dumps({
+            "name": "api", "dependencies": {"fastify": "^4.0.0"}}), encoding="utf-8")
+        (repo / "packages" / "web" / "package.json").write_text(json.dumps({
+            "name": "web", "dependencies": {"react": "^18.0.0"}}), encoding="utf-8")
+        # Not declared by the workspace globs and no lockfile of its own:
+        # still genuinely unpinned.
+        (repo / "tools" / "stray" / "package.json").write_text(json.dumps({
+            "name": "stray", "dependencies": {"leftpad": "1.0.0"}}), encoding="utf-8")
+
+        _run_git(repo, "init", "-q")
+        _run_git(repo, "add", "-A")
+        _run_git(repo, "-c", "user.email=a@b.c", "-c", "user.name=test", "commit", "-q", "-m", "init")
+
+        work_dir = Path(tmp) / "work"
+        proc = run_scout_repo(repo, work_dir)
+        assert proc.returncode == 0, f"scout_repo.py failed: {proc.stderr}"
+
+        _, facts, _ = load_outputs(work_dir)
+        unpinned = {u["file"] for u in facts["unpinned_dependency_manifests"]}
+        assert "packages/api/package.json" not in unpinned, unpinned
+        assert "packages/web/package.json" not in unpinned, unpinned
+        assert "package.json" not in unpinned, unpinned
+        assert "tools/stray/package.json" in unpinned, unpinned
+
+
+def test_workspace_root_lockfile_other_ecosystems() -> None:
+    """npm `workspaces`, uv, Cargo and go.workspace member manifests are
+    likewise covered by the workspace root's lockfile."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        for d in ("apps/web", "libs/core", "crates/one", "svc"):
+            (repo / d).mkdir(parents=True)
+
+        # npm workspaces + root package-lock.json
+        (repo / "package.json").write_text(json.dumps({
+            "name": "mono-root", "private": True,
+            "workspaces": ["apps/*"]}), encoding="utf-8")
+        (repo / "package-lock.json").write_text(json.dumps({
+            "name": "mono-root", "lockfileVersion": 3,
+            "packages": {"": {"name": "mono-root"}}}), encoding="utf-8")
+        (repo / "apps" / "web" / "package.json").write_text(json.dumps({
+            "name": "web", "dependencies": {"react": "^18.0.0"}}), encoding="utf-8")
+
+        # uv workspace + root uv.lock
+        (repo / "pyproject.toml").write_text(
+            "[project]\nname = \"pyroot\"\nversion = \"0.1.0\"\n\n"
+            "[tool.uv.workspace]\nmembers = [\"libs/*\"]\n",
+            encoding="utf-8")
+        (repo / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+        (repo / "libs" / "core" / "pyproject.toml").write_text(
+            "[project]\nname = \"core\"\nversion = \"0.1.0\"\n",
+            encoding="utf-8")
+
+        # Cargo workspace + root Cargo.lock
+        (repo / "Cargo.toml").write_text(
+            "[workspace]\nmembers = [\"crates/*\"]\n", encoding="utf-8")
+        (repo / "Cargo.lock").write_text("version = 3\n", encoding="utf-8")
+        (repo / "crates" / "one" / "Cargo.toml").write_text(
+            "[package]\nname = \"one\"\nversion = \"0.1.0\"\n",
+            encoding="utf-8")
+
+        # go.work workspace + root go.work.sum
+        (repo / "go.work").write_text("go 1.22\n\nuse (\n\t./svc\n)\n",
+                                      encoding="utf-8")
+        (repo / "go.work.sum").write_text("", encoding="utf-8")
+        (repo / "svc" / "go.mod").write_text(
+            "module example.com/svc\n\ngo 1.22\n", encoding="utf-8")
+
+        _run_git(repo, "init", "-q")
+        _run_git(repo, "add", "-A")
+        _run_git(repo, "-c", "user.email=a@b.c", "-c", "user.name=test", "commit", "-q", "-m", "init")
+
+        work_dir = Path(tmp) / "work"
+        proc = run_scout_repo(repo, work_dir)
+        assert proc.returncode == 0, f"scout_repo.py failed: {proc.stderr}"
+
+        _, facts, _ = load_outputs(work_dir)
+        unpinned = {u["file"] for u in facts["unpinned_dependency_manifests"]}
+        assert "apps/web/package.json" not in unpinned, unpinned
+        assert "libs/core/pyproject.toml" not in unpinned, unpinned
+        assert "crates/one/Cargo.toml" not in unpinned, unpinned
+        assert "svc/go.mod" not in unpinned, unpinned
+
+
+def test_unpinned_single_package_without_lockfile_still_flagged() -> None:
+    """Single-package behavior is preserved: a manifest with no sibling
+    lockfile and no covering workspace root is still reported unpinned."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        app = repo / "app"
+        app.mkdir(parents=True)
+        (app / "package.json").write_text(json.dumps({
+            "name": "app", "dependencies": {"leftpad": "1.0.0"}}), encoding="utf-8")
+
+        _run_git(repo, "init", "-q")
+        _run_git(repo, "add", "-A")
+        _run_git(repo, "-c", "user.email=a@b.c", "-c", "user.name=test", "commit", "-q", "-m", "init")
+
+        work_dir = Path(tmp) / "work"
+        proc = run_scout_repo(repo, work_dir)
+        assert proc.returncode == 0, f"scout_repo.py failed: {proc.stderr}"
+
+        _, facts, _ = load_outputs(work_dir)
+        unpinned = {u["file"] for u in facts["unpinned_dependency_manifests"]}
+        assert "app/package.json" in unpinned, unpinned
+
+
 def main() -> int:
     tests = [
         test_full_mode_scans_everything,
@@ -740,6 +868,9 @@ def main() -> int:
         test_npm_lockfile_deps_no_dangling_edges_without_workspace,
         test_lockfile_dep_kind_direct_and_hashes,
         test_package_usage_scan_marks_import_sites,
+        test_workspace_root_lockfile_covers_pnpm_members,
+        test_workspace_root_lockfile_other_ecosystems,
+        test_unpinned_single_package_without_lockfile_still_flagged,
     ]
     for test in tests:
         try:

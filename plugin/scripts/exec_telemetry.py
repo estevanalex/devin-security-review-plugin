@@ -19,8 +19,11 @@ those lines at assembly time and discloses the total — plus a heuristic
 breakdown by command class and top programs — in the report's Coverage and
 Limitations section.
 
-``program`` is the basename of the command's first meaningful token and
-``kind`` is a coarse heuristic class: ``network`` (URL or network-shaped
+``program`` is the basename of the first meaningfully invoked program —
+directory changes (``cd``/``pushd``), env assignments, and command
+wrappers (``sudo``, ``timeout``, ``env``, ...) are skipped so
+``cd repo && npm install`` reports ``npm``, not ``cd`` — and ``kind``
+is a coarse heuristic class: ``network`` (URL or network-shaped
 tool), ``build-or-run`` (build/test/toolchain invocations), ``other``, or
 ``unclassified`` (no parseable command). The classification exists so the
 disclosure can distinguish a ``git status`` from a ``curl`` — the raw
@@ -103,22 +106,99 @@ _BUILD_PROGRAMS = frozenset({
 })
 # Leading tokens that wrap the real command (env assignments handled too).
 _PREFIX_TOKENS = frozenset({
-    "sudo", "env", "time", "nice", "doas", "xargs", "nohup", "timeout",
+    "sudo", "env", "time", "nice", "doas", "xargs", "nohup",
     "watch", "parallel", "command", "builtin", "exec",
 })
+# Directory-change builtins: the rest of their segment is the target dir
+# (or cd-style switches like `-P`/cmd's `/d`), never an invoked program.
+_DIR_PREFIXES = frozenset({"cd", "pushd", "chdir"})
+# Wrappers whose leading arguments are their own (duration/policy), not
+# the invoked command: `timeout -k 5 10 node` reports `node`.
+_TIMED_PREFIXES = frozenset({"timeout", "gtimeout"})
+_DURATION_RE = re.compile(r"^\d+(\.\d+)?[smhd]?$")
+# Options that consume the following token as their value, so e.g.
+# `sudo -u root git status` still reports `git`, not `root`.
+_OPTION_WITH_VALUE = frozenset({
+    "-u", "--user", "-g", "--group", "-h", "--host",
+    "-s", "--signal", "-k", "--kill-after", "-n",
+})
+_CMD_SWITCH_RE = re.compile(r"^/[a-zA-Z]$")
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def _program(command: str) -> str | None:
-    """Basename of the command's first meaningful token, lowercased."""
-    for tok in command.split():
-        tok = tok.strip("'\"&")
-        if not tok or _ENV_ASSIGN_RE.match(tok) or tok.lower() in _PREFIX_TOKENS:
+def _segment_program(segment: str) -> tuple[str | None, str | None]:
+    """(program, fallback) for one command segment.
+
+    ``program`` is the basename of the first meaningful invoked token;
+    ``fallback`` is the last wrapper builtin seen (``cd``, ``sudo``, ...)
+    so a bare ``cd repo`` still reports ``cd`` while ``cd repo && npm``
+    reports ``npm``.
+    """
+    toks = segment.split()
+    fallback: str | None = None
+    i = 0
+    while i < len(toks):
+        tok = toks[i].strip("'\"&")
+        low = tok.lower()
+        if not tok:
+            i += 1
+            continue
+        if low in _DIR_PREFIXES:
+            # Everything after a directory change in this segment is its
+            # path argument (or a cd switch) -- consume it all so a quoted
+            # multi-word dir cannot masquerade as a program.
+            fallback = fallback or low
+            break
+        if low == "popd":
+            fallback = fallback or low
+            i += 1
+            continue
+        if low in _TIMED_PREFIXES:
+            fallback = fallback or "timeout"
+            i += 1
+            while i < len(toks):
+                t = toks[i].strip("'\"&").lower()
+                if t in _OPTION_WITH_VALUE:
+                    i += 2
+                elif t.startswith("-") or _DURATION_RE.match(t):
+                    i += 1
+                else:
+                    break
+            continue
+        if _ENV_ASSIGN_RE.match(tok):
+            i += 1
+            continue
+        if low in _PREFIX_TOKENS:
+            fallback = fallback or low
+            i += 1
+            continue
+        if low in _OPTION_WITH_VALUE:
+            i += 2
+            continue
+        if tok.startswith("-") or _CMD_SWITCH_RE.match(tok):
+            # A stray option/switch before the program (e.g. `xargs -0 rm`).
+            i += 1
             continue
         base = re.split(r"[\\/]", tok)[-1].lower()
         base = re.sub(r"\.(exe|bat|cmd|ps1|com)$", "", base)
-        return base[:48] or None
-    return None
+        return (base[:48] or None), fallback
+    return None, fallback
+
+
+def _program(command: str) -> str | None:
+    """Basename of the first meaningful invoked program, lowercased.
+
+    Compound commands are scanned segment by segment; directory changes
+    and other wrappers are never reported as the program unless nothing
+    else in the command invokes one (a bare ``cd repo`` reports ``cd``).
+    """
+    fallback: str | None = None
+    for segment in _SEGMENT_RE.split(command):
+        prog, seg_fallback = _segment_program(segment)
+        if prog:
+            return prog
+        fallback = fallback or seg_fallback
+    return fallback
 
 
 _KIND_RANK = {"other": 0, "build-or-run": 1, "network": 2}
@@ -151,7 +231,7 @@ def _classify(command: str) -> str:
     Compound commands (`a && b`, `a; b`, `a | b`) are classified per
     segment and the strongest signal wins — `cd repo && npm install`
     is network-shaped even though its first token is `cd`. `program`
-    remains the first meaningful token of the whole string (the log's
+    is the first meaningfully invoked program across segments (the log's
     "what ran" field is deliberately shallow).
     """
     if not command.strip():

@@ -209,10 +209,14 @@ security theater. What constrains `exec` today:
 
   ```json
   {"ts": "<iso8601>", "session": "<sentinel session_id>",
-   "program": "<command basename>", "kind": "<heuristic class>"}
+   "program": "<invoked-program basename>", "kind": "<heuristic class>"}
   ```
 
-  `program` is the basename of the command's first meaningful token and
+  `program` is the basename of the first meaningfully invoked program —
+  directory changes (`cd`/`pushd`), env assignments, and command
+  wrappers (`sudo`, `timeout`, `env`, ...) are skipped so
+  `cd repo && npm install` reports `npm`, not `cd` (a bare `cd` still
+  reports `cd`) — and
   `kind` a coarse classification (`network` for URL/network-shaped tools
   and fetch-style package/git operations, `build-or-run` for
   toolchain/build/test invocations, `other`, `unclassified`; compound
