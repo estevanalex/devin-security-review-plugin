@@ -304,6 +304,16 @@ authentication in front of a surface does not run, that surface is unauthenticat
 for scoring purposes. Say so in the likelihood rationale rather than scoring as
 though the control were effective.
 
+**Name actors the route-level authorization evidence supports** (rule 6i). Every
+`reachable_by[]` entry — and every role named in `description` — rests on the
+cited guard, middleware, or decorator that admits the actor, or the cited
+absence of one; the route's existence alone evidences nothing
+(`references/threat-actors.md` rule 7). Keep every bound the evidence places on
+reachability — an internal network position, a direct peer, an unmet
+precondition — attached to the claim in the supporting citation, the likelihood
+rationale, and `description`, and keep unverified exploitability claims under
+their `Inferred, not confirmed` label (rule 8).
+
 ### 4. Score everything
 
 Every finding scored on the 3×3 matrix with a **stated rationale per axis**.
