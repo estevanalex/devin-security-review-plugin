@@ -106,6 +106,13 @@ The `qa-decisions.json` file may contain any or all of:
 - `rejected_ids`: list of `SR-PENDING-*` ids to drop
 - `rewrites`: object mapping `SR-PENDING-*` id to finding fields to overwrite
 - `correlated_findings`: list of `{"from": "...", "to": "...", "reason": "..."}`
+- `supersessions`: list of `{"prior_id": "SR-<10-hex>", "finding_id": "SR-PENDING-..."}` —
+  your explicit claim that a prior-run finding (a stable ID from the previous
+  register, when you are shown one) was re-derived under a current finding's new
+  ID. `qa_consolidate_findings.py` writes it onto the surviving finding's
+  `supersedes[]`, and `findings_state.py` honors the link ahead of its
+  deterministic successor matching — the prior entry becomes `resolution_kind:
+  superseded` instead of `not-observed`.
 - `attack_paths`: list of confirmed attack-path objects, each with
   `id`, `actor`, `steps[]`, `terminal_asset_id`, `terminal_data_class`,
   `blast_radius`, and `cheapest_break`
@@ -149,7 +156,7 @@ target repository.
 | `references/report-template.md` | **Always.** Final section and register table shape |
 | `references/findings-schema.json` | **Always, before writing `findings.json`.** |
 | `references/defect-classes.md` | **Always.** The closed vocabulary `Defect Class`/`defect_class` must come from — you merge per-group findings and decide which consolidated `defect_class` survives, so you need the classes' definitions, not just the schema enum's bare strings. `findings_state.py` hard-fails the entire run on an out-of-vocabulary value |
-| `references/threat-actors.md` | **Always.** The canonical eight actors `Actor`/`reachable_by[]` must be drawn from, and step 4's attack-path confirmation depends on this file directly |
+| `references/threat-actors.md` | **Always.** The canonical eight actors `Actor`/`reachable_by[]` must be drawn from, step 4's attack-path confirmation depends on this file directly, and rules 7–8 hold the named-role evidence and caveat-attachment contract you audit against |
 | `references/discovery/security-control-taxonomy.md` | Always — mapping from control families to likely framework categories |
 | `references/test-scope.md` | Definition of test-only for rejection checks | Always |
 | `references/frameworks/stride-per-element.md` | Every review |
@@ -218,7 +225,11 @@ When merging:
 - Combine `description` text only when the merged locations are truly the same issue;
   otherwise keep separate findings and add a cross-reference. A merged `description`
   still has to read as architectural narrative, not a concatenation of the
-  originals — rewrite it as one coherent explanation.
+  originals — rewrite it as one coherent explanation, carrying forward every
+  reachability bound (network position, a direct peer, an unmet precondition)
+  and every `Inferred, not confirmed` label the source findings carried: a bound
+  dropped in the merge widens the claim, and a dropped label upgrades an
+  unverified claim to fact (`references/threat-actors.md` rule 8).
 - Choose the most representative `component` value for display. If multiple distinct
   components are affected by the same root cause, `component` may become
   `<primary> and N peers` or a comma-separated list. Never fabricate a component name.
@@ -378,7 +389,12 @@ sample:
 - **`reachable_by` re-derivation.** Re-derive the actor set from what the code
   actually gates: the route guard on the entry point, the deployment topology
   the DFD records, and the boundary class on the finding's `rationale.graph_edge`.
-  An actor named reachable across a boundary classed `enforced`/`partial` — or
+  Every named actor — a `reachable_by[]` entry or a role named in `description`
+  (an administrator, any authenticated tenant, the service account) — must trace
+  to the route-level authorization evidence that admits them: the cited check,
+  or the cited absence of one, never the route's existence alone
+  (`references/threat-actors.md` rule 7). An actor named reachable across a
+  boundary classed `enforced`/`partial` — or
   `other_tenant` missing from a tenancy-boundary defect — is a contradiction
   to resolve, not an authored value to accept (`check_actor_consistency.py`'s
   `actor_consistency_path` list pre-computes the overlaps for you).
@@ -518,7 +534,11 @@ Rules for the register:
 - `Narrative` is `<description>` — the finding's narrative, in its own column,
   and there is no separate section to expand it into (see step 1 and
   `references/report-template.md`'s "Findings Register table"). If you rewrote
-  `description` during dedup/correlation, the rewritten text is what renders here.
+  `description` during dedup/correlation, the rewritten text is what renders here —
+  every reachability bound and `Inferred, not confirmed` label from the source
+  findings survives into it (`references/threat-actors.md` rule 8), and every
+  actor named in it still traces to the route-level authorization evidence in
+  `evidence[]` (rule 7).
 - Column order is fixed and must match `references/report-template.md`.
 - The register header and its `|---|---|---|...` delimiter row must contain the
   same number of columns. Count the `---` segments before you return; an extra
@@ -566,6 +586,9 @@ Express every consolidation decision in `<qa_decisions_path>`:
 - Rejected findings (by title or id) with a reason.
 - Rewrites of any finding field, keyed by the original `SR-PENDING-*` id.
 - Correlated finding pairs.
+- `supersessions` when a prior register is available and you can see a prior
+  finding was re-derived under a new ID — `{"prior_id": "SR-<10-hex>",
+  "finding_id": "SR-PENDING-..."}`.
 - Confirmed `attack_paths[]` identified per step 4, each with `id: AP-PENDING-*`,
   `actor`, `steps[]` with `finding_id`, `terminal_asset_id` or
   `terminal_data_class`, `blast_radius`, and `cheapest_break`.

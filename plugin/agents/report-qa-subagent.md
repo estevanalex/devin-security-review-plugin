@@ -87,7 +87,7 @@ reading pass can open the cited file and check that it says what the report clai
 | `references/frameworks/README.md` | Checking pinned-version statements |
 | `references/frameworks/*.md` | Checking framework coverage and ID validity |
 | `references/defect-classes.md` | Confirming a `defect_class` is the *right* one for the defect, not merely a valid one (`validate_report.py` already checks membership in the closed vocabulary) |
-| `references/threat-actors.md` | Confirming `reachable_by` names the right actors and the crossing is genuinely evidenced, and for reachability-transitivity reasoning in attack paths |
+| `references/threat-actors.md` | Confirming `reachable_by` names the right actors and the crossing is genuinely evidenced, for reachability-transitivity reasoning in attack paths, and for the named-role evidence and caveat-attachment contract (rules 7–8) |
 | `references/arch-graph-schema.json` | Understanding `assets[]`/`nodes[]`/`edges[]` shape when reading `arch-graph.json` for asset and attack-path checks |
 
 ## Audit checklist
@@ -100,6 +100,8 @@ Work through every item and report against each.
 - Are paths repository-relative, not absolute?
 - Are there factual claims with **no** citation and no "Inferred, not confirmed" label?
 - Are "Inferred, not confirmed" labels present on claims that are genuinely inferred? Flag both directions: missing labels **and** labels on claims that are in fact directly evidenced (over-hedging reduces the report's authority).
+- **Named actor roles rest on route-level authorization evidence.** Where a finding's `Narrative`, `Actor` cell, or likelihood rationale names who can reach the defect — an administrator, any authenticated tenant, the service account — the claim must cite the route-level check that admits them, or the cited absence of one; the route's existence alone evidences nothing about who can call it (`references/threat-actors.md` rule 7). A role claim resting on the endpoint alone is a defect.
+- **Reachability bounds and inference labels survive rewriting.** A reachability claim the evidence bounds — an internal network position, a direct peer, an unmet precondition — must carry that bound wherever it is restated; a caveat dropped between `findings.json`, the register, and the section prose widens the claim (rule 8). The same check on `Inferred, not confirmed`: an exploitability claim the review could not verify restated as fact is a **major** defect — consolidation and assembly never upgrade an inferred claim to a grounded one.
 - **No claim rests on a fetched page.** This pipeline performs no network fetches (the controlled-egress subsystem was removed): any citation that is an external URL rather than a repository path is unverifiable and is a gate failure.
 - **Citation quotes, where extracted.** If `citation_quotes_path` is present in the task file, read it: it carries the verbatim snippet the assembler pulled from each cited location. A quote that does not appear at the cited `path:line` is a defect — the citation points at the wrong line even though it resolves; a quote flagged `STALE` by the extractor means the register was re-scored after the evidence was copied and the line no longer matches. Check the quotes for the sampled findings rather than re-opening every file.
 
@@ -200,6 +202,20 @@ Work through every item and report against each.
   `scripts/list_assessed_without_findings.py` from `component-groups.json`
   against `findings.json`'s `components[]`/`component` — this is what proves
   coverage now, mechanically, not a per-component heading.
+- `### Resolved Since Last Review` — rendered mechanically by
+  `render_prior_findings.py` at assembly, splits prior findings that left the
+  active register into five buckets: **retired by triage decision**,
+  **accepted as residual risk**, **dispositioned as false positive**,
+  **superseded by a successor finding**, and **not observed this run**.
+  Reconcile it against `findings_delta_path`: every `resolved_findings[]`
+  entry must appear in the bucket its `resolution_kind` names — a
+  not-observed finding rendered as resolved, an accepted risk rendered
+  under the fix bucket, a missing bucket member, or a
+  `superseded_by`/`not_observed_since` detail the register does not carry is
+  a defect. The Executive Summary's delta bullet must decompose the same
+  way — `Resolved` counts retired + accepted-risk + false-positive +
+  superseded; a `not_observed` count folded into `Resolved` inflates a
+  fix claim the pipeline cannot evidence.
 - Every Findings Register `Finding` cell is a bare `**title**`, and its
   `Narrative` cell carries `description`. `description` is the sole carrier of
   a finding's architectural context (what the code/config does, why the gap

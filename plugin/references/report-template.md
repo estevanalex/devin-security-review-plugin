@@ -34,7 +34,7 @@ evidenced in a section below.>
 - **Architecture.** <one sentence: what this system is>
 - **Risk posture.** <Critical: n · High: n · Medium: n · Low: n>
 - **Highest-risk findings.** <the 2-3 Critical/High findings by ID and title>
-- **Delta since last review.** <New: n · Persisting: n · Resolved: n · Accepted: n — omit if first run>
+- **Delta since last review.** <New: n · Persisting: n · Resolved: n (retired r · superseded s · accepted-risk a · false-positive f) · Not observed: m · Accepted: a — omit if first run. Every count is `findings-delta.json`'s `delta_summary` verbatim: `Resolved` covers every dispositioned exit (`retired`+`superseded`+`accepted_risk`+`false_positive` — the human dispositions keep their own names so an accepted risk never reads as fixed), and `Not observed` is its own count — a prior finding that simply was not re-derived is never folded into the resolved claim.>
 - **Frameworks applied.** <list with pinned versions>
 
 <!-- The residual-risk roll-up that follows the bullets is inserted
@@ -479,8 +479,37 @@ triage decision needs to see what was accepted, by whom, and why.
 ```
 
 ### Resolved Since Last Review
-Present only on re-runs, and only when at least one finding resolved. Confirms
-remediation landed.
+Rendered mechanically by `scripts/render_prior_findings.py` from
+`findings-delta.json` and inserted by `finalize_report.py` — never
+hand-written, so the subsection cannot drift from the register. `Resolved`
+here means "left the active register"; the subsection splits that
+population into buckets so an absent finding is never silently
+presented as fixed:
+
+- **Retired by triage decision** — `resolution_kind: retired`: a human
+  baseline decision of `resolved` dispositioned the finding — the fix
+  claim. One row per finding: ID, component, title, risk, and the
+  recorded decision/owner/date/reason.
+- **Accepted as residual risk** — `resolution_kind: accepted-risk`: a
+  human baseline decision accepted the risk — the defect is still live,
+  borne knowingly, not fixed. Rows additionally carry `review_by`.
+- **Dispositioned as false positive** — `resolution_kind: false-positive`:
+  a human baseline decision found the finding was never a real defect.
+- **Superseded by a successor finding** — `resolution_kind: superseded`:
+  the defect re-derived under a new stable ID. The row names
+  `superseded_by` and the link basis (`qa-declared` or `deterministic`).
+- **Not observed this run** — `resolution_kind: not-observed` (or a
+  missing/unrecognised kind): the finding was not derived again, which is
+  an explicit uncertainty state, not evidence of a fix. The row carries
+  `not_observed_since` and `unobserved_runs` so a carried-forward absence
+  stays visible until superseded or human-dispositioned.
+
+The subsection opens with the accounting line — total exits and the
+per-bucket counts — and states that every dispositioned kind (retired,
+accepted-risk, false-positive, superseded) counts toward `Resolved`,
+matching `delta_summary` exactly. Empty buckets are
+omitted; when nothing left the register the subsection states the honest
+reason (first run, a clean re-run, or an unreadable previous register).
 
 ### So What? — Recommendations
 The report's synthesis layer — written by threat-model-qa into

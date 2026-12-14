@@ -304,7 +304,12 @@
             }
           },
           "first_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-          "last_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+          "last_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "supersedes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Stable IDs of prior-run findings this finding supersedes (renamed/re-derived successor links). Optional -- written from qa-decisions `supersessions[]` by qa_consolidate_findings.py, or by findings_state.py's deterministic successor matching; read by findings_state.py to mark the prior entry's `resolution_kind` as 'superseded' with `superseded_by` pointing back here."
+          }
         }
       }
     },
@@ -413,8 +418,59 @@
     },
     "resolved_findings": {
       "type": "array",
-      "description": "Findings present in the previous run's register but absent from this run's, re-emitted with status Resolved and resolved_on. Optional -- absent on first runs. Items are finding-shaped objects (same contract as findings[].items) plus resolved_on.",
-      "items": { "type": "object" }
+      "description": "Findings present in the previous run's register but absent from this run's, re-emitted with status Resolved -- the field means 'no longer in the active register', not 'fixed'. `resolution_kind` carries the honest disposition: 'superseded' (re-derived under a new stable ID; `superseded_by` names the successor and `supersession_basis` says whether the link was 'qa-declared' or 'deterministic'), 'retired' (a human `resolved` baseline decision -- the fix claim; `baseline` carries the decision), 'accepted-risk' or 'false-positive' (the other human baseline dispositions, named in the decision's own vocabulary so an accepted risk never reads as fixed), or 'not-observed' (absent without resolution evidence -- `not_observed_since` and `unobserved_runs` track the consecutive absence instead of `resolved_on`). Optional -- absent on first runs. Items are finding-shaped objects (same contract as findings[].items) plus these lifecycle fields.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "resolution_kind": {
+            "type": "string",
+            "enum": ["retired", "superseded", "accepted-risk", "false-positive", "not-observed"],
+            "description": "Why the entry left the active register. Disposition precedence is: explicit QA `supersedes` hint, then the human baseline decision, then the deterministic successor match, else 'not-observed'. Entries from pre-lifecycle findings.json files may carry no kind -- consumers must bucket them as 'not-observed' (uncertainty is the honest default)."
+          },
+          "resolved_on": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Review date the disposition was recorded. Present on superseded and human-dispositioned entries; absent on 'not-observed' entries (absence is not a resolution date)."
+          },
+          "superseded_by": {
+            "type": "string",
+            "pattern": "^SR-[0-9a-f]{10}$",
+            "description": "Stable ID of the current finding this entry was re-derived as. Present only when resolution_kind is 'superseded'."
+          },
+          "supersession_basis": {
+            "type": "string",
+            "enum": ["qa-declared", "deterministic"],
+            "description": "How the successor link was established: an explicit `supersedes[]` hint written from qa-decisions `supersessions[]`, or findings_state.py's conservative deterministic match. Present only when resolution_kind is 'superseded'."
+          },
+          "inferred_successor": {
+            "type": "string",
+            "pattern": "^SR-[0-9a-f]{10}$",
+            "description": "Transparency field: the candidate ID the deterministic successor match would have linked, recorded when a human baseline decision dispositioned the entry instead -- the human resolution_kind wins over the inferred match, but the candidate stays visible."
+          },
+          "not_observed_since": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Review date of the FIRST consecutive absence. Present only when resolution_kind is 'not-observed'."
+          },
+          "unobserved_runs": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Consecutive runs the finding has gone unobserved. Present only when resolution_kind is 'not-observed'."
+          },
+          "baseline": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "description": "The human triage decision that dispositioned this entry, copied from the baseline. Present on retired/accepted-risk/false-positive entries.",
+            "properties": {
+              "decision": { "type": "string", "enum": ["accepted-risk", "false-positive", "resolved"] },
+              "owner": { "type": "string" },
+              "reason": { "type": "string" },
+              "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+              "review_by": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+            }
+          }
+        }
+      }
     },
     "changed_findings": {
       "type": "array",
@@ -423,10 +479,15 @@
     },
     "delta_summary": {
       "type": "object",
-      "description": "Delta-tracking roll-up written by findings_state.py: is_rerun, previous_missing, per-status counts (new/persisting/resolved/accepted/changed), ID bookkeeping (ids_assigned/id_collisions/ids_overridden), baseline_decisions_applied, attack-path ID counts. Optional -- absent when findings_state did not run.",
+      "description": "Delta-tracking roll-up written by findings_state.py: is_rerun, previous_missing, per-status counts (new/persisting/resolved/accepted/changed), ID bookkeeping (ids_assigned/id_collisions/ids_overridden), baseline_decisions_applied, attack-path ID counts. The prior-finding lifecycle buckets are reported separately (retired/superseded/accepted_risk/false_positive/not_observed); `resolved` counts every dispositioned exit -- retired + superseded + accepted_risk + false_positive -- while a not-observed finding never inflates the resolved claim. Optional -- absent when findings_state did not run.",
       "properties": {
         "is_rerun": { "type": "boolean" },
-        "previous_missing": { "type": "boolean" }
+        "previous_missing": { "type": "boolean" },
+        "retired": { "type": "integer", "description": "Prior findings absent this run that a human `resolved` baseline decision dispositioned -- the fix claim." },
+        "superseded": { "type": "integer", "description": "Prior findings absent this run that re-derived under a new stable ID (superseded_by names the successor)." },
+        "accepted_risk": { "type": "integer", "description": "Prior findings absent this run that a human `accepted-risk` baseline decision dispositioned -- still live, borne knowingly, not fixed." },
+        "false_positive": { "type": "integer", "description": "Prior findings absent this run that a human `false-positive` baseline decision dispositioned." },
+        "not_observed": { "type": "integer", "description": "Prior findings absent this run with no resolution evidence -- an explicit uncertainty state, never counted toward resolved." }
       }
     },
     "rating_summary": {

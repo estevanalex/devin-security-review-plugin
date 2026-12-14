@@ -1356,6 +1356,221 @@ that would require pushing to protected `main` mid-publish. Two workflows —
 prepare (opens PR) then release (publishes merged head) — keep the human
 gate between drafting and publishing.
 
+### 36. Pending-ID closure is a property of assembly, not of the merge that produced the IDs
+
+`remap_pending_ids.py` ran once at Step 3f over a fixed file list, which made
+placeholder correctness depend on *when* a record was merged: `flow_checks[]`/
+`sweep_disposition[]` rows carried into the consolidated manifest after that
+pass, or section prose naming a placeholder the list did not cover, shipped
+`SR-PENDING-*`/`AP-PENDING-*` into the report, the manifest copy, and the
+rendered coverage accounting. `finalize_report.py` now re-runs the same remap
+at assembly — over `threat-model-manifest.json` before the coverage
+fragments render and the manifest copy ships, and over the assembled report
+before attack-path diagrams are spliced and masking runs — and
+`validate_report.py` gained a whole-report check so a placeholder the map
+cannot resolve is a gate error, not a silent leak.
+
+The same pass closed the disclosure-dedup gap that let one real run ship two
+coverage paragraphs: the detection-coverage refresh anchor named only the
+`(heuristic)` variant, so re-assembly after the detection provenance changed
+appended the new variant beside the stale one. The anchor now covers every
+`**Detection coverage (<variant>).**` form — heuristic, schema-verified,
+mixed — which keeps re-assembly idempotent without enumerating variants in
+two places.
+
+### 37. Workspace lockfiles cover member manifests; telemetry names the invoked program
+
+Two deterministic-bookkeeping defects surfaced by a real review
+(spec #67, ticket #72) are fixed at the source rather than filtered at
+report time.
+
+`scout_repo.py`'s unpinned-manifest check used to require a *sibling*
+lockfile for every package manifest, so every `packages/*/package.json`
+in a pnpm/npm monorepo — pinned by the single workspace-root lockfile —
+was reported unpinned. The check now computes workspace membership once
+(`_workspace_member_dirs`, sharing the same declaration parsers the
+arch-graph workspace detectors use: `pnpm-workspace.yaml`, `workspaces`
+in package.json, `[tool.uv/rye.workspace]`, `[workspace]` in Cargo.toml,
+`go.work` `use` directives) and treats a manifest under a declared member
+directory as pinned when the declaring root holds a matching lockfile
+(`go.work` roots accept `go.work.sum`/`go.sum`). Membership is required —
+an undeclared `package.json` under an ancestor lockfile it is not part of
+stays flagged, and single-package behavior is unchanged. Sharing the
+parsers also fixed a latent bug in the uv/rye workspace detector: its
+section regex stopped before the `members = [` bracket, so it never
+matched.
+
+`exec_telemetry.py` used to record the first meaningful token as
+`program`, so `cd repo && npm install` — a common orchestrator shape —
+logged `cd`. Program extraction now scans the command segment by segment,
+skipping directory changes (`cd`/`pushd`/`popd`), env assignments,
+option-with-value pairs, and command wrappers (`sudo`, `timeout`, `env`,
+`xargs`, ...) to attribute the call to the first meaningfully invoked
+program; a bare `cd repo` still reports `cd`. Classification granularity
+and the no-args/no-command-text contract are unchanged.
+
+### 38. Finding lifecycle accounting: `resolution_kind`, not assumed resolution
+
+A real-world re-run exposed the old delta semantics as untrustworthy: every
+prior finding absent from the current register was emitted as `Resolved`,
+which claimed remediation evidence that did not exist — defects that were
+simply not re-derived, or re-derived under a new stable ID, both folded into
+the same "fixed" count.
+
+`findings_state.py` now dispositions each absent prior finding with a
+`resolution_kind`: `superseded` (a current finding is linked as its
+successor), `retired` (a human baseline decision dispositioned it), or
+`not-observed` (no resolution evidence). Explicit QA `supersessions[]`
+decisions — carried to `findings.json` as a `supersedes[]` field by
+`qa_consolidate_findings.py` — are honored first; the deterministic backstop
+links a prior finding only when BOTH a shared evidence anchor/component AND
+a shared STRIDE letter or defect family agree, so naming drift alone never
+fabricates a link. `not-observed` entries carry forward with
+`not_observed_since` and `unobserved_runs` until superseded or retired;
+`delta_summary` reports `retired`/`superseded`/`not_observed` buckets and
+counts only the first two toward `resolved`.
+
+Compatibility was the constraint that shaped the design: `resolved_findings[]`
+keeps its name and `status: "Resolved"` (SARIF's `baselineState: absent` is
+literally true for every kind, and `ci_gate`/`export_sarif`/
+`export_workitems` keep reading the register unchanged — the schema stays at
+`3.0` with purely additive fields). The honesty lives in `resolution_kind`
+and the delta buckets, not in a new status enum that would break the closed
+status vocabulary consumers enumerate.
+
+The report side is mechanical for the same reason the register side is:
+`render_prior_findings.py` renders the `### Resolved Since Last Review`
+subsection from `findings-delta.json` as three bucket tables (retired /
+superseded / not-observed, each with its kind-specific metadata) plus an
+accounting line decomposing `Resolved`, and `finalize_report.py` owns the
+subsection — an authored copy is replaced, a duplicate removed, and a
+missing one appended at the end of the Findings Register. The renderer
+also refuses a delta document whose `delta_summary` bucket counts disagree
+with its own `resolved_findings[]`, so a report that would not reconcile
+is a pipeline failure, not a published inconsistency. The Executive
+Summary delta bullet stays orchestrator-authored (it sits inside prose)
+but its contract now pins the same decomposition verbatim from
+`delta_summary`'s keys.
+
+### 39. Deterministic report integrity — shared mojibake repair and generated-count reconciliation (ticket #71)
+
+Report integrity defects split into two families that previously had no
+deterministic owner: **encoding corruption** (UTF-8 prose misread as
+cp1252 — the `â€`-family — surfacing in section files and manifest strings
+downstream of subagents whose transport double-encoded) and **generated
+counts that disagree with the data they summarize** (a Trust-boundary
+Assessment header claiming `9 distinct boundaries — 2 absent` over a table
+rendering 10 rows with 3 absent; a flow-checklist disclosure stating a
+flow/property-row count the manifests contradict). Both shipped silently:
+repair existed only as `verify_manifest.py`'s whole-string cp1252
+round-trip — which fails the moment a string mixes mojibake with a clean
+em dash — and no check reconciled stated numbers against rendered tables.
+
+`plugin/scripts/report_integrity.py` is now the single shared library for
+both families, imported by every seam the rule touches so the text rules
+cannot drift (same role as `secret_mask.py`/`test_scope.py`):
+
+- `repair_text` repairs **segment by segment**, not whole-string: each
+  lead-byte-class char starts a candidate sequence of the exact length its
+  byte value implies; only sequences that decode strictly to printable
+  UTF-8 are rewritten. That is why "clean — text and â€™quotedâ€™ end"
+  repairs the two corrupted quotes while the legitimate em dash survives —
+  whole-string `encode('cp1252')` cannot express that, and is also why a
+  latin-1 misread surfacing raw C1 bytes (e.g. `â€\x9d`) is handled where
+  the old signature stopped at `â€|Ã[\x80-\xbf]|Â\xa0`. Unrecoverable text
+  passes through — repair never silently deletes; the validator flags what
+  survived.
+- Repair is wired at each boundary corrupted text can cross:
+  `persist_subagent_output.py` sanitizes recovered `<file>` blocks and the
+  manifest tail at the subagent-output seam; `assemble_report.normalise`
+  repairs at the assembly seam; `verify_manifest.py --repair` delegates to
+  the shared helper; `finalize_report.py` runs `_repair_workdir_prose`
+  over every work-dir `.md` and non-findings JSON before fragments render.
+  **`findings*.json` is deliberately excluded**: its evidence strings are
+  verbatim repository quotes the citation gate must verify — a
+  mojibake-shaped span there is the repo's own text.
+- `parse_boundary_counts`/`rewrite_stated_counts` let
+  `finalize_report._reconcile_trust_boundary_header` regenerate the D5
+  header's stated class counts and "distinct boundaries" total from the
+  rendered table — digits only, authored prose preserved — so
+  re-assembly refreshes rather than relitigates.
+- `validate_report.py` then fails the gate on what remains mechanical:
+  residual mojibake anywhere (`check_mojibake`), any canonical disclosure
+  paragraph emitted more than once (`check_canonical_disclosure_uniqueness`,
+  closing the OUT-16 "emitted exactly once" contract with enforcement),
+  header-vs-table trust-boundary count mismatches
+  (`check_trust_boundary_counts`), and flow-count disagreements against
+  the rendered F<n> inventory or manifest `flows[]`/`flow_checks[]`/
+  `flows_used` (`check_flow_count_statements`). Prose judgment stays a
+  warning; arithmetic disagreement is an error.
+
+### 40. Spec #67 ships as one minor bump — v0.10.0
+
+The report-integrity work landed as six tickets on the
+`integration/spec-67-report-integrity` branch (decisions 36–39 plus the
+lifecycle-metadata engine and the agent actor-evidence contracts), and
+the approved plan calls for a single version bump for the whole spec
+rather than a bump per ticket. The manifest, every `SKILL.md` version
+field, `plugin/README.md`, the requirements `Status:` line, and the
+top-level `CHANGELOG.md` entry moved together to `0.10.0` — a minor
+bump, since every schema and contract change is additive: `findings.json`
+stays at schema `3.0`, the new lifecycle fields are optional, and the
+new validator gates only reject artifacts that were already defective.
+`docs/releases/v0.10.0.md` is intentionally not authored here — the
+governed `prepare-release` workflow scaffolds it at release time.
+
+The integration pass also repaired pre-existing mojibake in
+`plugin/docs/plugin-structure.md` with the plugin's own
+`report_integrity.repair_text` — 20 corrupted em-dash segments — and
+added the missing `render_prior_findings.py` row to that file's script
+table so the structure doc matches `docs/scripts.md`.
+
+### 41. Human dispositions keep their own names; delta bullet reconciles mechanically (spec #67 review fixes)
+
+A code review of the spec-#67 integration branch surfaced seven defects in
+the lifecycle and report-integrity work; the fixes share one theme — the
+human's vocabulary wins, and every rendered count reconciles against the
+machine-readable register.
+
+Disposition precedence is now explicit QA `supersedes` hint → human
+baseline decision → deterministic successor match. Previously the
+deterministic match ran first, so an inferred successor could label a
+finding `superseded` even after a human had accepted the risk or marked it
+a false positive. A coexisting inferred match is still recorded — as
+`inferred_successor` on the resolved entry — so the link stays auditable
+without overriding the decision's `resolution_kind`.
+
+`retired` no longer conflates every baseline decision kind: `resolved`
+decisions render `resolution_kind: retired` (the fix claim), while
+`accepted-risk` and `false-positive` keep their own kind strings end to
+end — `findings_state.py` writes them, `findings-schema.json` declares the
+five-value enum, `render_prior_findings.py` renders them as their own
+bucket tables (with `review_by` on the accepted table), and
+`delta_summary` gains additive `accepted_risk`/`false_positive` keys.
+`resolved` now counts every dispositioned exit — all but `not-observed` —
+so an accepted risk never reads as remediated. The schema stays `3.0`;
+every field is optional.
+
+`validate_report.py` now reconciles the Executive Summary's `Delta since
+last review` bullet against `findings-delta.json`'s `delta_summary` — the
+parser lives in `report_integrity.py` (`delta_bullet_counts`) next to the
+other count-reconciliation helpers. A drifted count, a dropped nonzero
+bucket, an undecomposed `Resolved` on a run with exits, or a re-run with
+no bullet at all is an error; when `delta_summary` is unavailable the
+check skips rather than guessing.
+
+The duplicated Markdown row-splitters converged: `split_md_row` /
+`is_separator` live only in `report_integrity.py`, with
+`finalize_report.py`'s private copies deleted and
+`validate_report.py`'s `Report._split_md_row` delegating. The dead helpers
+are gone or used: `trust_boundary_section`/`trust_boundary_span` now back
+both `finalize_report._reconcile_trust_boundary_header` and
+`check_trust_boundary_counts`, `FLOW_ID_RE` is used inside
+`normalize_flow_id`/`flow_inventory_rows`, and
+`verify_manifest._repair_mojibake` delegates to `repair_jsonable`, which
+now collects per-path change descriptions instead of the manifest
+verifier keeping a second copy.
+
 ## Open Items
 
 None.

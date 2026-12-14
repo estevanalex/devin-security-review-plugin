@@ -38,6 +38,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_integrity  # noqa: E402
+
 READ_CHUNK = 1 << 16
 
 # C0 control characters that should never appear in a Markdown report. Keep
@@ -48,10 +51,14 @@ _C0_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def normalise(text: str) -> str:
-    """LF endings, exactly one trailing newline, no BOM, no C0 controls."""
+    """LF endings, exactly one trailing newline, no BOM, no C0 controls, and
+    no recoverable mojibake (``â€``-family utf-8-misread-as-cp1252) --
+    assembly is the last mechanical boundary where a corrupted section file
+    can still be repaired before the report ships."""
     text = text.replace("\ufeff", "")
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     text = _C0_CONTROL_RE.sub("", text)
+    text, _ = report_integrity.repair_text(text)
     return text.rstrip("\n") + "\n"
 
 

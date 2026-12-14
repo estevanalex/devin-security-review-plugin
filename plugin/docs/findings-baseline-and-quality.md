@@ -38,10 +38,52 @@ Findings carry a **stable content-hash ID** (`SR-` plus 10 hex characters) deriv
 |---|---|
 | `New` | Not seen in the previous run or the triage baseline |
 | `Persisting` | Present previously and still detected |
-| `Resolved` | Present previously, no longer detected |
+| `Resolved` | Present previously, no longer in the active register (see `resolution_kind` below) |
 | `Accepted` | Marked `accepted-risk` or `false-positive` in the triage baseline |
 
 Line-number drift does not change an ID — the hash uses the file path, not the line, so an unrelated edit above a finding will not make it look new.
+
+`Resolved` means "no longer in the active register", **not** "proven fixed" —
+absence alone is never treated as remediation. Every prior finding absent from
+the current register lands in `resolved_findings` with a `resolution_kind`:
+
+| `resolution_kind` | Meaning |
+|---|---|
+| `superseded` | The defect was re-derived under a new stable ID. `superseded_by` names the successor and `supersession_basis` says whether the link was `qa-declared` (an explicit `supersessions[]` hint from threat-model QA) or `deterministic` (the pipeline's conservative match: a shared evidence anchor or component **and** a shared STRIDE letter or defect family — one dimension alone is never enough). The successor records the prior ID in `supersedes`. |
+| `retired` | A human baseline decision of `resolved` dispositioned the finding — the fix claim; `baseline` carries the recorded decision. |
+| `accepted-risk` | A human baseline decision accepted the risk — the defect is still live, borne knowingly, not fixed; `baseline` carries the recorded decision. |
+| `false-positive` | A human baseline decision found the finding was never a real defect; `baseline` carries the recorded decision. |
+| `not-observed` | The finding simply was not derived this run — an explicit uncertainty state, not a fix claim. `not_observed_since` and `unobserved_runs` track the consecutive absence until the finding is superseded or a triage decision dispositions it. |
+
+The disposition precedence is: explicit QA `supersedes` hint first, then
+the human baseline decision, then the deterministic successor match. Where
+a human decision and an inferred match coexist, the decision's
+`resolution_kind` wins and the candidate is recorded only as
+`inferred_successor` — the link is visible but not honored.
+
+`delta_summary` reports the buckets separately (`retired`, `superseded`,
+`accepted_risk`, `false_positive`, `not_observed`); its `resolved` count
+covers every dispositioned exit — all but `not_observed` — so an
+unexplained absence never inflates the resolved claim and an accepted
+risk never reads as fixed.
+
+The report renders the same split: `### Resolved Since Last Review` is
+generated mechanically by `render_prior_findings.py` and inserted by
+`finalize_report.py` — one table per bucket (the retired, accepted-risk
+and false-positive tables carry the recorded decision/owner/date/reason,
+the superseded table names `superseded_by`
+and its `qa-declared`/`deterministic` link basis, the not-observed table
+carries `not_observed_since`/`unobserved_runs`), under an accounting line
+decomposing `Resolved` into every dispositioned kind. The Executive Summary's
+delta bullet reports the same counts from `delta_summary`: `New ·
+Persisting · Resolved (retired · superseded · accepted-risk ·
+false-positive) · Not observed · Accepted`.
+Both surfaces read from `findings-delta.json`, so rendered accounting and
+the machine-readable register cannot disagree — a delta document whose
+`delta_summary` buckets contradict its own `resolved_findings[]` fails
+assembly rather than shipping an unreconciled report, and
+`validate_report.py` fails a report whose delta bullet counts do not
+match `delta_summary` verbatim.
 
 ### Recording an accepted risk
 

@@ -46,6 +46,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from secret_mask import mask_jsonable, mask_text  # noqa: E402
+import remap_pending_ids  # noqa: E402
+import report_integrity  # noqa: E402
 
 # Exec-call telemetry log written by the exec_telemetry.py PreToolUse hook
 # (ticket #10). One JSON line per exec tool call observed while the review
@@ -108,6 +110,84 @@ def _insert_components_without_findings(threat_model_path: Path, components_path
     return True
 
 
+_PRIOR_SECTION_RE = re.compile(
+    r"^###\s+Resolved\s+Since\s+Last\s+Review\b.*$",
+    re.MULTILINE | re.IGNORECASE)
+# A `###` subsection ends at the next `##`/`###` heading or EOF — `####`
+# headings inside it (the rendered lifecycle buckets) are body, not
+# boundaries.
+_SUBSECTION_BOUNDARY_RE = re.compile(r"\n(?=#{2,3}\s)")
+
+
+def _rewrite_prior_section(text: str, fragment: str,
+                           replace: bool) -> tuple[str, int]:
+    """Rewrite `### Resolved Since Last Review` occurrences in *text*.
+
+    The first occurrence is replaced with *fragment* when ``replace`` is
+    set; every later occurrence is deleted outright — the subsection is
+    deterministic output of render_prior_findings.py, and two copies can
+    only disagree. Returns ``(new_text, matches_found)``.
+    """
+    matches = list(_PRIOR_SECTION_RE.finditer(text))
+    if not matches:
+        return text, 0
+    out = []
+    pos = 0
+    first = True
+    for m in matches:
+        boundary = _SUBSECTION_BOUNDARY_RE.search(text, m.end())
+        end = boundary.start() if boundary else len(text)
+        out.append(text[pos:m.start()])
+        if first and replace:
+            out.append(fragment)
+        first = False
+        pos = end
+    out.append(text[pos:])
+    return "".join(out), len(matches)
+
+
+def _insert_prior_findings(work_dir: Path, fragment_path: Path) -> bool:
+    """Own the `### Resolved Since Last Review` subsection across the
+    Findings Register's section files.
+
+    The register spans `threat-model-summary.md` and the optional
+    `register-extra.md` (assembled back-to-back by plan_sections). The
+    rendered fragment replaces the first `### Resolved Since Last Review`
+    subsection found in either file; when neither carries the heading,
+    the fragment is appended to `register-extra.md`, which lands at the
+    end of the Findings Register in assembly order. Hand-authored copies
+    can only drift from findings-delta.json — the superseded /
+    not-observed / retired split this section renders — so they are
+    replaced, never merged.
+    """
+    if not fragment_path.is_file():
+        return False
+    fragment = fragment_path.read_text(encoding="utf-8").rstrip() + "\n"
+
+    candidates = [work_dir / "threat-model-summary.md",
+                  work_dir / "register-extra.md"]
+    replaced = False
+    for path in candidates:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new_text, found = _rewrite_prior_section(
+            text, fragment, replace=not replaced)
+        if found:
+            replaced = True
+        if new_text != text:
+            path.write_text(new_text, encoding="utf-8")
+
+    if not replaced:
+        extra = work_dir / "register-extra.md"
+        existing = (extra.read_text(encoding="utf-8")
+                    if extra.is_file() else "")
+        body = existing.rstrip()
+        extra.write_text(
+            (body + "\n\n" if body else "") + fragment, encoding="utf-8")
+    return True
+
+
 def _insert_residual_risk_rollup(summary_path: Path, rollup_path: Path) -> bool:
     """Insert the residual-risk roll-up fragment at the end of the
     `## Executive Summary` section in `00-title-and-summary.md`.
@@ -138,39 +218,112 @@ def _insert_residual_risk_rollup(summary_path: Path, rollup_path: Path) -> bool:
     return True
 
 
-def _split_row(line: str) -> list[str]:
-    """Split a Markdown table row into cells -- the same rules
-    validate_report.py's _split_md_row uses (pipes inside backtick code spans
-    and ``\\|`` escapes are literal text, not delimiters), so a row the
-    validator counts as well-formed is never "repaired" into a broken one.
+def _remap_pending_ids(work_dir: Path, paths: list[Path]) -> None:
+    """Re-apply pending→stable ID remapping to files that can gain
+    ``SR-PENDING-*``/``AP-PENDING-*`` references after the Step-3f remap.
+
+    The driver remaps the consolidated manifest once, right after
+    ``findings_state.py`` mints ``pending-to-stable-id.json``. Records merged
+    into ``threat-model-manifest.json`` later — the QA merge of per-group
+    ``flow_checks[]``/``sweep_disposition[]`` rows, a remediation-round edit —
+    still carry placeholders, and the assembled report can carry them from
+    section-authored text the step-3f file list never covered. Re-running the
+    same script over those files here keeps every mapped placeholder out of
+    the shipped report and manifest; whatever the map cannot resolve is left
+    for ``validate_report.py``'s whole-report pending check to flag.
     """
-    s = line.strip().strip("|")
-    cells, cur, in_code, esc = [], [], False, False
-    for ch in s:
-        if esc:
-            cur.append(ch)
-            esc = False
-        elif ch == "\\":
-            esc = True
-            cur.append(ch)
-        elif ch == "`":
-            in_code = not in_code
-            cur.append(ch)
-        elif ch == "|" and not in_code:
-            cells.append("".join(cur))
-            cur = []
-        else:
-            cur.append(ch)
-    cells.append("".join(cur))
-    return cells
+    map_path = work_dir / "pending-to-stable-id.json"
+    if not map_path.is_file():
+        return
+    files = [str(p) for p in paths if p.is_file()]
+    if not files:
+        return
+    if remap_pending_ids.main(["--map", str(map_path), *files]) != 0:
+        _err("pending-ID remap failed — any leftover placeholder is flagged "
+             "by validate_report's whole-report pending check")
 
 
-def _is_separator(line: str) -> bool:
-    stripped = line.strip()
-    if not stripped.startswith("|"):
-        return False
-    cells = _split_row(stripped)
-    return bool(cells) and all(re.match(r"^:?-+:?$", c) for c in cells)
+def _repair_workdir_prose(work_dir: Path) -> int:
+    """Repair recoverable mojibake (utf-8-misread-as-cp1252, the ``â€``-
+    family) across the work directory's prose and manifest artifacts.
+
+    Markdown section/fragment files are repaired in place; JSON artifacts
+    are repaired string-by-string and re-serialized. ``findings*.json`` is
+    excluded on purpose: its evidence strings must stay byte-for-byte so
+    ``validate_citations.py`` can verify them against the repository --
+    a mojibake-shaped span in a quoted line is the repository's own text,
+    not a generation defect. Returns the number of segments repaired.
+    """
+    repaired = 0
+    if not work_dir.is_dir():
+        return 0
+    for path in sorted(work_dir.rglob("*.md")):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        fixed, n = report_integrity.repair_text(text)
+        if n:
+            try:
+                path.write_text(fixed, encoding="utf-8")
+                repaired += n
+            except OSError:
+                continue
+    for path in sorted(work_dir.rglob("*.json")):
+        if path.name.lower().startswith("findings"):
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        n = report_integrity.repair_jsonable(data)
+        if n:
+            try:
+                path.write_text(json.dumps(data, indent=2) + "\n",
+                                encoding="utf-8")
+                repaired += n
+            except OSError:
+                continue
+    return repaired
+
+
+def _reconcile_trust_boundary_header(dfd_path: Path) -> int:
+    """Regenerate the ``### Trust-boundary Assessment`` header's stated
+    counts from the rendered boundary table (ticket #71).
+
+    The header states per-class counts plus a "distinct boundaries" total
+    (rule D5). Those numbers are claims about the table below them and can
+    drift when a run edits or merges rows; this pass rewrites each stated
+    count -- and only the digits, preserving the authored prose around
+    them -- from whichever boundary table the section actually renders
+    (a ``| Class | Count |`` summary or a per-boundary row table). Returns
+    the number of numbers rewritten; a missing section or table is a no-op
+    left for ``validate_report.py`` to judge.
+    """
+    if not dfd_path.is_file():
+        return 0
+    try:
+        text = dfd_path.read_text(encoding="utf-8")
+    except OSError:
+        return 0
+    span = report_integrity.trust_boundary_span(text)
+    if span is None:
+        return 0
+    start, end = span
+    section = report_integrity.trust_boundary_section(text)
+    parsed = report_integrity.parse_boundary_counts(section)
+    authoritative = parsed["count_table"] or parsed["row_table"]
+    if not authoritative:
+        return 0
+    new_section, n = report_integrity.rewrite_stated_counts(
+        section, authoritative, sum(authoritative.values()))
+    if n:
+        try:
+            dfd_path.write_text(
+                text[:start] + new_section + text[end:], encoding="utf-8")
+        except OSError:
+            return 0
+    return n
 
 
 def _normalise_report_tables(report_path: Path) -> int:
@@ -180,7 +333,10 @@ def _normalise_report_tables(report_path: Path) -> int:
     cells) or a truncated row (too few) -- validate_report.py then fails the
     run on an inconsistent-column-count error. Padding short rows and merging
     overflow cells into the last column as ``&#124;`` keeps every cell's
-    content while making the table render. Returns rows adjusted.
+    content while making the table render. Row splitting delegates to
+    ``report_integrity.split_md_row``/``is_separator`` so a row the validator
+    counts as well-formed is never "repaired" into a broken one. Returns
+    rows adjusted.
     """
     try:
         text = report_path.read_text(encoding="utf-8")
@@ -192,13 +348,16 @@ def _normalise_report_tables(report_path: Path) -> int:
     while i < len(lines):
         line = lines[i].strip()
         if not line.startswith("|") or i + 1 >= len(lines) \
-                or not _is_separator(lines[i + 1]):
+                or not report_integrity.is_separator(lines[i + 1]):
             i += 1
             continue
-        width = len(_split_row(line))
+        width = len(report_integrity.split_md_row(line))
         j = i + 2
         while j < len(lines) and lines[j].strip().startswith("|"):
-            cells = [c.strip() for c in _split_row(lines[j].strip())]
+            cells = [
+                c.strip()
+                for c in report_integrity.split_md_row(lines[j].strip())
+            ]
             if len(cells) < width:
                 cells += [""] * (width - len(cells))
                 lines[j] = "| " + " | ".join(cells) + " |"
@@ -776,7 +935,11 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     kept = [
         line for line in original[start:end].split("\n")
         if not (
-            line.lstrip().startswith("**Detection coverage (heuristic).**")
+            # Every detection-coverage variant — (heuristic),
+            # (schema-verified), (mixed) — is the same canonical paragraph:
+            # re-assembly replaces whichever variant is present rather than
+            # appending the new one beside it.
+            line.lstrip().startswith("**Detection coverage (")
             or line.lstrip().startswith("**Repository coverage facts.**")
         )
     ]
@@ -950,6 +1113,17 @@ def main(argv: list[str] | None = None) -> int:
 
     scripts = plugin_root / "scripts"
 
+    # 0. Report-integrity repair on work-dir prose and manifest strings:
+    # recoverable mojibake (utf-8 read back as cp1252 -- the `â€`-family)
+    # is normalized at this last mechanical boundary, before fragments
+    # render into the appendix and sections assemble. findings*.json is
+    # skipped -- its evidence strings must stay byte-for-byte for the
+    # citation gate.
+    n_repaired = _repair_workdir_prose(work_dir)
+    if n_repaired:
+        _err(f"repaired {n_repaired} mojibake segment(s) across work-dir "
+             "prose/manifest artifacts")
+
     # 1. Sort findings and the register table.
     threat_model_path = work_dir / "threat-model-summary.md"
     sort_cmd = [sys.executable, str(scripts / "sort_findings.py")]
@@ -984,6 +1158,21 @@ def main(argv: list[str] | None = None) -> int:
         if threat_model_path.is_file():
             _insert_components_without_findings(threat_model_path, components_without_findings)
 
+    # 3a. Prior-finding lifecycle buckets — render and own the
+    # `### Resolved Since Last Review` subsection so the superseded /
+    # not-observed / retired split is a deterministic projection of
+    # findings-delta.json, never an authored "all resolved" claim that
+    # can drift from the register.
+    prior_md = work_dir / "prior-findings.md"
+    prior_cmd = [
+        sys.executable, str(scripts / "render_prior_findings.py"),
+        "--findings", str(findings),
+        "--out", str(prior_md),
+    ]
+    if _run(prior_cmd, "render_prior_findings") != 0:
+        return 1
+    _insert_prior_findings(work_dir, prior_md)
+
     # 4. Residual-risk roll-up into the Executive Summary.
     rollup_md = work_dir / "risk-rollup.md"
     rollup_cmd = [
@@ -994,6 +1183,13 @@ def main(argv: list[str] | None = None) -> int:
     if _run(rollup_cmd, "residual_risk_rollup") != 0:
         return 1
     _insert_residual_risk_rollup(work_dir / "00-title-and-summary.md", rollup_md)
+
+    # 4a. Pending-ID closure on the consolidated manifest — late-merged
+    # flow_checks[]/sweep_disposition[] records still hold placeholders the
+    # Step-3f remap predates; resolving them here keeps them out of the
+    # coverage accounting rendered below and the shipped manifest copy.
+    _remap_pending_ids(work_dir, [work_dir / "threat-model-manifest.json",
+                                  work_dir / "qa-decisions.json"])
 
     # 4b. Exec-call telemetry disclosure into Coverage and Limitations
     # (ticket #10). Read now so the count covers every exec call the hooks
@@ -1012,6 +1208,16 @@ def main(argv: list[str] | None = None) -> int:
     # sweep disposition, flow-checklist outcome — read from the manifests
     # at assembly so the disclosure is data, not authored prose.
     _insert_assurance_accounting(work_dir / "appendix.md", work_dir)
+
+    # 4e. Regenerate the Trust-boundary Assessment header's stated counts
+    # from the rendered boundary table (ticket #71) -- a header whose class
+    # counts or "distinct boundaries" total disagree with its own table is
+    # a generated-count defect; repairing it here leaves validate_report
+    # only genuinely inconsistent structure to flag.
+    n_bnd = _reconcile_trust_boundary_header(work_dir / "dfd-summary.md")
+    if n_bnd:
+        _err(f"regenerated {n_bnd} trust-boundary header count(s) in "
+             "dfd-summary.md")
 
     # 5. Stamp model_used on manifests, then copy final artifacts.
     _stamp_model_used(work_dir, out_dir, plugin_root)
@@ -1036,6 +1242,12 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if _run(assemble_cmd, "assemble_report") != 0:
         return 1
+
+    # 7a-1. Whole-report pending-ID closure — section-authored references and
+    # any record merged after the Step-3f remap are rewritten to stable IDs
+    # before attack-path diagrams are spliced and masking runs. Placeholders
+    # the map cannot resolve stay for the QA gate to flag.
+    _remap_pending_ids(work_dir, [report_path])
 
     # 7a0. Splice a deterministic flow diagram under each confirmed attack
     # path's `#### AP-<id>` subsection. Runs after assembly (the report file

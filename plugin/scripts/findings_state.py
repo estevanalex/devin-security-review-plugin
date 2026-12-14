@@ -37,6 +37,20 @@ The baseline is USER-OWNED. This script reads it, and only appends when asked
 with --update-baseline. It never rewrites or deletes a human decision: a triage
 decision represents accountability that a tool has no standing to overwrite.
 
+Absent prior findings are dispositioned honestly, never assumed fixed. The
+disposition precedence is: an explicit QA `supersedes` hint first, then a
+human baseline decision, then a conservative deterministic successor match
+(requiring BOTH a shared evidence anchor/component AND a shared STRIDE
+letter or defect family), else `not-observed` (the default -- an explicit
+uncertainty state, not a fix claim). The resulting `resolution_kind` is
+`superseded` (a current finding is linked as its successor), `retired`
+(the baseline decision was `resolved` -- a fix claim), `accepted-risk` or
+`false-positive` (the baseline decision's own words -- an accepted risk is
+still live, a false positive was never a defect; neither is "fixed"), or
+`not-observed`. `not-observed` entries carry forward across runs with
+`not_observed_since` and `unobserved_runs` until superseded or
+human-dispositioned.
+
 Accepted findings are never dropped from the output. Suppression changes how a
 finding is presented, not whether it appears -- hiding triaged risk from a reader
 who did not make the triage decision would be misleading.
@@ -68,11 +82,53 @@ PENDING_RE = re.compile(r"^SR-PENDING", re.IGNORECASE)
 AP_ID_RE = re.compile(r"^AP-[0-9a-f]{10}$")
 AP_PENDING_RE = re.compile(r"^AP-PENDING", re.IGNORECASE)
 DEFECT_CLASS_ROW_RE = re.compile(r"^\| `([a-z0-9-]+)`", re.MULTILINE)
+DEFECT_FAMILY_HEADING_RE = re.compile(r"^## Family (\d+)\b")
 DEFECT_CLASSES_PATH = Path(__file__).parent.parent / "references" / "defect-classes.md"
 
 VALID_DECISIONS = ("accepted-risk", "false-positive", "resolved")
 
+# Lifecycle kinds for prior findings absent from the current register. The
+# `resolved_findings[]` array keeps its name and `status: "Resolved"` for
+# consumer compatibility (SARIF `baselineState: absent` is literally true for
+# every entry -- it was absent this run), but `resolution_kind` distinguishes
+# WHY the entry left the active register:
+#
+#   retired         a human baseline decision of `resolved` dispositioned
+#                   the finding -- the only "fixed" claim in the vocabulary
+#   accepted-risk   a human baseline decision accepted the risk -- the
+#                   defect is still live; the risk is borne knowingly
+#   false-positive  a human baseline decision found the finding was never a
+#                   real defect
+#   superseded      the defect was re-derived under a new stable ID; the prior
+#                   entry's `superseded_by` names the successor
+#   not-observed    the finding simply was not derived this run -- an explicit
+#                   uncertainty state, never presented as evidence of a fix
+#
+# Absence alone is never a resolution: only a successor link (explicit QA
+# hint or a conservative deterministic match) or a human baseline decision
+# moves a prior finding out of `not-observed`. The `accepted-risk` and
+# `false-positive` kinds deliberately reuse the baseline decision's own
+# vocabulary -- folding them into `retired` presented a still-live accepted
+# risk as remediated.
+RESOLUTION_RETIRED = "retired"
+RESOLUTION_SUPERSEDED = "superseded"
+RESOLUTION_NOT_OBSERVED = "not-observed"
+RESOLUTION_ACCEPTED_RISK = "accepted-risk"
+RESOLUTION_FALSE_POSITIVE = "false-positive"
+
+# Baseline decision -> resolution kind for an absent prior. `resolved` is
+# the fix claim; the other two decisions keep their own names so the delta
+# accounting cannot present them as fixes. An unlisted decision value falls
+# back to `retired` -- index_baseline has already validated it against
+# VALID_DECISIONS, so this is unreachable in practice.
+_DECISION_RESOLUTION = {
+    "resolved": RESOLUTION_RETIRED,
+    "accepted-risk": RESOLUTION_ACCEPTED_RISK,
+    "false-positive": RESOLUTION_FALSE_POSITIVE,
+}
+
 _defect_classes_cache = None
+_defect_families_cache = None
 
 
 def _load_defect_classes() -> set:
@@ -102,6 +158,102 @@ def _load_defect_classes() -> set:
         )
     _defect_classes_cache = classes
     return classes
+
+
+def _load_defect_families() -> dict:
+    """Map defect_class -> family number from defect-classes.md's
+    `## Family N` sections.
+
+    The family is the coarser grouping a renamed/re-derived finding keeps
+    when its defect_class changes: a `sql-injection-sink` rewritten as a
+    `command-injection-sink` is plausibly the same defect re-classified,
+    while a `committed-live-credential` at the same file is not. Same
+    source of truth as _load_defect_classes -- a class absent from the
+    file simply maps to no family (never a fabricated match).
+    """
+    global _defect_families_cache
+    if _defect_families_cache is not None:
+        return _defect_families_cache
+    families = {}
+    current = None
+    for line in DEFECT_CLASSES_PATH.read_text(encoding="utf-8").splitlines():
+        m = DEFECT_FAMILY_HEADING_RE.match(line)
+        if m:
+            current = m.group(1)
+            continue
+        if line.startswith("## "):
+            current = None
+            continue
+        row = re.match(r"^\| `([a-z0-9-]+)`", line)
+        if row and current is not None:
+            families[row.group(1)] = current
+    _defect_families_cache = families
+    return families
+
+
+def _stride_letters(finding: dict) -> set:
+    """STRIDE category letters a finding claims (e.g. {'S', 'T'})."""
+    out = set()
+    for cat in finding.get("categories") or []:
+        if not isinstance(cat, dict):
+            continue
+        if str(cat.get("framework") or "").strip().upper() != "STRIDE":
+            continue
+        letter = str(cat.get("id") or "").strip().upper()
+        if letter:
+            out.add(letter)
+    return out
+
+
+def _component_names(finding: dict) -> set:
+    """Normalized component name set: `component` plus `components[]`."""
+    names = {_normalise(finding.get("component", ""))}
+    for c in finding.get("components") or []:
+        names.add(_normalise(c))
+    names.discard("")
+    return names
+
+
+def _successor_candidate_score(prev: dict, cur: dict, families: dict):
+    """Deterministic successor matching, the conservative backstop for
+    explicit QA supersession hints.
+
+    A current finding may succeed a prior one only when BOTH evidence
+    dimensions agree:
+
+    * anchor/component -- they share at least one normalized evidence
+      anchor, or the same component name (`component`/`components[]`)
+    * family           -- they share a STRIDE category letter, or their
+      defect classes sit in the same `## Family N` section of
+      defect-classes.md
+
+    Agreement on only one dimension is the prose/naming-drift case, not a
+    rename: two findings at the same component are often unrelated defects,
+    and two findings in one defect family at unrelated anchors are too.
+    Returns a sort key when `cur` qualifies, else None; the caller picks
+    the minimum key so ties resolve deterministically.
+    """
+    shared_anchors = len(
+        set(evidence_paths(prev)) & set(evidence_paths(cur)))
+    shared_component = bool(
+        _component_names(prev) & _component_names(cur))
+    if not (shared_anchors or shared_component):
+        return None
+    shared_stride = bool(_stride_letters(prev) & _stride_letters(cur))
+    prev_family = families.get(_normalise(prev.get("defect_class", "")))
+    cur_family = families.get(_normalise(cur.get("defect_class", "")))
+    same_family = prev_family is not None and prev_family == cur_family
+    if not (shared_stride or same_family):
+        return None
+    same_class = (_normalise(prev.get("defect_class", ""))
+                  == _normalise(cur.get("defect_class", "")))
+    # Prefer: a shared concrete anchor over component-only agreement, then
+    # same defect class, then more shared anchors; final tie-break on ID.
+    return (
+        -shared_anchors,
+        0 if same_class else 1,
+        str(cur.get("id") or ""),
+    )
 
 
 def die(msg: str) -> "None":
@@ -518,6 +670,22 @@ def main() -> int:
         for f in previous["findings"]:
             if isinstance(f, dict) and f.get("id"):
                 prev_by_id[f["id"]] = f
+    # `not-observed` entries from the previous run's resolved_findings are
+    # non-terminal: they stay tracked so a still-absent finding accumulates
+    # `unobserved_runs` and a re-derived one returns to Persisting with its
+    # original `first_seen`. `retired`/`superseded` entries (and legacy
+    # pre-lifecycle Resolved entries, which carry no `resolution_kind`) are
+    # terminal -- already accounted for -- and are never re-indexed.
+    if isinstance(previous, dict) and isinstance(
+        previous.get("resolved_findings"), list
+    ):
+        for f in previous["resolved_findings"]:
+            if (
+                isinstance(f, dict)
+                and f.get("id")
+                and f.get("resolution_kind") == RESOLUTION_NOT_OBSERVED
+            ):
+                prev_by_id[f["id"]] = f
     is_rerun = bool(prev_by_id)
 
     # ---- assign stable IDs ------------------------------------------------
@@ -743,15 +911,72 @@ def main() -> int:
                 + ", ".join(f["id"] for f in excluded_outside_diff)
             )
 
-    # ---- resolved: present previously, absent now -------------------------
+    # ---- absent prior findings: lifecycle disposition ---------------------
+    # A prior finding absent from the current register is not automatically
+    # resolved: absence alone proves nothing about remediation. Every absent
+    # prior gets a `resolution_kind` (superseded / retired / accepted-risk /
+    # false-positive / not-observed) and every kind but not-observed counts
+    # toward delta_summary.resolved -- "left the register with a recorded
+    # disposition".
     current_ids = {f["id"] for f in findings}
+
+    # Explicit QA supersession hints -- a current finding's `supersedes[]`
+    # field, normally written from qa-decisions `supersessions[]` by
+    # qa_consolidate_findings.py -- are honored BEFORE deterministic
+    # matching: the adjudicated link outranks the conservative backstop.
+    # Hints naming an id still active in the current register, or an id the
+    # previous register never had, are contradictions -- warn and drop.
+    supersession_claims = {}  # prior_id -> successor finding
+    for cur in findings:
+        hints = cur.get("supersedes")
+        if isinstance(hints, str):
+            hints = [hints]
+        if not isinstance(hints, list):
+            continue
+        for prior_id in hints:
+            prior_id = str(prior_id or "").strip()
+            if not prior_id:
+                continue
+            if prior_id in current_ids:
+                warn(
+                    f"'{cur.get('id')}' supersedes {prior_id}, but that id is "
+                    "still active in the current register -- ignoring the "
+                    "contradictory supersession hint"
+                )
+                continue
+            if prior_id not in prev_by_id:
+                warn(
+                    f"'{cur.get('id')}' supersedes {prior_id}, which was not "
+                    "in the previous register -- ignoring the hint"
+                )
+                continue
+            if prior_id in supersession_claims:
+                warn(
+                    f"prior finding {prior_id} claimed by two successors "
+                    f"('{supersession_claims[prior_id].get('id')}' and "
+                    f"'{cur.get('id')}') -- keeping the first claim"
+                )
+                continue
+            supersession_claims[prior_id] = cur
+
     resolved = []
     carried_forward = []
+    kind_counts = {
+        RESOLUTION_RETIRED: 0,
+        RESOLUTION_SUPERSEDED: 0,
+        RESOLUTION_ACCEPTED_RISK: 0,
+        RESOLUTION_FALSE_POSITIVE: 0,
+        RESOLUTION_NOT_OBSERVED: 0,
+    }
+    families = _load_defect_families()
     for fid, prev in prev_by_id.items():
         if fid in current_ids:
             continue
-        if prev.get("status") == "Resolved":
-            continue  # already reported resolved in an earlier run
+        if (
+            prev.get("status") == "Resolved"
+            and prev.get("resolution_kind") != RESOLUTION_NOT_OBSERVED
+        ):
+            continue  # terminal disposition recorded in an earlier run
         if changed_files is not None and not in_diff_scope(
             prev, changed_files, changed_components
         ):
@@ -760,6 +985,17 @@ def main() -> int:
             # carry it forward under its previous standing (baseline
             # decisions still apply).
             carried = dict(prev)
+            # Lifecycle fields from a previous absence are stale the moment
+            # the finding re-enters the active register -- drop them.
+            for stale in (
+                "resolution_kind",
+                "resolved_on",
+                "superseded_by",
+                "supersession_basis",
+                "not_observed_since",
+                "unobserved_runs",
+            ):
+                carried.pop(stale, None)
             decision = decisions.get(fid)
             if decision and decision.get("decision") in (
                 "accepted-risk",
@@ -780,11 +1016,89 @@ def main() -> int:
             counts[carried["status"]] += 1
             carried_forward.append(fid)
             continue
+
         entry = dict(prev)
+        # `status` stays Resolved for every absent prior -- the field means
+        # "no longer in the active register" and downstream consumers key on
+        # it (SARIF baselineState 'absent' is literally true for every
+        # kind). `resolution_kind` is the honest accounting of WHY.
         entry["status"] = "Resolved"
-        entry["resolved_on"] = review_date
+
+        # Disposition precedence: the explicit QA `supersedes` hint, then
+        # the human baseline decision, then the deterministic successor
+        # match -- human triage always outranks the inferred link, and the
+        # adjudicated hint outranks both.
+        successor = supersession_claims.get(fid)
+        supersession_basis = "qa-declared" if successor is not None else None
+        decision = decisions.get(fid)
+        inferred = None
+        if successor is None:
+            best = None
+            for cur in findings:
+                score = _successor_candidate_score(prev, cur, families)
+                if score is not None and (best is None or score < best[0]):
+                    best = (score, cur)
+            if best is not None:
+                if decision is None:
+                    successor, supersession_basis = best[1], "deterministic"
+                else:
+                    inferred = best[1]
+
+        if successor is not None:
+            entry["resolution_kind"] = RESOLUTION_SUPERSEDED
+            entry["resolved_on"] = review_date
+            entry["superseded_by"] = successor["id"]
+            entry["supersession_basis"] = supersession_basis
+            # Record the reverse direction for auditability: the prior id is
+            # part of the successor's provenance.
+            supersedes = successor.setdefault("supersedes", [])
+            if not isinstance(supersedes, list):
+                supersedes = successor["supersedes"] = [supersedes]
+            if fid not in supersedes:
+                supersedes.append(fid)
+        elif decision:
+            # A human triage decision is the explicit way to disposition a
+            # finding's absence. The decision's own vocabulary becomes the
+            # resolution kind: `resolved` retires (the fix claim),
+            # `accepted-risk`/`false-positive` carry their own names so an
+            # accepted risk or a disproven finding never reads as fixed.
+            entry["resolution_kind"] = _DECISION_RESOLUTION.get(
+                decision.get("decision"), RESOLUTION_RETIRED
+            )
+            entry["resolved_on"] = review_date
+            entry["baseline"] = {
+                "decision": decision.get("decision"),
+                "owner": decision.get("owner"),
+                "reason": decision.get("reason"),
+                "date": decision.get("date"),
+                "review_by": decision.get("review_by"),
+            }
+            if inferred is not None:
+                # The deterministic match suggested a successor, but the
+                # human decision dispositions this absence -- record the
+                # candidate for transparency without honoring the link (no
+                # superseded_by, no supersedes back-write).
+                entry["inferred_successor"] = inferred["id"]
+        else:
+            entry["resolution_kind"] = RESOLUTION_NOT_OBSERVED
+            entry.pop("resolved_on", None)
+            entry["not_observed_since"] = (
+                prev.get("not_observed_since") or review_date
+            )
+            try:
+                prior_unobserved = int(prev.get("unobserved_runs") or 0)
+            except (TypeError, ValueError):
+                prior_unobserved = 0
+            entry["unobserved_runs"] = prior_unobserved + 1
+
+        kind_counts[entry["resolution_kind"]] += 1
         resolved.append(entry)
-        counts["Resolved"] += 1
+    counts["Resolved"] += (
+        kind_counts[RESOLUTION_RETIRED]
+        + kind_counts[RESOLUTION_SUPERSEDED]
+        + kind_counts[RESOLUTION_ACCEPTED_RISK]
+        + kind_counts[RESOLUTION_FALSE_POSITIVE]
+    )
 
     # ---- sort findings by risk, highest first -----------------------------
     RISK_ORDER = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3, "Unrated": 4}
@@ -810,7 +1124,18 @@ def main() -> int:
         "previous_missing": previous_missing,
         "new": counts["New"],
         "persisting": counts["Persisting"],
+        # `resolved` counts every absence with a recorded disposition: a
+        # linked successor (`superseded`) or a human baseline decision
+        # (`retired` for a fix claim, `accepted_risk`/`false_positive` for
+        # the dispositions named in the decision's own vocabulary).
+        # `not_observed` priors are carried separately so "absent this run"
+        # never reads as "fixed".
         "resolved": counts["Resolved"],
+        "retired": kind_counts[RESOLUTION_RETIRED],
+        "superseded": kind_counts[RESOLUTION_SUPERSEDED],
+        "accepted_risk": kind_counts[RESOLUTION_ACCEPTED_RISK],
+        "false_positive": kind_counts[RESOLUTION_FALSE_POSITIVE],
+        "not_observed": kind_counts[RESOLUTION_NOT_OBSERVED],
         "accepted": counts["Accepted"],
         "changed": len(changed_findings),
         "ids_assigned": assigned,
@@ -957,7 +1282,12 @@ def main() -> int:
     print(
         "delta       : "
         f"New {counts['New']} | Persisting {counts['Persisting']} | "
-        f"Resolved {counts['Resolved']} | Accepted {counts['Accepted']}"
+        f"Resolved {counts['Resolved']} (retired {kind_counts[RESOLUTION_RETIRED]}, "
+        f"superseded {kind_counts[RESOLUTION_SUPERSEDED]}, "
+        f"accepted-risk {kind_counts[RESOLUTION_ACCEPTED_RISK]}, "
+        f"false-positive {kind_counts[RESOLUTION_FALSE_POSITIVE]}) | "
+        f"Not-observed {kind_counts[RESOLUTION_NOT_OBSERVED]} | "
+        f"Accepted {counts['Accepted']}"
         + rerun_note
     )
     if by_rating:

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Replace SR-PENDING-* / AP-PENDING-* placeholders with stable IDs before report
-assembly.
+"""Replace SR-PENDING-* / AP-PENDING-* placeholders with stable IDs before and
+during report assembly.
+
+Runs once at Step 3f over the summary/recommendations/delta/manifest, and is
+re-invoked by ``finalize_report.py`` over the consolidated manifest and the
+assembled report itself — records merged into the manifest after the Step-3f
+pass (``flow_checks[]``/``sweep_disposition[]`` rows) and section-authored
+references must not ship placeholders either.
 
 Usage
 -----

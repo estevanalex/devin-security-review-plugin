@@ -1,6 +1,6 @@
 ---
 name: threat-model-qa
-version: "0.9.0"
+version: "0.10.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -97,7 +97,11 @@ consolidated Threat Model section and findings register.
    others. Open the cited files; reject or re-score unsupported claims. On every
    finding, re-derive `reachable_by` from the code that actually gates access
    against the boundary class of `rationale.graph_edge` (the task file's
-   `actor_consistency_path` sidecar pre-computes the contradictions), and
+   `actor_consistency_path` sidecar pre-computes the contradictions) — every
+   `reachable_by[]` entry and every role named in `description` traces to the
+   route-level authorization evidence that admits it: the cited check or its
+   cited absence, never the route's existence alone
+   (`references/threat-actors.md` rule 7) — and
    `grep` for the mitigation's claimed existing pattern before citing it —
    finding the fix already applied elsewhere confirms the defect and fills
    `mitigation.existing_pattern`.
@@ -144,7 +148,12 @@ consolidated Threat Model section and findings register.
    separate `Narrative` column carrying `description`, followed by the actor
    key the template specifies. There is no `### Threat
    Narrative by Component` — each finding's `description` is its narrative
-   (see `agents/threat-model-qa-subagent.md` step 8). Use
+   (see `agents/threat-model-qa-subagent.md` step 8), and a rewritten
+   `description` keeps every reachability bound (network position, a direct
+   peer, an unmet precondition) and every `Inferred, not confirmed` label its
+   source findings carried — a dropped bound widens the claim and a dropped
+   label upgrades an unverified claim to fact
+   (`references/threat-actors.md` rule 8). Use
    tables (affected-locations tables, cross-component pattern tables) to reduce
    narrative duplication.
     Reject only on evidence, duplication, test-only-without-production-effect,
@@ -153,8 +162,11 @@ consolidated Threat Model section and findings register.
     absent wiring is a caveat handled via `Inferred, not confirmed` and
     `coverage_gaps` (`references/threat-actors.md` rule 6).
 10. **Write `qa-decisions.json` to `<qa_decisions_path>`** with your
-    rejections, rewrites, correlations, and confirmed `attack_paths[]`. All
-    fields are optional; an empty file is a pass-through. `attack_paths[]`
+    rejections, rewrites, correlations, confirmed `attack_paths[]`, and any
+    `supersessions` (`{"prior_id": "SR-<10-hex>", "finding_id":
+    "SR-PENDING-..."}` — when `<previous_findings_path>` is a real register and
+    you can see a prior finding re-derived under a new ID). All fields are
+    optional; an empty file is a pass-through. `attack_paths[]`
     must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
     `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
     `cheapest_break`.

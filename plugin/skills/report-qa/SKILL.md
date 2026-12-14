@@ -1,6 +1,6 @@
 ---
 name: report-qa
-version: "0.9.0"
+version: "0.10.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -50,7 +50,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 |---|---|
 | `section_file` | The final assembled Markdown report (`<output_dir>/security-review-<YYYYMMDD>-<session_id>.md`) |
 | `findings_path` | The final `findings.json` you audit against `references/findings-schema.json` |
-| `findings_delta_path` | `<work_dir>/findings-delta.json` — the new/persisting/resolved breakdown for re-runs |
+| `findings_delta_path` | `<work_dir>/findings-delta.json` — the new/persisting/resolved breakdown for re-runs, including the prior-finding lifecycle buckets (`resolved_findings[].resolution_kind`: `retired`/`accepted-risk`/`false-positive`/`superseded`/`not-observed`) |
 | `verdict` | `PASS`, `PASS_WITH_DEFECTS`, or `FAIL` in the audit manifest |
 
 ## Reference files
@@ -63,7 +63,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `references/frameworks/README.md` | Pinned-version statements |
 | `references/frameworks/mitre-atlas-techniques.md` | Validating ATLAS IDs |
 | `references/defect-classes.md` | Confirming a `defect_class` is the *right* one, not merely valid (validator already checks vocabulary membership) |
-| `references/threat-actors.md` | Confirming `reachable_by` and attack-path reachability reasoning |
+| `references/threat-actors.md` | Confirming `reachable_by` and attack-path reachability reasoning, and the named-role evidence and caveat-attachment contract (rules 7–8) |
 
 ## Procedure
 
@@ -120,6 +120,14 @@ and that each step plausibly hands off to the next. An attack path that does
 not hold together under your reading is an Outstanding QA Defect that **fails
 the quality gate**, even when the mechanical ID checks passed.
 
+Where a finding names an actor role — in `Narrative`, the `Actor` cell, or a
+likelihood rationale — confirm the claim cites the route-level authorization
+evidence that admits them, not merely the route's existence
+(`references/threat-actors.md` rule 7); and confirm every reachability bound
+(network position, a direct peer, an unmet precondition) and every
+`Inferred, not confirmed` label survived rewriting and assembly rather than
+being silently dropped or upgraded to fact (rule 8).
+
 For dependency findings, check every claim stands on repository evidence —
 no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this
 pipeline has no advisory data source to verify one. And check the Appendix's
@@ -172,7 +180,15 @@ evidence, or be dismissed with a reason in the Discovery/DFD coverage gaps.
 Also verify `Micro-Frontend / Shared Runtime Flows` and `Realtime and Async Flows` are
 documented or explicitly absent, that `## Threat Model` contains no
 `### Group:` headings, and that `## Findings Register` contains a
-`### Components Assessed — No Findings` subsection. Spot-check that `Finding`
+`### Components Assessed — No Findings` subsection. Check `### Resolved
+Since Last Review` against `findings_delta_path`: every
+`resolved_findings[]` entry sits in the bucket its `resolution_kind` names
+(retired / accepted-risk / false-positive / superseded / not-observed),
+and the Executive Summary's delta
+bullet counts retired + accepted-risk + false-positive + superseded
+toward `Resolved` — a not-observed finding rendered as resolved, an
+accepted risk rendered under the fix bucket, or a `not_observed` count
+folded into the resolved claim, is a defect. Spot-check that `Finding`
 cells carry a bare `**title**` and that the separate `Narrative` column carries
 `description` — an empty `Narrative` cell, or one that just restates `Finding`,
 is a defect: `### Threat Narrative by Component` was retired, so `Narrative`
