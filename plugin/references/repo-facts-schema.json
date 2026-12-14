@@ -115,7 +115,7 @@
     },
     "unpinned_dependency_manifests": {
       "type": "array",
-      "description": "Ranked-candidate category. Manifest files (package.json, requirements.txt, *.csproj, go.mod, Cargo.toml, composer.json, Gemfile, pom.xml) that lack a corresponding lockfile, requirements hash pins, or .NET central package management (see _manifest_is_unpinned() in scripts/scout_repo.py).",
+      "description": "Ranked-candidate category. Manifest files (package.json, requirements.txt, *.csproj, go.mod, Cargo.toml, composer.json, Gemfile, pom.xml) that lack a corresponding lockfile, requirements hash pins, or .NET central package management (see _manifest_is_unpinned() in scripts/scout_repo.py). A manifest declared as a workspace member (pnpm/npm/yarn workspaces, uv/rye, Cargo, go.work) counts as pinned when the declaring workspace root holds a matching lockfile -- only a sibling lockfile is not required.",
       "items": {
         "type": "object",
         "required": ["file", "ecosystem", "reason"],

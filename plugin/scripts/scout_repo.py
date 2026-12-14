@@ -906,7 +906,175 @@ def extract_package_source_credentials(repo: Path, files: list[str], categories:
     return candidates
 
 
-def _manifest_is_unpinned(repo: Path, rel: str, text: str | None) -> tuple[bool, str]:
+# ---------------------------------------------------------------------------
+# Workspace membership: ancestor lockfiles cover declared member manifests
+# ---------------------------------------------------------------------------
+# A monorepo keeps one lockfile at the workspace root; member package
+# manifests (pnpm/npm/yarn workspaces, uv/rye, Cargo, go.work) have no
+# sibling lockfile yet are still pinned. The parsers below are shared with
+# the arch-graph workspace detectors so "what counts as a member" cannot
+# drift between the two passes.
+
+
+def _pnpm_workspace_globs(text: str) -> list[str]:
+    """Parse the `packages:` glob list out of `pnpm-workspace.yaml` text."""
+    globs: list[str] = []
+    in_packages = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if re.match(r"^packages\s*:\s*$", stripped):
+            in_packages = True
+            continue
+        if in_packages:
+            if stripped.startswith("-"):
+                m = re.match(r"-\s*['\"]?([^'\"#]+)['\"]?", stripped)
+                if m:
+                    globs.append(m.group(1).strip())
+                continue
+            if stripped:
+                in_packages = False
+    return globs
+
+
+def _npm_workspace_globs(data: dict | None) -> list[str]:
+    """`workspaces` globs from a parsed package.json (list or {packages})."""
+    ws = (data or {}).get("workspaces")
+    if isinstance(ws, list):
+        globs = ws
+    elif isinstance(ws, dict) and isinstance(ws.get("packages"), list):
+        globs = ws["packages"]
+    else:
+        return []
+    return [g for g in globs if isinstance(g, str)]
+
+
+_PY_WORKSPACE_SECTION_RE = re.compile(
+    r"\[tool\.(uv|rye)\.workspace\](.*?)(?=\n\s*\[|\Z)", re.DOTALL)
+
+
+def _py_workspace_member_globs(text: str) -> tuple[str | None, list[str]]:
+    """(tool, member globs) from a `[tool.uv/rye.workspace]` section."""
+    section_m = _PY_WORKSPACE_SECTION_RE.search(text)
+    if not section_m:
+        return None, []
+    m = re.search(r"(?:members|packages)\s*=\s*\[([^\]]*)\]",
+                  section_m.group(2), re.DOTALL)
+    globs = re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)) if m else []
+    return section_m.group(1), globs
+
+
+def _cargo_workspace_member_globs(text: str) -> list[str]:
+    """`members` globs from a root Cargo.toml `[workspace]` table."""
+    if "[workspace]" not in text:
+        return []
+    m = re.search(r"members\s*=\s*\[([^\]]*)\]", text, re.DOTALL)
+    return re.findall(r"['\"]([^'\"]+)['\"]", m.group(1)) if m else []
+
+
+def _go_work_use_dirs(text: str) -> list[str]:
+    """Directories named by `go.work` `use` directives (block and single)."""
+    dirs: list[str] = []
+    block_m = re.search(r"use\s*\(([^)]*)\)", text, re.DOTALL)
+    if block_m:
+        for line in block_m.group(1).splitlines():
+            d = line.strip()
+            if d:
+                dirs.append(d)
+    for m in re.finditer(r"^\s*use\s+(\.[^\s()]*)\s*$", text, re.MULTILINE):
+        dirs.append(m.group(1).strip())
+    return dirs
+
+
+def _parent_dir(rel: str) -> str:
+    """Repo-relative parent dir of a rel path; '' for the repo root."""
+    d = str(Path(rel).parent).replace("\\", "/")
+    return "" if d == "." else d
+
+
+def _workspace_member_dirs(repo: Path, files: list[str]) -> list[tuple[str, frozenset[str]]]:
+    """Workspace roots and the member directories they declare.
+
+    Returns ``[(root_dir, member_dirs)]`` where ``root_dir`` is a
+    repo-relative dir ("" for the repo root) holding the workspace
+    declaration and ``member_dirs`` are the repo-relative directories the
+    declaration claims (pnpm/npm/yarn workspaces, uv/rye, Cargo, go.work).
+    Negative globs (``!dir``) subtract members. A manifest living in or
+    beneath a member dir is pinned by that root's lockfile.
+    """
+    roots: list[tuple[str, frozenset[str]]] = []
+    for rel in files:
+        rel_n = rel.replace("\\", "/")
+        name = Path(rel_n).name
+        root_dir = _parent_dir(rel_n)
+        member_dirs: set[str] = set()
+
+        def _add_globbed(manifest_name: str, globs: list[str]) -> None:
+            for g in globs:
+                g = g.strip()
+                if not g:
+                    continue
+                matched = {
+                    _parent_dir(m) for m in _match_manifest_glob(
+                        files, g.lstrip("!"), manifest_name, base_dir=root_dir)
+                }
+                if g.startswith("!"):
+                    member_dirs.difference_update(matched)
+                else:
+                    member_dirs.update(matched)
+
+        if name == "pnpm-workspace.yaml":
+            text = _read_text_safe(repo, rel_n)
+            if text:
+                _add_globbed("package.json", _pnpm_workspace_globs(text))
+        elif name == "package.json":
+            _add_globbed("package.json",
+                         _npm_workspace_globs(read_json_safe(repo / rel_n)))
+        elif name == "pyproject.toml":
+            text = _read_text_safe(repo, rel_n)
+            if text:
+                _, globs = _py_workspace_member_globs(text)
+                _add_globbed("pyproject.toml", globs)
+        elif name == "Cargo.toml":
+            text = _read_text_safe(repo, rel_n)
+            if text:
+                _add_globbed("Cargo.toml", _cargo_workspace_member_globs(text))
+        elif name == "go.work":
+            text = _read_text_safe(repo, rel_n)
+            if text:
+                for d in _go_work_use_dirs(text):
+                    norm = os.path.normpath(
+                        str(Path(rel_n).parent / d)).replace("\\", "/")
+                    member_dirs.add("" if norm == "." else norm)
+        if member_dirs:
+            roots.append((root_dir, frozenset(member_dirs)))
+    return roots
+
+
+def _workspace_lockfile_covers(
+        repo: Path, rel: str, lock_names: list[str],
+        workspace_roots: list[tuple[str, frozenset[str]]]) -> str | None:
+    """Reason string when a workspace root declares `rel`'s directory a
+    member and holds one of `lock_names`; else None."""
+    manifest_dir = _parent_dir(rel)
+    names = list(lock_names)
+    if Path(rel).name == "go.mod":
+        # In a go.work workspace the sums live in the root's go.work.sum.
+        names.append("go.work.sum")
+    for root_dir, member_dirs in workspace_roots:
+        if root_dir and manifest_dir != root_dir \
+                and not manifest_dir.startswith(root_dir + "/"):
+            continue
+        if not any(manifest_dir == md or manifest_dir.startswith(md + "/")
+                   for md in member_dirs):
+            continue
+        for lock in names:
+            if (repo / root_dir / lock).is_file():
+                return f"workspace-root {lock}"
+    return None
+
+
+def _manifest_is_unpinned(repo: Path, rel: str, text: str | None,
+                          workspace_roots: list[tuple[str, frozenset[str]]] = ()) -> tuple[bool, str]:
     """Return (is_unpinned, reason)."""
     path = repo / rel
     name = path.name
@@ -916,9 +1084,13 @@ def _manifest_is_unpinned(repo: Path, rel: str, text: str | None) -> tuple[bool,
     if name.lower().startswith("requirements") and name.lower().endswith(".txt"):
         if text and "--hash" in text:
             return False, "hashes present"
-        for lock in ("uv.lock", "poetry.lock", "Pipfile.lock"):
+        req_locks = ["uv.lock", "poetry.lock", "Pipfile.lock"]
+        for lock in req_locks:
             if (parent / lock).is_file():
                 return False, lock
+        covered = _workspace_lockfile_covers(repo, rel, req_locks, workspace_roots)
+        if covered:
+            return False, covered
         return True, "no lockfile and no hashes"
 
     lockfiles = UNPINNED_LOCKFILE_MAP.get(name)
@@ -927,6 +1099,9 @@ def _manifest_is_unpinned(repo: Path, rel: str, text: str | None) -> tuple[bool,
     for lock in lockfiles:
         if (parent / lock).is_file():
             return False, lock
+    covered = _workspace_lockfile_covers(repo, rel, lockfiles, workspace_roots)
+    if covered:
+        return False, covered
     # .csproj central package management may pin centrally
     if name.endswith(".csproj") and (parent / "Directory.Packages.props").is_file():
         return False, "central package management"
@@ -947,6 +1122,9 @@ def extract_unpinned_dependency_manifests(repo: Path, files: list[str], categori
         "java_maven": "pom.xml",
     }
     seen: set[str] = set()
+    # Computed once: workspace roots whose lockfiles cover their declared
+    # member manifests (monorepos keep one lockfile at the root).
+    workspace_roots = _workspace_member_dirs(repo, files)
     for cat, default_name in manifest_categories.items():
         for rel in categories.get(cat, []):
             if rel in seen:
@@ -956,7 +1134,7 @@ def extract_unpinned_dependency_manifests(repo: Path, files: list[str], categori
             if cat == "python_requirements":
                 text = read_text_lines(repo / rel)
                 text = "\n".join(text) if text else None
-            is_unpinned, reason = _manifest_is_unpinned(repo, rel, text)
+            is_unpinned, reason = _manifest_is_unpinned(repo, rel, text, workspace_roots)
             if is_unpinned:
                 unpinned.append({
                     "file": rel,
@@ -1346,14 +1524,7 @@ def _detect_npm_pnpm_workspaces(repo: Path, files: list[str], files_set: set[str
         data = read_json_safe(repo / rel)
         if not data:
             continue
-        ws = data.get("workspaces")
-        globs: list[str] = []
-        if isinstance(ws, list):
-            globs = [g for g in ws if isinstance(g, str)]
-        elif isinstance(ws, dict):
-            pkgs = ws.get("packages")
-            if isinstance(pkgs, list):
-                globs = [g for g in pkgs if isinstance(g, str)]
+        globs = _npm_workspace_globs(data)
         if not globs:
             continue
         root_dir = str(Path(rel).parent).replace("\\", "/")
@@ -1378,21 +1549,7 @@ def _detect_npm_pnpm_workspaces(repo: Path, files: list[str], files_set: set[str
         text = _read_text_safe(repo, rel)
         if text is None:
             continue
-        globs = []
-        in_packages = False
-        for line in text.splitlines():
-            stripped = line.strip()
-            if re.match(r"^packages\s*:\s*$", stripped):
-                in_packages = True
-                continue
-            if in_packages:
-                if stripped.startswith("-"):
-                    m = re.match(r"-\s*['\"]?([^'\"#]+)['\"]?", stripped)
-                    if m:
-                        globs.append(m.group(1).strip())
-                    continue
-                if stripped:
-                    in_packages = False
+        globs = _pnpm_workspace_globs(text)
         if not globs:
             continue
         root_dir = str(Path(rel).parent).replace("\\", "/")
@@ -1444,15 +1601,7 @@ def _detect_go_work(repo: Path, files: list[str], files_set: set[str], add_node,
         if text is None:
             continue
         base_dir = Path(rel).parent
-        dirs: list[str] = []
-        block_m = re.search(r"use\s*\(([^)]*)\)", text, re.DOTALL)
-        if block_m:
-            for line in block_m.group(1).splitlines():
-                d = line.strip()
-                if d:
-                    dirs.append(d)
-        for m in re.finditer(r"^\s*use\s+(\.[^\s()]*)\s*$", text, re.MULTILINE):
-            dirs.append(m.group(1).strip())
+        dirs = _go_work_use_dirs(text)
         if not dirs:
             continue
         root_id = rel
@@ -1523,12 +1672,9 @@ def _detect_cargo_workspace(repo: Path, files: list[str], categories: dict[str, 
     """Parse a root `Cargo.toml` `[workspace]` `members` glob list."""
     for rel in categories.get("rust_cargo", []):
         text = _read_text_safe(repo, rel)
-        if text is None or "[workspace]" not in text:
+        if text is None:
             continue
-        m = re.search(r"members\s*=\s*\[([^\]]*)\]", text, re.DOTALL)
-        if not m:
-            continue
-        globs = re.findall(r"['\"]([^'\"]+)['\"]", m.group(1))
+        globs = _cargo_workspace_member_globs(text)
         if not globs:
             continue
         root_dir = str(Path(rel).parent).replace("\\", "/")
@@ -1558,20 +1704,13 @@ def _detect_python_workspace(repo: Path, files: list[str], categories: dict[str,
         text = _read_text_safe(repo, rel)
         if text is None:
             continue
-        section_m = re.search(r"\[tool\.(uv|rye)\.workspace\]([^\[]*)", text, re.DOTALL)
-        if not section_m:
-            continue
-        body = section_m.group(2)
-        m = re.search(r"(?:members|packages)\s*=\s*\[([^\]]*)\]", body, re.DOTALL)
-        if not m:
-            continue
-        globs = re.findall(r"['\"]([^'\"]+)['\"]", m.group(1))
-        if not globs:
+        tool, globs = _py_workspace_member_globs(text)
+        if not tool or not globs:
             continue
         root_dir = str(Path(rel).parent).replace("\\", "/")
         root_dir = "" if root_dir == "." else root_dir
         root_id = rel
-        add_node(root_id, "component", f"{section_m.group(1)}-workspace", [rel])
+        add_node(root_id, "component", f"{tool}-workspace", [rel])
         for g in globs:
             for mrel in _match_manifest_glob(files, g, "pyproject.toml", base_dir=root_dir):
                 if mrel == rel:
