@@ -111,6 +111,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/validate_citations.py` | Validate findings citations resolve to real repository locations |
 | `scripts/plan_sections.py` | Build the section manifest `assemble_report.py` consumes |
 | `scripts/assemble_report.py` | Concatenate section files into the final report |
+| `scripts/report_integrity.py` | Shared report-integrity library — segment-scoped mojibake repair (`â€`-family) and Trust-boundary/flow count reconciliation imported by the persistence, assembly and validation seams |
 | `scripts/cleanup_review.py` | Remove the sentinel, probe receipts and exec-call log at session end |
 | `scripts/migrate_baseline.py` | Migrate a triage `baseline.json` onto a newer finding-ID basis |
 | `scripts/verify_graph.py` | Verify `arch-graph.json` has the expected graph-population shape |

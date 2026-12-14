@@ -1452,6 +1452,58 @@ Summary delta bullet stays orchestrator-authored (it sits inside prose)
 but its contract now pins the same decomposition verbatim from
 `delta_summary`'s keys.
 
+### 39. Deterministic report integrity — shared mojibake repair and generated-count reconciliation (ticket #71)
+
+Report integrity defects split into two families that previously had no
+deterministic owner: **encoding corruption** (UTF-8 prose misread as
+cp1252 — the `â€`-family — surfacing in section files and manifest strings
+downstream of subagents whose transport double-encoded) and **generated
+counts that disagree with the data they summarize** (a Trust-boundary
+Assessment header claiming `9 distinct boundaries — 2 absent` over a table
+rendering 10 rows with 3 absent; a flow-checklist disclosure stating a
+flow/property-row count the manifests contradict). Both shipped silently:
+repair existed only as `verify_manifest.py`'s whole-string cp1252
+round-trip — which fails the moment a string mixes mojibake with a clean
+em dash — and no check reconciled stated numbers against rendered tables.
+
+`plugin/scripts/report_integrity.py` is now the single shared library for
+both families, imported by every seam the rule touches so the text rules
+cannot drift (same role as `secret_mask.py`/`test_scope.py`):
+
+- `repair_text` repairs **segment by segment**, not whole-string: each
+  lead-byte-class char starts a candidate sequence of the exact length its
+  byte value implies; only sequences that decode strictly to printable
+  UTF-8 are rewritten. That is why "clean — text and â€™quotedâ€™ end"
+  repairs the two corrupted quotes while the legitimate em dash survives —
+  whole-string `encode('cp1252')` cannot express that, and is also why a
+  latin-1 misread surfacing raw C1 bytes (e.g. `â€\x9d`) is handled where
+  the old signature stopped at `â€|Ã[\x80-\xbf]|Â\xa0`. Unrecoverable text
+  passes through — repair never silently deletes; the validator flags what
+  survived.
+- Repair is wired at each boundary corrupted text can cross:
+  `persist_subagent_output.py` sanitizes recovered `<file>` blocks and the
+  manifest tail at the subagent-output seam; `assemble_report.normalise`
+  repairs at the assembly seam; `verify_manifest.py --repair` delegates to
+  the shared helper; `finalize_report.py` runs `_repair_workdir_prose`
+  over every work-dir `.md` and non-findings JSON before fragments render.
+  **`findings*.json` is deliberately excluded**: its evidence strings are
+  verbatim repository quotes the citation gate must verify — a
+  mojibake-shaped span there is the repo's own text.
+- `parse_boundary_counts`/`rewrite_stated_counts` let
+  `finalize_report._reconcile_trust_boundary_header` regenerate the D5
+  header's stated class counts and "distinct boundaries" total from the
+  rendered table — digits only, authored prose preserved — so
+  re-assembly refreshes rather than relitigates.
+- `validate_report.py` then fails the gate on what remains mechanical:
+  residual mojibake anywhere (`check_mojibake`), any canonical disclosure
+  paragraph emitted more than once (`check_canonical_disclosure_uniqueness`,
+  closing the OUT-16 "emitted exactly once" contract with enforcement),
+  header-vs-table trust-boundary count mismatches
+  (`check_trust_boundary_counts`), and flow-count disagreements against
+  the rendered F<n> inventory or manifest `flows[]`/`flow_checks[]`/
+  `flows_used` (`check_flow_count_statements`). Prose judgment stays a
+  warning; arithmetic disagreement is an error.
+
 ## Open Items
 
 None.
