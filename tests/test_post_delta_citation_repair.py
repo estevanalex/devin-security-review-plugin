@@ -378,7 +378,10 @@ def test_driver_emits_post_delta_repair(tmp: Path) -> None:
     (repo / "app.py").write_text("print(1)\n", encoding="utf-8")
     code, action = _run_cli(["init", "--repo", str(repo)])
     assert code == 0, action
-    work_dir = repo / ".devin" / "sec-review" / ".work"
+    # The driver resolves --repo at init, so every path it emits is the
+    # resolved path; resolve here so 8.3-short-name TEMP dirs (CI Windows
+    # runners) compare equal.
+    work_dir = (repo / ".devin" / "sec-review" / ".work").resolve()
 
     action = _walk(repo, work_dir, "findings_state")
     action = _finish(_execute(action, work_dir), work_dir, action)
@@ -403,7 +406,7 @@ def test_driver_repairs_after_triage_rerun(tmp: Path) -> None:
     (repo / ".devin" / "sec-review").mkdir(parents=True)
     code, action = _run_cli(["init", "--repo", str(repo), "--interactive"])
     assert code == 0, action
-    work_dir = repo / ".devin" / "sec-review" / ".work"
+    work_dir = (repo / ".devin" / "sec-review" / ".work").resolve()
 
     triage = json.dumps({
         "choice": "reject",
