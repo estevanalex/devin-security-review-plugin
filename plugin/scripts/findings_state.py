@@ -956,6 +956,17 @@ def main() -> int:
             # carry it forward under its previous standing (baseline
             # decisions still apply).
             carried = dict(prev)
+            # Lifecycle fields from a previous absence are stale the moment
+            # the finding re-enters the active register -- drop them.
+            for stale in (
+                "resolution_kind",
+                "resolved_on",
+                "superseded_by",
+                "supersession_basis",
+                "not_observed_since",
+                "unobserved_runs",
+            ):
+                carried.pop(stale, None)
             decision = decisions.get(fid)
             if decision and decision.get("decision") in (
                 "accepted-risk",

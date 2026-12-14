@@ -5,7 +5,7 @@
 | Artifact | Path | Notes |
 |---|---|---|
 | Report | `<output-dir>/security-review-<YYYYMMDD>-<session_id>.md` | Final Markdown report, named with this run's `session_id` so two runs on the same day never collide and a reader can quote the run back precisely |
-| Findings register | `<output-dir>/findings.json` | Machine-readable register with stable, content-hash IDs. Fixed-path, reused across runs (see "Session identification" below); its `review` object carries `session_id`. Secret-shaped spans are masked to `<redacted:kind>` on the way out — values only, never paths/keys/IDs |
+| Findings register | `<output-dir>/findings.json` | Machine-readable register with stable, content-hash IDs. Fixed-path, reused across runs (see "Session identification" below); its `review` object carries `session_id`. Prior findings absent from a re-run land in `resolved_findings` with a `resolution_kind` (`superseded`/`retired`/`not-observed` — see `docs/findings-baseline-and-quality.md`), never auto-claimed as fixed. Secret-shaped spans are masked to `<redacted:kind>` on the way out — values only, never paths/keys/IDs |
 | Work directory | `<output-dir>/.work/` | Section files, manifest JSONs, task files, `repo-index.json`, `repo-facts.json`, `history-secrets.json`, `hygiene-facts.json`, and deltas. Fixed-path, reused across runs |
 | Triage baseline (user-owned) | `<repo>/.devin/sec-review/baseline.json` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
 | DFD corrections (user-owned) | `<repo>/.devin/sec-review/dfd-corrections.md` | Stays in the repo even with `--out`; not session-scoped — cross-session, per-repository state |
