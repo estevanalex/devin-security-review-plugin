@@ -580,7 +580,12 @@ def validate_references_and_scripts():
             text=True,
         )
         if proc.returncode != 0:
-            error(f"{test_name} failed:\n{proc.stderr or proc.stdout}")
+            out = ""
+            if proc.stderr:
+                out += f"[stderr]\n{proc.stderr}"
+            if proc.stdout:
+                out += f"[stdout]\n{proc.stdout}"
+            error(f"{test_name} failed:\n{out or '(no output)'}")
         else:
             ok(f"{test_name} smoke test passed")
 
