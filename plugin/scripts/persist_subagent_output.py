@@ -24,10 +24,23 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_integrity  # noqa: E402
+
 
 # C0 control characters that are not valid in recovered subagent output.
 # Keep tab (0x09), LF (0x0a) and CR (0x0d); strip 0x07, 0x0b, 0x0c and the rest.
 _C0_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _sanitize(text: str) -> str:
+    """Strip C0 controls, then repair recoverable mojibake (the ``â€``-family
+    of utf-8-read-as-cp1252) so a section file recovered through this seam
+    never seeds the report with corrupted prose. Unrecoverable sequences pass
+    through -- validate_report.py flags what survived."""
+    cleaned = _C0_CONTROL_RE.sub('', text)
+    repaired, _ = report_integrity.repair_text(cleaned)
+    return repaired
 
 
 FILE_TAG_RE = re.compile(
@@ -125,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            clean_content = _C0_CONTROL_RE.sub('', content)
+            clean_content = _sanitize(content)
             target.write_text(clean_content, encoding='utf-8')
             written.append(str(target))
         except OSError as exc:
@@ -133,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
 
     manifest = None
     if args.manifest_out and last_end >= 0:
-        tail = _C0_CONTROL_RE.sub('', text[last_end:])
+        tail = _sanitize(text[last_end:])
         m_heading = MANIFEST_HEADING_RE.search(tail)
         if m_heading:
             manifest_text = tail[m_heading.end():].strip()

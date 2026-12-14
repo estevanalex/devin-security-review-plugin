@@ -25,25 +25,24 @@ import re
 import sys
 from pathlib import Path
 
-REQUIRED_KEYS = ("section_file", "manifest_file", "model_used")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_integrity  # noqa: E402
 
-# Double-encoded UTF-8 read back as cp1252: em/en dashes and smart quotes
-# surface as "â€<junk>", accented Latin as "Ã<cont>", and NBSP as "Â\xa0".
-_MOJIBAKE_RE = re.compile(r"â€|Ã[\x80-\xbf]|Â\xa0")
+REQUIRED_KEYS = ("section_file", "manifest_file", "model_used")
 
 
 def _demojibake(value: str) -> str:
-    """Undo cp1252 double-encoding of UTF-8 text, if the whole string
-    round-trips; otherwise leave it unchanged."""
-    if not _MOJIBAKE_RE.search(value):
-        return value
-    try:
-        fixed = value.encode("cp1252", errors="strict").decode(
-            "utf-8", errors="strict"
-        )
-    except (UnicodeEncodeError, UnicodeDecodeError):
-        return value
-    return fixed if not _MOJIBAKE_RE.search(fixed) else value
+    """Undo cp1252 double-encoding of UTF-8 text, sequence by sequence.
+
+    Delegates to ``report_integrity.repair_text`` -- the shared segment-
+    scoped repair -- so a corrupted pointer inside otherwise clean prose is
+    fixed even when the whole string cannot round-trip through cp1252, and
+    sequences the old ``â€|Ã[\\x80-\\xbf]|Â\\xa0`` signature missed (e.g. a
+    latin-1 misread surfacing raw C1 chars) are repaired too. Unrecoverable
+    text is left for validate_report.py to flag.
+    """
+    fixed, _ = report_integrity.repair_text(value)
+    return fixed
 
 
 def _repair_mojibake(obj: object, path: str = "$",

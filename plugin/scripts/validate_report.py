@@ -65,6 +65,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_citations  # noqa: E402
 import render_attack_paths  # noqa: E402  (marker constants shared with the injector)
+import report_integrity  # noqa: E402  (mojibake + boundary/flow count helpers)
 from aggregate_threat_groups import _control_finding_overlaps  # noqa: E402
 from remap_pending_ids import PENDING_RE  # noqa: E402
 
@@ -140,6 +141,19 @@ SECURITY_FLOW_CATEGORIES = {
     "tenant lifecycle",
 }
 FLOW_CHECK_DISPOSITIONS = {"verified", "violated", "not-applicable", "not-checked"}
+
+# Canonical disclosure paragraphs (OUT-16): each is emitted exactly once.
+# Anchors are the same `**X.**` line-leads finalize_report.py refreshes
+# idempotently -- the Detection coverage prefix covers the (heuristic) /
+# (schema-verified) / (mixed) variants, which are the same paragraph.
+CANONICAL_DISCLOSURE_ANCHORS = (
+    "**Detection coverage (",
+    "**Repository coverage facts.**",
+    "**Exec-call telemetry.**",
+    "**Control assurance.**",
+    "**Defect-family sweep.**",
+    "**Flow property checklist.**",
+)
 
 # The 3x3 L x I matrix from references/risk-matrix.md -- the validator
 # recomputes every finding's cell rather than trusting the authored rating.
@@ -822,6 +836,102 @@ class Report:
                 if len(seen) >= 10:
                     return
 
+    def check_mojibake(self) -> None:
+        """No utf-8-misread-as-cp1252 residue (the ``â€``-family) may reach
+        the shipped report (ticket #71).
+
+        ``persist_subagent_output.py``, ``assemble_report.normalise`` and
+        ``finalize_report._repair_workdir_prose`` repair what is provably
+        corrupted; a sequence that survives here is either unrecoverable or
+        leaked through a path no repair seam covered -- both are gate
+        failures, not style. Legitimate non-ASCII prose never matches the
+        lead+continuation signature.
+        """
+        flagged = 0
+        for i, line in enumerate(self.text.split("\n"), 1):
+            m = report_integrity.MOJIBAKE_RE.search(line)
+            if not m:
+                continue
+            start = max(0, m.start() - 15)
+            end = min(len(line), m.end() + 15)
+            context = line[start:end].replace("\t", " ")
+            self.error(
+                f"line {i}: report contains mojibake "
+                f"({m.group(0)!r} in '{context}') -- utf-8 text misread as "
+                "cp1252 that no repair seam could recover. Fix the emitting "
+                "section or manifest, not the symptom"
+            )
+            flagged += 1
+            if flagged >= 10:
+                return
+
+    def check_canonical_disclosure_uniqueness(self) -> None:
+        """Each canonical disclosure paragraph is emitted exactly once
+        (OUT-16). The mechanically emitted anchors are line-leads
+        finalize_report.py refreshes idempotently; a second occurrence
+        means assembly appended instead of replacing -- or prose copied
+        the paragraph by hand."""
+        lines = [ln.lstrip() for ln in self.text.split("\n")]
+        for anchor in CANONICAL_DISCLOSURE_ANCHORS:
+            hits = [i + 1 for i, ln in enumerate(lines)
+                    if ln.startswith(anchor)]
+            if len(hits) > 1:
+                name = anchor.lstrip("*").rstrip("*").rstrip(".").rstrip("(")
+                self.error(
+                    f"canonical disclosure '{name}' appears {len(hits)} times "
+                    f"(lines {', '.join(str(n) for n in hits)}) -- each "
+                    "canonical disclosure paragraph is emitted exactly once "
+                    "(OUT-16); re-assembly refreshes it, never duplicates it"
+                )
+
+    def check_trust_boundary_counts(self) -> None:
+        """The `### Trust-boundary Assessment` header's stated counts must
+        agree with the boundary table it summarizes (rule D5 / ticket #71).
+
+        Three reconciliations, each mechanical: every class count stated in
+        prose vs the count the table assigns that class; the stated
+        "distinct boundaries" total vs the table's sum; and -- when no table
+        is rendered -- the stated total vs the sum of the stated class
+        counts (checked only when the prose enumerates at least two
+        classes, since a single-class mention is incidental, not a claim of
+        completeness)."""
+        section = self._subsection_text("Trust-boundary Assessment")
+        if not section.strip():
+            return
+        parsed = report_integrity.parse_boundary_counts(section)
+        stated = parsed["stated"]
+        stated_total = parsed["stated_total"]
+
+        if stated_total is not None and len(stated) >= 2 \
+                and sum(stated.values()) != stated_total:
+            self.error(
+                f"Trust-boundary Assessment states {stated_total} distinct "
+                f"boundaries but its stated class counts sum to "
+                f"{sum(stated.values())} ({', '.join(f'{n} {c}' for c, n in stated.items())}) "
+                "-- regenerate the header from the boundary table"
+            )
+
+        for table in (parsed["count_table"], parsed["row_table"]):
+            if not table:
+                continue
+            for cls, n in table.items():
+                if cls in stated and stated[cls] != n:
+                    self.error(
+                        f"Trust-boundary Assessment states {stated[cls]} "
+                        f"{cls} boundary(ies) but the boundary table "
+                        f"carries {n} -- regenerate the header from the "
+                        "table (finalize_report regenerates it at assembly)"
+                    )
+            if stated_total is not None:
+                table_total = sum(table.values())
+                if table_total != stated_total:
+                    self.error(
+                        f"Trust-boundary Assessment states {stated_total} "
+                        f"distinct boundaries but the boundary table "
+                        f"carries {table_total} -- regenerate the header "
+                        "from the table"
+                    )
+
     def _section_text(self, heading: str) -> str:
         """Return text between `## <heading>` and the next `##` heading, or ''."""
         pattern = re.compile(rf"^##\s+{re.escape(heading)}\s*$", re.MULTILINE | re.IGNORECASE)
@@ -1412,6 +1522,7 @@ def check_manifests(
                 rep.error(f"threat-model-manifest.json: flows_used={flows_used} > dfd flows[]={len(flows)}")
 
     check_flow_checklists(discovery, threat, rep)
+    check_flow_count_statements(report_text, discovery, threat, rep)
     check_sweep_disposition(threat, findings_data, rep)
     check_dfd_diagrams(report_text, discovery, rep)
     check_recommendations(report_text, threat, findings_data, rep)
@@ -2301,6 +2412,123 @@ def check_flow_checklists(discovery: dict | None, threat: dict | None,
             )
 
 
+def _norm_flow_category(cat: object) -> str:
+    """Normalize a flow-category label for the SECURITY_FLOW_CATEGORIES
+    lookup: case-folded plus the 'isation'/'ization' spelling fold, so an
+    inventory row authored 'Authorisation' reconciles with a manifest
+    carrying 'Authorization'."""
+    return str(cat or "").strip().lower().replace("isation", "ization")
+
+
+def _fid_sort_key(fid: str):
+    m = re.match(r"^F-?(\d+)$", fid, re.IGNORECASE)
+    return (0, int(m.group(1))) if m else (1, 0)
+
+
+def check_flow_count_statements(report_text: str, discovery: dict | None,
+                                threat: dict | None, rep: Report) -> None:
+    """Every flow-count a reader could compare must agree (ticket #71):
+
+    - each ``F<n>`` the discovery manifest's ``flows[]`` carries -- and each
+      ``flow_checks[]`` row's ``flow_id`` -- must appear in the rendered
+      ``### Flow Inventory by Category`` table;
+    - the generated ``N security-category flow(s) dispositioned (M property
+      rows)`` statement must equal the ``flow_checks[]`` distinct-flow /
+      row counts it was rendered from (or the manifest/inventory
+      security-category count when flow_checks[] is absent);
+    - ``flows_used`` must not exceed the rendered inventory size.
+    """
+    has_inventory = bool(re.search(
+        r"^###\s+Flow\s+Inventory\s+by\s+Category\b",
+        report_text, re.MULTILINE | re.IGNORECASE))
+    inventory_rows = report_integrity.flow_inventory_rows(report_text)
+    inventory_ids = {fid for fid, _ in inventory_rows}
+    sec_rendered = {
+        fid for fid, cat in inventory_rows
+        if _norm_flow_category(cat) in SECURITY_FLOW_CATEGORIES
+    }
+
+    manifest_ids: set[str] = set()
+    sec_manifest: set[str] = set()
+    if isinstance(discovery, dict):
+        for f in discovery.get("flows") or []:
+            if not isinstance(f, dict) or not f.get("flow_id"):
+                continue
+            fid = report_integrity.normalize_flow_id(f["flow_id"])
+            manifest_ids.add(fid)
+            if _norm_flow_category(f.get("category")) in \
+                    SECURITY_FLOW_CATEGORIES:
+                sec_manifest.add(fid)
+
+    checks: list = []
+    if isinstance(threat, dict):
+        raw = threat.get("flow_checks") or []
+        checks = [r for r in raw if isinstance(r, dict)] \
+            if isinstance(raw, list) else []
+    check_ids = {
+        report_integrity.normalize_flow_id(r.get("flow_id"))
+        for r in checks if r.get("flow_id")
+    }
+
+    if has_inventory:
+        for fid in sorted(manifest_ids - inventory_ids, key=_fid_sort_key):
+            rep.error(
+                f"discovery-manifest.json flow {fid} is missing from the "
+                "rendered '### Flow Inventory by Category' table -- the "
+                "inventory and the manifest disagree"
+            )
+        for fid in sorted(check_ids - inventory_ids, key=_fid_sort_key):
+            rep.error(
+                f"flow_checks[] row names flow {fid}, which is missing from "
+                "the rendered '### Flow Inventory by Category' table"
+            )
+
+    # The generated "**Flow property checklist.** N security-category
+    # flow(s) dispositioned (M property rows)" statement is rendered from
+    # flow_checks[] -- those counts are the authoritative comparison.
+    for m in report_integrity.FLOW_COUNT_STMT_RE.finditer(report_text):
+        stated = int(m.group(1))
+        if checks:
+            if stated != len(check_ids):
+                rep.error(
+                    f"report states {stated} security-category flow(s) "
+                    f"dispositioned but flow_checks[] covers {len(check_ids)} "
+                    "distinct flow(s) -- regenerate the flow-checklist "
+                    "disclosure from the manifest"
+                )
+        else:
+            bases = set()
+            if discovery is not None:
+                bases.add(len(sec_manifest))
+            if has_inventory:
+                bases.add(len(sec_rendered))
+            if bases and stated not in bases:
+                rep.error(
+                    f"report states {stated} security-category flow(s) "
+                    f"but the manifest/inventory carries "
+                    f"{'/'.join(str(n) for n in sorted(bases))} -- the "
+                    "flow-count statement disagrees with the data"
+                )
+    for m in report_integrity.PROPERTY_ROWS_RE.finditer(report_text):
+        stated = int(m.group(1))
+        if isinstance(threat, dict) and stated != len(checks):
+            rep.error(
+                f"report states {stated} flow-check property row(s) but "
+                f"threat-model-manifest.json flow_checks[] has {len(checks)} "
+                "-- regenerate the disclosure from the manifest"
+            )
+
+    if isinstance(threat, dict) and has_inventory:
+        flows_used = threat.get("flows_used")
+        if isinstance(flows_used, int) and not isinstance(flows_used, bool) \
+                and flows_used > len(inventory_ids):
+            rep.error(
+                f"threat-model-manifest.json: flows_used={flows_used} exceeds "
+                f"the {len(inventory_ids)} flow(s) in the rendered '### Flow "
+                "Inventory by Category' table"
+            )
+
+
 def check_sweep_disposition(threat: dict | None, findings_data: dict | None,
                             rep: Report) -> None:
     """Missing-family audit (warn-level): a defect family absent from the
@@ -2487,7 +2715,10 @@ def main() -> int:
     rep.check_exec_telemetry_disclosure()
     rep.check_inference_labels()
     rep.check_control_characters()
+    rep.check_mojibake()
     rep.check_pending_ids()
+    rep.check_canonical_disclosure_uniqueness()
+    rep.check_trust_boundary_counts()
     rep.check_component_inventory_table()
     rep.check_layered_technology_table()
     rep.check_tenancy_model_table()
