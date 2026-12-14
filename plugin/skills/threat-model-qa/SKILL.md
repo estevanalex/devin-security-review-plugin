@@ -162,8 +162,11 @@ consolidated Threat Model section and findings register.
     absent wiring is a caveat handled via `Inferred, not confirmed` and
     `coverage_gaps` (`references/threat-actors.md` rule 6).
 10. **Write `qa-decisions.json` to `<qa_decisions_path>`** with your
-    rejections, rewrites, correlations, and confirmed `attack_paths[]`. All
-    fields are optional; an empty file is a pass-through. `attack_paths[]`
+    rejections, rewrites, correlations, confirmed `attack_paths[]`, and any
+    `supersessions` (`{"prior_id": "SR-<10-hex>", "finding_id":
+    "SR-PENDING-..."}` — when `<previous_findings_path>` is a real register and
+    you can see a prior finding re-derived under a new ID). All fields are
+    optional; an empty file is a pass-through. `attack_paths[]`
     must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
     `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
     `cheapest_break`.

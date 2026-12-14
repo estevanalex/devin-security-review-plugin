@@ -1377,6 +1377,7 @@ appended the new variant beside the stale one. The anchor now covers every
 `**Detection coverage (<variant>).**` form — heuristic, schema-verified,
 mixed — which keeps re-assembly idempotent without enumerating variants in
 two places.
+
 ### 37. Workspace lockfiles cover member manifests; telemetry names the invoked program
 
 Two deterministic-bookkeeping defects surfaced by a real review
@@ -1407,6 +1408,35 @@ option-with-value pairs, and command wrappers (`sudo`, `timeout`, `env`,
 `xargs`, ...) to attribute the call to the first meaningfully invoked
 program; a bare `cd repo` still reports `cd`. Classification granularity
 and the no-args/no-command-text contract are unchanged.
+
+### 38. Finding lifecycle accounting: `resolution_kind`, not assumed resolution
+
+A real-world re-run exposed the old delta semantics as untrustworthy: every
+prior finding absent from the current register was emitted as `Resolved`,
+which claimed remediation evidence that did not exist — defects that were
+simply not re-derived, or re-derived under a new stable ID, both folded into
+the same "fixed" count.
+
+`findings_state.py` now dispositions each absent prior finding with a
+`resolution_kind`: `superseded` (a current finding is linked as its
+successor), `retired` (a human baseline decision dispositioned it), or
+`not-observed` (no resolution evidence). Explicit QA `supersessions[]`
+decisions — carried to `findings.json` as a `supersedes[]` field by
+`qa_consolidate_findings.py` — are honored first; the deterministic backstop
+links a prior finding only when BOTH a shared evidence anchor/component AND
+a shared STRIDE letter or defect family agree, so naming drift alone never
+fabricates a link. `not-observed` entries carry forward with
+`not_observed_since` and `unobserved_runs` until superseded or retired;
+`delta_summary` reports `retired`/`superseded`/`not_observed` buckets and
+counts only the first two toward `resolved`.
+
+Compatibility was the constraint that shaped the design: `resolved_findings[]`
+keeps its name and `status: "Resolved"` (SARIF's `baselineState: absent` is
+literally true for every kind, and `ci_gate`/`export_sarif`/
+`export_workitems` keep reading the register unchanged — the schema stays at
+`3.0` with purely additive fields). The honesty lives in `resolution_kind`
+and the delta buckets, not in a new status enum that would break the closed
+status vocabulary consumers enumerate.
 
 ## Open Items
 

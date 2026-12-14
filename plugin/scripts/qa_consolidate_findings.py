@@ -56,6 +56,7 @@ Input contracts
       }
     },
     "correlated_findings": [{"from": "SR-PENDING-...", "to": "SR-PENDING-...", "reason": "..."}],
+    "supersessions": [{"prior_id": "SR-<10-hex>", "finding_id": "SR-PENDING-..."}],
     "attack_paths": [
       {
         "id": "AP-PENDING-abcde",
@@ -731,6 +732,35 @@ def main(argv: list[str] | None = None) -> int:
     if ap_err:
         return _die(ap_err)
 
+    # QA-declared supersessions: an explicit adjudication that a prior-run
+    # finding (a stable `SR-<10-hex>` id) was re-derived under a current
+    # register entry. findings_state.py honors these hints ahead of its
+    # deterministic successor matching. The target may be referenced by its
+    # original SR-PENDING-* id or the normalized SR-PENDING-QA* id.
+    by_id = {f.get("id"): f for f in out_findings if isinstance(f, dict)}
+    applied_supersessions = 0
+    for i, s in enumerate(decisions.get("supersessions") or []):
+        if not isinstance(s, dict):
+            return _die(f"supersessions[{i}] is not an object")
+        prior_id = str(s.get("prior_id") or "").strip()
+        ref = s.get("finding_id") or s.get("to")
+        if not re.fullmatch(r"SR-[0-9a-f]{10}", prior_id):
+            return _die(
+                f"supersessions[{i}].prior_id {prior_id!r} is not a stable "
+                "SR-<10-hex> id -- supersessions must name a finding from "
+                "the previous run's register")
+        target = by_id.get(id_map.get(ref, ref))
+        if target is None:
+            return _die(
+                f"supersessions[{i}] targets {ref!r}, which is not a "
+                "surviving finding id")
+        supersedes = target.setdefault("supersedes", [])
+        if not isinstance(supersedes, list):
+            supersedes = target["supersedes"] = [supersedes]
+        if prior_id not in supersedes:
+            supersedes.append(prior_id)
+        applied_supersessions += 1
+
     frameworks_applied = args.frameworks_applied or aggregated.get("frameworks_applied") or []
     if frameworks_applied == "auto":
         frameworks_applied = aggregated.get("frameworks_applied") or []
@@ -825,6 +855,7 @@ def main(argv: list[str] | None = None) -> int:
         "rejected_total": len(rejected_records),
         "correlated_total": len(correlated),
         "attack_paths_total": len(attack_paths),
+        "supersessions_total": applied_supersessions,
         "exact_duplicates_merged": merged_exact,
     }
     if citation_errors:
