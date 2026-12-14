@@ -113,6 +113,17 @@ An absence claim without a stated search is not verifiable. "There is no rate
 limiting" could mean "I looked thoroughly" or "I didn't look" — the reader cannot
 tell, so the claim is unusable.
 
+### Labels and bounds are part of the claim
+
+A claim's label — and any bound the evidence places on it — travels with the
+claim through every merge, rewrite, and render. An inferred claim keeps its
+**"Inferred, not confirmed"** marker in every downstream form; a claim the
+evidence limits ("only from the internal network", "direct peers only", "if
+deployed behind the documented ingress") carries that bound wherever it is
+restated. A rewrite that drops the bound reports reachability the evidence
+does not show; a rewrite that drops the label reports confirmation the review
+never performed.
+
 ## Banned phrasing
 
 These constructions assert something the evidence does not support. The QA

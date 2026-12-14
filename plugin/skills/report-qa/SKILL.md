@@ -63,7 +63,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `references/frameworks/README.md` | Pinned-version statements |
 | `references/frameworks/mitre-atlas-techniques.md` | Validating ATLAS IDs |
 | `references/defect-classes.md` | Confirming a `defect_class` is the *right* one, not merely valid (validator already checks vocabulary membership) |
-| `references/threat-actors.md` | Confirming `reachable_by` and attack-path reachability reasoning |
+| `references/threat-actors.md` | Confirming `reachable_by` and attack-path reachability reasoning, and the named-role evidence and caveat-attachment contract (rules 7–8) |
 
 ## Procedure
 
@@ -119,6 +119,14 @@ step's cited finding and confirm the mechanism is consistent with its evidence,
 and that each step plausibly hands off to the next. An attack path that does
 not hold together under your reading is an Outstanding QA Defect that **fails
 the quality gate**, even when the mechanical ID checks passed.
+
+Where a finding names an actor role — in `Narrative`, the `Actor` cell, or a
+likelihood rationale — confirm the claim cites the route-level authorization
+evidence that admits them, not merely the route's existence
+(`references/threat-actors.md` rule 7); and confirm every reachability bound
+(network position, a direct peer, an unmet precondition) and every
+`Inferred, not confirmed` label survived rewriting and assembly rather than
+being silently dropped or upgraded to fact (rule 8).
 
 For dependency findings, check every claim stands on repository evidence —
 no CVE identifier, advisory ID, or EPSS/KEV figure may appear, because this

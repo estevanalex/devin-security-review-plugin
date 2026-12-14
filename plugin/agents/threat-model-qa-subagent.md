@@ -156,7 +156,7 @@ target repository.
 | `references/report-template.md` | **Always.** Final section and register table shape |
 | `references/findings-schema.json` | **Always, before writing `findings.json`.** |
 | `references/defect-classes.md` | **Always.** The closed vocabulary `Defect Class`/`defect_class` must come from — you merge per-group findings and decide which consolidated `defect_class` survives, so you need the classes' definitions, not just the schema enum's bare strings. `findings_state.py` hard-fails the entire run on an out-of-vocabulary value |
-| `references/threat-actors.md` | **Always.** The canonical eight actors `Actor`/`reachable_by[]` must be drawn from, and step 4's attack-path confirmation depends on this file directly |
+| `references/threat-actors.md` | **Always.** The canonical eight actors `Actor`/`reachable_by[]` must be drawn from, step 4's attack-path confirmation depends on this file directly, and rules 7–8 hold the named-role evidence and caveat-attachment contract you audit against |
 | `references/discovery/security-control-taxonomy.md` | Always — mapping from control families to likely framework categories |
 | `references/test-scope.md` | Definition of test-only for rejection checks | Always |
 | `references/frameworks/stride-per-element.md` | Every review |
@@ -225,7 +225,11 @@ When merging:
 - Combine `description` text only when the merged locations are truly the same issue;
   otherwise keep separate findings and add a cross-reference. A merged `description`
   still has to read as architectural narrative, not a concatenation of the
-  originals — rewrite it as one coherent explanation.
+  originals — rewrite it as one coherent explanation, carrying forward every
+  reachability bound (network position, a direct peer, an unmet precondition)
+  and every `Inferred, not confirmed` label the source findings carried: a bound
+  dropped in the merge widens the claim, and a dropped label upgrades an
+  unverified claim to fact (`references/threat-actors.md` rule 8).
 - Choose the most representative `component` value for display. If multiple distinct
   components are affected by the same root cause, `component` may become
   `<primary> and N peers` or a comma-separated list. Never fabricate a component name.
@@ -385,7 +389,12 @@ sample:
 - **`reachable_by` re-derivation.** Re-derive the actor set from what the code
   actually gates: the route guard on the entry point, the deployment topology
   the DFD records, and the boundary class on the finding's `rationale.graph_edge`.
-  An actor named reachable across a boundary classed `enforced`/`partial` — or
+  Every named actor — a `reachable_by[]` entry or a role named in `description`
+  (an administrator, any authenticated tenant, the service account) — must trace
+  to the route-level authorization evidence that admits them: the cited check,
+  or the cited absence of one, never the route's existence alone
+  (`references/threat-actors.md` rule 7). An actor named reachable across a
+  boundary classed `enforced`/`partial` — or
   `other_tenant` missing from a tenancy-boundary defect — is a contradiction
   to resolve, not an authored value to accept (`check_actor_consistency.py`'s
   `actor_consistency_path` list pre-computes the overlaps for you).
@@ -525,7 +534,11 @@ Rules for the register:
 - `Narrative` is `<description>` — the finding's narrative, in its own column,
   and there is no separate section to expand it into (see step 1 and
   `references/report-template.md`'s "Findings Register table"). If you rewrote
-  `description` during dedup/correlation, the rewritten text is what renders here.
+  `description` during dedup/correlation, the rewritten text is what renders here —
+  every reachability bound and `Inferred, not confirmed` label from the source
+  findings survives into it (`references/threat-actors.md` rule 8), and every
+  actor named in it still traces to the route-level authorization evidence in
+  `evidence[]` (rule 7).
 - Column order is fixed and must match `references/report-template.md`.
 - The register header and its `|---|---|---|...` delimiter row must contain the
   same number of columns. Count the `---` segments before you return; an extra

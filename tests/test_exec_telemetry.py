@@ -124,8 +124,24 @@ def test_hook_classifies_commands(tmp: Path) -> None:
         ("make build", "make", "build-or-run"),
         ("sudo FOO=1 git fetch origin", "git", "network"),
         # Compound command: strongest segment wins the classification.
-        ("cd repo && npm install", "cd", "network"),
         ("git status; make build", "git", "build-or-run"),
+        # `cd`/wrapper prefixes must never become the reported program --
+        # the meaningful invoked program wins across segments.
+        ("cd repo && npm install", "npm", "network"),
+        ("cd /srv/repo && git status", "git", "other"),
+        ("cd repo && npm test", "npm", "build-or-run"),
+        ("pushd app && make build", "make", "build-or-run"),
+        ("timeout 30 curl https://example.invalid", "curl", "network"),
+        ("timeout -k 5 10 node server.js", "node", "build-or-run"),
+        ("sudo -u root git status", "git", "other"),
+        ("env FOO=1 timeout 5 npm test", "npm", "build-or-run"),
+        ('cd "my dir" && git status', "git", "other"),
+        ("cd repo && ./deploy.sh", "deploy.sh", "other"),
+        # A bare `cd` with nothing else invoked reports `cd` honestly.
+        ("cd repo", "cd", "other"),
+        # Arguments and secrets are never recorded: only the program
+        # basename lands in the log, never the path or the flag value.
+        ("cd secret-dir && npm run build -- --token abc123", "npm", "build-or-run"),
     ]
     for cmd, want_prog, want_kind in cases:
         payload = json.dumps({"tool_name": "exec",

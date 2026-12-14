@@ -46,6 +46,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from secret_mask import mask_jsonable, mask_text  # noqa: E402
+import remap_pending_ids  # noqa: E402
 
 # Exec-call telemetry log written by the exec_telemetry.py PreToolUse hook
 # (ticket #10). One JSON line per exec tool call observed while the review
@@ -136,6 +137,31 @@ def _insert_residual_risk_rollup(summary_path: Path, rollup_path: Path) -> bool:
     new_text = original[:insert_pos] + "\n" + insert + "\n" + original[insert_pos:]
     summary_path.write_text(new_text, encoding="utf-8")
     return True
+
+
+def _remap_pending_ids(work_dir: Path, paths: list[Path]) -> None:
+    """Re-apply pending→stable ID remapping to files that can gain
+    ``SR-PENDING-*``/``AP-PENDING-*`` references after the Step-3f remap.
+
+    The driver remaps the consolidated manifest once, right after
+    ``findings_state.py`` mints ``pending-to-stable-id.json``. Records merged
+    into ``threat-model-manifest.json`` later — the QA merge of per-group
+    ``flow_checks[]``/``sweep_disposition[]`` rows, a remediation-round edit —
+    still carry placeholders, and the assembled report can carry them from
+    section-authored text the step-3f file list never covered. Re-running the
+    same script over those files here keeps every mapped placeholder out of
+    the shipped report and manifest; whatever the map cannot resolve is left
+    for ``validate_report.py``'s whole-report pending check to flag.
+    """
+    map_path = work_dir / "pending-to-stable-id.json"
+    if not map_path.is_file():
+        return
+    files = [str(p) for p in paths if p.is_file()]
+    if not files:
+        return
+    if remap_pending_ids.main(["--map", str(map_path), *files]) != 0:
+        _err("pending-ID remap failed — any leftover placeholder is flagged "
+             "by validate_report's whole-report pending check")
 
 
 def _split_row(line: str) -> list[str]:
@@ -776,7 +802,11 @@ def _insert_coverage_facts(appendix_path: Path, work_dir: Path,
     kept = [
         line for line in original[start:end].split("\n")
         if not (
-            line.lstrip().startswith("**Detection coverage (heuristic).**")
+            # Every detection-coverage variant — (heuristic),
+            # (schema-verified), (mixed) — is the same canonical paragraph:
+            # re-assembly replaces whichever variant is present rather than
+            # appending the new one beside it.
+            line.lstrip().startswith("**Detection coverage (")
             or line.lstrip().startswith("**Repository coverage facts.**")
         )
     ]
@@ -995,6 +1025,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     _insert_residual_risk_rollup(work_dir / "00-title-and-summary.md", rollup_md)
 
+    # 4a. Pending-ID closure on the consolidated manifest — late-merged
+    # flow_checks[]/sweep_disposition[] records still hold placeholders the
+    # Step-3f remap predates; resolving them here keeps them out of the
+    # coverage accounting rendered below and the shipped manifest copy.
+    _remap_pending_ids(work_dir, [work_dir / "threat-model-manifest.json",
+                                  work_dir / "qa-decisions.json"])
+
     # 4b. Exec-call telemetry disclosure into Coverage and Limitations
     # (ticket #10). Read now so the count covers every exec call the hooks
     # delivered up to report assembly; a missing log or missing subsection
@@ -1036,6 +1073,12 @@ def main(argv: list[str] | None = None) -> int:
     ]
     if _run(assemble_cmd, "assemble_report") != 0:
         return 1
+
+    # 7a-1. Whole-report pending-ID closure — section-authored references and
+    # any record merged after the Step-3f remap are rewritten to stable IDs
+    # before attack-path diagrams are spliced and masking runs. Placeholders
+    # the map cannot resolve stay for the QA gate to flag.
+    _remap_pending_ids(work_dir, [report_path])
 
     # 7a0. Splice a deterministic flow diagram under each confirmed attack
     # path's `#### AP-<id>` subsection. Runs after assembly (the report file

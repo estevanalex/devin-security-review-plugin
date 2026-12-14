@@ -66,6 +66,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_citations  # noqa: E402
 import render_attack_paths  # noqa: E402  (marker constants shared with the injector)
 from aggregate_threat_groups import _control_finding_overlaps  # noqa: E402
+from remap_pending_ids import PENDING_RE  # noqa: E402
 
 REQUIRED_SECTIONS = [
     "Executive Summary",
@@ -794,6 +795,32 @@ class Report:
                     f"('{context}'). This normally means a filename or citation "
                     "was corrupted during section generation."
                 )
+
+    def check_pending_ids(self) -> None:
+        """No `SR-PENDING-*`/`AP-PENDING-*` placeholder may reach the shipped
+        report.
+
+        The register-table check only scans the ID column; placeholders also
+        leak through late-merged manifest records (`flow_checks[]`,
+        `sweep_disposition[]`), attack-path headings, and section prose —
+        each rendering a reference a reader cannot follow to a stable
+        artifact. Scan the whole report and name every distinct placeholder
+        once, with its first line.
+        """
+        seen: dict[str, int] = {}
+        for i, line in enumerate(self.text.split("\n"), 1):
+            for m in PENDING_RE.finditer(line):
+                pid = m.group(0)
+                if pid in seen:
+                    continue
+                seen[pid] = i
+                self.error(
+                    f"line {i}: report still carries placeholder ID {pid} "
+                    "-- pending IDs must be remapped to stable IDs before "
+                    "publication (remap_pending_ids.py over the records that "
+                    "carry it)")
+                if len(seen) >= 10:
+                    return
 
     def _section_text(self, heading: str) -> str:
         """Return text between `## <heading>` and the next `##` heading, or ''."""
@@ -2460,6 +2487,7 @@ def main() -> int:
     rep.check_exec_telemetry_disclosure()
     rep.check_inference_labels()
     rep.check_control_characters()
+    rep.check_pending_ids()
     rep.check_component_inventory_table()
     rep.check_layered_technology_table()
     rep.check_tenancy_model_table()
