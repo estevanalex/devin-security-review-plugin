@@ -6,6 +6,14 @@ Usage
     repair_citations.py --findings <findings.json> --repo <repo-path> \
         [--repo-index <repo-index.json>] --out <repaired.json>
 
+The pipeline runs this twice: once on the pre-delta `findings.json`, and
+again on `findings-delta.json` after `findings_state.py` — the delta
+merge carries PRIOR findings' prose verbatim (carried-forward
+`findings[]` entries on diff runs, and `resolved_findings[]` on every
+re-run), and none of it passed through the first repair. Both arrays are
+repaired here; `resolved_findings` is absent on the pre-delta input, so
+the first pass is unaffected.
+
 Fixes the common citation defects observed in reviews without an ad-hoc
 model-authored patch:
 
@@ -426,6 +434,17 @@ def main(argv: list[str] | None = None) -> int:
 
     repaired = [_repair_finding(f, basename_index, repo) for f in findings]
     data["findings"] = repaired
+
+    # Post-delta input (findings-delta.json) also carries resolved_findings[]:
+    # prior findings findings_state.py merged verbatim -- their prose never
+    # saw the pre-delta pass, so repair it under the same rules. Absent on a
+    # plain findings.json, making this a no-op on the pre-delta run.
+    resolved = data.get("resolved_findings")
+    if isinstance(resolved, list):
+        data["resolved_findings"] = [
+            _repair_finding(f, basename_index, repo) if isinstance(f, dict) else f
+            for f in resolved
+        ]
 
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)

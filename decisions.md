@@ -67,7 +67,13 @@ fixed by the `threat-groups/<name>/` layout (`section_file`,
 mode it checks the consolidated register, not frozen group artifacts.
 `link_tenancy_findings.py` matches summary rows to manifest entries by
 `data_store` name (index-matching silently mis-assigns when the subagent's
-table and manifest drift). `validate_report.py` exits 0 on warnings-only,
+table and manifest drift). `repair_citations.py` runs twice: on the
+pre-delta `findings.json`, and again in place on `findings-delta.json`
+after `findings_state.py` (and after its triage rerun) — the delta merge
+carries prior findings' prose verbatim (carried-forward `findings[]` on
+diff runs, plus `resolved_findings[]`, which the script also repairs), so
+stale basenames and ambiguous citations would otherwise ship forever.
+`validate_report.py` exits 0 on warnings-only,
 tolerates `path:#key` citation shapes, and uses an escape/code-span-aware
 cell splitter that `finalize_report.py` shares when normalizing table rows
 to header width. `qa_consolidate_findings.py` nulls dangling

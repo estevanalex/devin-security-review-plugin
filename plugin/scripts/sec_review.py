@@ -1431,6 +1431,20 @@ def compute_action(state: dict) -> dict:
         state["done"]["ids_overridden_noted"] = {"ts": _now()}
         return compute_action(state)
 
+    # Second citation pass, over the delta. findings_state.py merges PRIOR
+    # findings' prose verbatim — the resolved_findings[] register on every
+    # re-run and carried-forward findings[] entries on diff runs — so none
+    # of it saw the pre-delta repair. Same script, --out in place: it also
+    # walks resolved_findings[] and is a strict no-op on the already-
+    # repaired current register. Runs before remap_ids/sort/link_tenancy so
+    # every downstream consumer sees repaired references.
+    if not _done(state, "repair_citations_delta"):
+        return _run_action(
+            state, "repair_citations_delta", "repair_citations.py",
+            ["--findings", str(findings_delta), "--repo", R,
+             "--repo-index", str(index), "--out", str(findings_delta)],
+            on_fail="note")
+
     if not _done(state, "remap_ids"):
         a = _run_action(
             state, "remap_ids", "remap_pending_ids.py",
@@ -1519,6 +1533,14 @@ def compute_action(state: dict) -> dict:
                 args += ["--previous", str(previous)]
             return _run_action(state, "findings_state_rerun",
                                "findings_state.py", args, on_fail="note")
+        if decisions and not _done(state, "repair_citations_delta_rerun"):
+            # The rerun rewrote findings-delta.json from scratch, re-merging
+            # prior findings' unrepaired prose — repair it again in place.
+            return _run_action(
+                state, "repair_citations_delta_rerun", "repair_citations.py",
+                ["--findings", str(findings_delta), "--repo", R,
+                 "--repo-index", str(index), "--out", str(findings_delta)],
+                on_fail="note")
 
     # ---- Step 5: coverage list + orchestrator-authored sections + assembly --------
     coverage_md = W / "components-without-findings.md"
