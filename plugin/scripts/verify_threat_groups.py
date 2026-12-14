@@ -456,6 +456,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                         json.dumps(manifest, indent=2) + "\n",
                         encoding="utf-8")
                 except OSError as exc:
+                    result["ok"] = False
                     result["manifest_errors"].append(
                         f"cannot rewrite {manifest_path}: {exc}")
 
@@ -483,6 +484,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                             json.dumps(manifest, indent=2) + "\n",
                             encoding="utf-8")
                     except OSError as exc:
+                        result["ok"] = False
                         result["manifest_errors"].append(
                             f"cannot rewrite {manifest_path}: {exc}")
 
