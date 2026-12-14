@@ -27,6 +27,8 @@ Exit codes
 1   an assertion failed
 """
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -159,6 +161,124 @@ def test_no_actors_still_errors():
         result = vtg.verify(work, None)
         assert not result["ok"], result
         assert any("reachable_by" in e for e in result["findings_errors"]), result
+
+
+def _drop_manifest_keys(work: Path, group: str, *keys: str) -> Path:
+    mpath = work / "threat-groups" / group / "threat-model-manifest.json"
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    for key in keys:
+        manifest.pop(key, None)
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    return mpath
+
+
+def test_manifest_file_backfilled_and_warned():
+    """A manifest missing manifest_file gets its own path written back --
+    warn and rewrite, not error (the live-run defect)."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        findings = [_finding(), _finding(id="SR-PENDING-g1-bbbb")]
+        work = _write_group(tmp, "g1", findings, TABLE_TWO_ROWS,
+                            {"actors": ["anon_internet"],
+                             "controls": [{"id": "c1"}]})
+        mpath = _drop_manifest_keys(work, "g1", "manifest_file")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = vtg.verify(work, None)
+        assert result["ok"], result
+        assert "backfilled" in err.getvalue(), err.getvalue()
+        assert "manifest_file" in err.getvalue(), err.getvalue()
+        written = json.loads(mpath.read_text(encoding="utf-8"))
+        assert written["manifest_file"] == str(mpath), written
+        assert any("manifest_file" in r for r in result["repaired"]), result
+
+
+def test_section_and_findings_file_backfilled():
+    """section_file/findings_file are fixed by the threat-groups/<name>/
+    convention, so both backfill to the conventional paths."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        findings = [_finding(), _finding(id="SR-PENDING-g1-bbbb")]
+        work = _write_group(tmp, "g1", findings, TABLE_TWO_ROWS,
+                            {"actors": ["anon_internet"],
+                             "controls": [{"id": "c1"}]})
+        mpath = _drop_manifest_keys(work, "g1", "section_file",
+                                    "findings_file")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = vtg.verify(work, None)
+        assert result["ok"], result
+        gdir = mpath.parent
+        written = json.loads(mpath.read_text(encoding="utf-8"))
+        assert written["section_file"] == str(gdir / "threat-model-summary.md"), written
+        assert written["findings_file"] == str(gdir / "findings.json"), written
+        assert any("section_file" in r and "findings_file" in r
+                   for r in result["repaired"]), result
+
+
+def test_findings_total_backfilled():
+    """findings_total is derivable once findings.json parses -- backfill the
+    list length, warn, and rewrite."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        findings = [_finding(), _finding(id="SR-PENDING-g1-bbbb")]
+        work = _write_group(tmp, "g1", findings, TABLE_TWO_ROWS,
+                            {"actors": ["anon_internet"],
+                             "controls": [{"id": "c1"}]})
+        mpath = _drop_manifest_keys(work, "g1", "findings_total")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = vtg.verify(work, None)
+        assert result["ok"], result
+        written = json.loads(mpath.read_text(encoding="utf-8"))
+        assert written["findings_total"] == 2, written
+        assert any("findings_total" in r for r in result["repaired"]), result
+
+
+def test_findings_total_nonderivable_still_errors():
+    """findings_total with no parseable findings list is genuinely
+    non-derivable -- it must still fail closed, not fabricate a count."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        findings = [_finding(), _finding(id="SR-PENDING-g1-bbbb")]
+        work = _write_group(tmp, "g1", findings, TABLE_TWO_ROWS,
+                            {"actors": ["anon_internet"],
+                             "controls": [{"id": "c1"}]})
+        _drop_manifest_keys(work, "g1", "findings_total")
+        # findings.json exists and is non-empty (no empty_files noise), but
+        # its 'findings' is not a list -- nothing to count.
+        fpath = work / "threat-groups" / "g1" / "findings.json"
+        fpath.write_text(json.dumps({"findings": "not-a-list"}),
+                         encoding="utf-8")
+        result = vtg.verify(work, None)
+        assert not result["ok"], result
+        assert any("missing 'findings_total'" in e
+                   for e in result["manifest_errors"]), result
+
+
+def test_candidates_processed_reconcile_unaffected():
+    """The backfill must not swallow the existing candidates_processed
+    reconcile: a drifted sum is still rewritten from its parts, alongside
+    a backfilled manifest_file."""
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        findings = [_finding(), _finding(id="SR-PENDING-g1-bbbb")]
+        work = _write_group(tmp, "g1", findings, TABLE_TWO_ROWS,
+                            {"actors": ["anon_internet"],
+                             "controls": [{"id": "c1"}]})
+        mpath = _drop_manifest_keys(work, "g1", "manifest_file")
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
+        manifest["candidates_processed"] = 99
+        mpath.write_text(json.dumps(manifest), encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            result = vtg.verify(work, None)
+        assert result["ok"], result
+        written = json.loads(mpath.read_text(encoding="utf-8"))
+        assert written["candidates_processed"] == 2, written
+        assert written["manifest_file"] == str(mpath), written
+        assert "candidates_processed" in err.getvalue(), err.getvalue()
+        assert "backfilled" in err.getvalue(), err.getvalue()
 
 
 def test_parse_reference_colon_fragment():
@@ -433,6 +553,11 @@ def main() -> int:
         test_reachable_by_backfilled_from_sidecar,
         test_empty_active_table_rebuilt,
         test_no_actors_still_errors,
+        test_manifest_file_backfilled_and_warned,
+        test_section_and_findings_file_backfilled,
+        test_findings_total_backfilled,
+        test_findings_total_nonderivable_still_errors,
+        test_candidates_processed_reconcile_unaffected,
         test_parse_reference_colon_fragment,
         test_qa_consolidate_drops_dangling_asset_id,
         test_qa_consolidate_inherits_rejected_candidates,
