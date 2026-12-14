@@ -387,10 +387,10 @@ def test_driver_emits_post_delta_repair(tmp: Path) -> None:
     assert action["action"] == "run_script", action
     assert action["id"] == "repair_citations_delta", action["id"]
     cmd = action["cmd"]
-    assert "repair_citations.py" in cmd[1]
+    assert "repair_citations.py" in cmd[1], cmd
     delta = str(work_dir / "findings-delta.json")
-    assert cmd[cmd.index("--findings") + 1] == delta
-    assert cmd[cmd.index("--out") + 1] == delta
+    assert cmd[cmd.index("--findings") + 1] == delta, cmd
+    assert cmd[cmd.index("--out") + 1] == delta, cmd
 
     action = _finish(_execute(action, work_dir), work_dir, action)
     assert action["id"] == "remap_ids", action["id"]
