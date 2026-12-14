@@ -1543,6 +1543,13 @@ def compute_action(state: dict) -> dict:
                              "metadata header (lead with has_regressions). If "
                              "delta_summary.previous_missing is true, the "
                              "Findings delta bullet must say so explicitly. "
+                             "On a re-run the delta bullet reads "
+                             "'New: n · Persisting: n · Resolved: n "
+                             "(retired r · superseded s) · Not observed: m · "
+                             "Accepted: a' from delta_summary's keys — "
+                             "Resolved counts only retired+superseded; "
+                             "not_observed is stated as its own count, never "
+                             "folded into Resolved. "
                              "When preflight.json's mode is `diff`, the "
                              "Discovery mode line reads `diff`, Scope reads "
                              "`changed files since <basis_ref>` (basis "
@@ -1571,11 +1578,14 @@ def compute_action(state: dict) -> dict:
                     {"path": str(W / "register-extra.md"),
                      "optional": True,
                      "spec": "Only if the QA summary does not already carry "
-                             "them: ### Accepted and Suppressed Findings and "
-                             "### Resolved Since Last Review, generated from "
-                             "findings-delta.json. Components Assessed — No "
-                             "Findings is inserted by finalize_report.py; do "
-                             "not duplicate it."},
+                             "it: ### Accepted and Suppressed Findings, "
+                             "generated from findings-delta.json. ### Resolved "
+                             "Since Last Review is rendered mechanically by "
+                             "finalize_report.py from findings-delta.json as "
+                             "separate retired / superseded / not-observed "
+                             "buckets — do not write it, and Components "
+                             "Assessed — No Findings is inserted by "
+                             "finalize_report.py too; do not duplicate it."},
                     {"path": str(W / "appendix.md"),
                      "spec": "## Appendix. Methodology (frameworks + versions "
                              "from threat-model manifest), Coverage and "
@@ -1735,7 +1745,8 @@ def compute_action(state: dict) -> dict:
             "risk_counts": (delta.get("delta_summary") or {}).get(
                 "risk_counts") or "see findings.json",
             "delta": {k: ds.get(k) for k in
-                      ("new", "persisting", "resolved", "accepted")
+                      ("new", "persisting", "resolved", "retired",
+                       "superseded", "not_observed", "accepted")
                       if k in ds},
             "mode": mode,
         },

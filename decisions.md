@@ -1438,6 +1438,20 @@ literally true for every kind, and `ci_gate`/`export_sarif`/
 and the delta buckets, not in a new status enum that would break the closed
 status vocabulary consumers enumerate.
 
+The report side is mechanical for the same reason the register side is:
+`render_prior_findings.py` renders the `### Resolved Since Last Review`
+subsection from `findings-delta.json` as three bucket tables (retired /
+superseded / not-observed, each with its kind-specific metadata) plus an
+accounting line decomposing `Resolved`, and `finalize_report.py` owns the
+subsection — an authored copy is replaced, a duplicate removed, and a
+missing one appended at the end of the Findings Register. The renderer
+also refuses a delta document whose `delta_summary` bucket counts disagree
+with its own `resolved_findings[]`, so a report that would not reconcile
+is a pipeline failure, not a published inconsistency. The Executive
+Summary delta bullet stays orchestrator-authored (it sits inside prose)
+but its contract now pins the same decomposition verbatim from
+`delta_summary`'s keys.
+
 ## Open Items
 
 None.

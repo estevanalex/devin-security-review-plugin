@@ -109,6 +109,84 @@ def _insert_components_without_findings(threat_model_path: Path, components_path
     return True
 
 
+_PRIOR_SECTION_RE = re.compile(
+    r"^###\s+Resolved\s+Since\s+Last\s+Review\b.*$",
+    re.MULTILINE | re.IGNORECASE)
+# A `###` subsection ends at the next `##`/`###` heading or EOF — `####`
+# headings inside it (the rendered lifecycle buckets) are body, not
+# boundaries.
+_SUBSECTION_BOUNDARY_RE = re.compile(r"\n(?=#{2,3}\s)")
+
+
+def _rewrite_prior_section(text: str, fragment: str,
+                           replace: bool) -> tuple[str, int]:
+    """Rewrite `### Resolved Since Last Review` occurrences in *text*.
+
+    The first occurrence is replaced with *fragment* when ``replace`` is
+    set; every later occurrence is deleted outright — the subsection is
+    deterministic output of render_prior_findings.py, and two copies can
+    only disagree. Returns ``(new_text, matches_found)``.
+    """
+    matches = list(_PRIOR_SECTION_RE.finditer(text))
+    if not matches:
+        return text, 0
+    out = []
+    pos = 0
+    first = True
+    for m in matches:
+        boundary = _SUBSECTION_BOUNDARY_RE.search(text, m.end())
+        end = boundary.start() if boundary else len(text)
+        out.append(text[pos:m.start()])
+        if first and replace:
+            out.append(fragment)
+        first = False
+        pos = end
+    out.append(text[pos:])
+    return "".join(out), len(matches)
+
+
+def _insert_prior_findings(work_dir: Path, fragment_path: Path) -> bool:
+    """Own the `### Resolved Since Last Review` subsection across the
+    Findings Register's section files.
+
+    The register spans `threat-model-summary.md` and the optional
+    `register-extra.md` (assembled back-to-back by plan_sections). The
+    rendered fragment replaces the first `### Resolved Since Last Review`
+    subsection found in either file; when neither carries the heading,
+    the fragment is appended to `register-extra.md`, which lands at the
+    end of the Findings Register in assembly order. Hand-authored copies
+    can only drift from findings-delta.json — the superseded /
+    not-observed / retired split this section renders — so they are
+    replaced, never merged.
+    """
+    if not fragment_path.is_file():
+        return False
+    fragment = fragment_path.read_text(encoding="utf-8").rstrip() + "\n"
+
+    candidates = [work_dir / "threat-model-summary.md",
+                  work_dir / "register-extra.md"]
+    replaced = False
+    for path in candidates:
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        new_text, found = _rewrite_prior_section(
+            text, fragment, replace=not replaced)
+        if found:
+            replaced = True
+        if new_text != text:
+            path.write_text(new_text, encoding="utf-8")
+
+    if not replaced:
+        extra = work_dir / "register-extra.md"
+        existing = (extra.read_text(encoding="utf-8")
+                    if extra.is_file() else "")
+        body = existing.rstrip()
+        extra.write_text(
+            (body + "\n\n" if body else "") + fragment, encoding="utf-8")
+    return True
+
+
 def _insert_residual_risk_rollup(summary_path: Path, rollup_path: Path) -> bool:
     """Insert the residual-risk roll-up fragment at the end of the
     `## Executive Summary` section in `00-title-and-summary.md`.
@@ -1013,6 +1091,21 @@ def main(argv: list[str] | None = None) -> int:
         # 3. Insert into the Findings Register section.
         if threat_model_path.is_file():
             _insert_components_without_findings(threat_model_path, components_without_findings)
+
+    # 3a. Prior-finding lifecycle buckets — render and own the
+    # `### Resolved Since Last Review` subsection so the superseded /
+    # not-observed / retired split is a deterministic projection of
+    # findings-delta.json, never an authored "all resolved" claim that
+    # can drift from the register.
+    prior_md = work_dir / "prior-findings.md"
+    prior_cmd = [
+        sys.executable, str(scripts / "render_prior_findings.py"),
+        "--findings", str(findings),
+        "--out", str(prior_md),
+    ]
+    if _run(prior_cmd, "render_prior_findings") != 0:
+        return 1
+    _insert_prior_findings(work_dir, prior_md)
 
     # 4. Residual-risk roll-up into the Executive Summary.
     rollup_md = work_dir / "risk-rollup.md"

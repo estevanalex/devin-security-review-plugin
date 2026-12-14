@@ -57,6 +57,20 @@ the current register lands in `resolved_findings` with a `resolution_kind`:
 `not_observed`); its `resolved` count covers only the first two, so a
 not-observed finding never inflates the resolved claim.
 
+The report renders the same split: `### Resolved Since Last Review` is
+generated mechanically by `render_prior_findings.py` and inserted by
+`finalize_report.py` — one table per bucket (the retired table carries the
+recorded decision/owner/date, the superseded table names `superseded_by`
+and its `qa-declared`/`deterministic` link basis, the not-observed table
+carries `not_observed_since`/`unobserved_runs`), under an accounting line
+decomposing `Resolved` into retired + superseded. The Executive Summary's
+delta bullet reports the same counts from `delta_summary`: `New ·
+Persisting · Resolved (retired · superseded) · Not observed · Accepted`.
+Both surfaces read from `findings-delta.json`, so rendered accounting and
+the machine-readable register cannot disagree — a delta document whose
+`delta_summary` buckets contradict its own `resolved_findings[]` fails
+assembly rather than shipping an unreconciled report.
+
 ### Recording an accepted risk
 
 The `/security-architecture-review:triage` skill records decisions for you —
