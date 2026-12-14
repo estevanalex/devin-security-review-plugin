@@ -106,6 +106,13 @@ The `qa-decisions.json` file may contain any or all of:
 - `rejected_ids`: list of `SR-PENDING-*` ids to drop
 - `rewrites`: object mapping `SR-PENDING-*` id to finding fields to overwrite
 - `correlated_findings`: list of `{"from": "...", "to": "...", "reason": "..."}`
+- `supersessions`: list of `{"prior_id": "SR-<10-hex>", "finding_id": "SR-PENDING-..."}` —
+  your explicit claim that a prior-run finding (a stable ID from the previous
+  register, when you are shown one) was re-derived under a current finding's new
+  ID. `qa_consolidate_findings.py` writes it onto the surviving finding's
+  `supersedes[]`, and `findings_state.py` honors the link ahead of its
+  deterministic successor matching — the prior entry becomes `resolution_kind:
+  superseded` instead of `not-observed`.
 - `attack_paths`: list of confirmed attack-path objects, each with
   `id`, `actor`, `steps[]`, `terminal_asset_id`, `terminal_data_class`,
   `blast_radius`, and `cheapest_break`
@@ -566,6 +573,9 @@ Express every consolidation decision in `<qa_decisions_path>`:
 - Rejected findings (by title or id) with a reason.
 - Rewrites of any finding field, keyed by the original `SR-PENDING-*` id.
 - Correlated finding pairs.
+- `supersessions` when a prior register is available and you can see a prior
+  finding was re-derived under a new ID — `{"prior_id": "SR-<10-hex>",
+  "finding_id": "SR-PENDING-..."}`.
 - Confirmed `attack_paths[]` identified per step 4, each with `id: AP-PENDING-*`,
   `actor`, `steps[]` with `finding_id`, `terminal_asset_id` or
   `terminal_data_class`, `blast_radius`, and `cheapest_break`.

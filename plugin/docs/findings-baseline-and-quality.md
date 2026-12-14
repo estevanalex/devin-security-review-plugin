@@ -38,10 +38,24 @@ Findings carry a **stable content-hash ID** (`SR-` plus 10 hex characters) deriv
 |---|---|
 | `New` | Not seen in the previous run or the triage baseline |
 | `Persisting` | Present previously and still detected |
-| `Resolved` | Present previously, no longer detected |
+| `Resolved` | Present previously, no longer in the active register (see `resolution_kind` below) |
 | `Accepted` | Marked `accepted-risk` or `false-positive` in the triage baseline |
 
 Line-number drift does not change an ID — the hash uses the file path, not the line, so an unrelated edit above a finding will not make it look new.
+
+`Resolved` means "no longer in the active register", **not** "proven fixed" —
+absence alone is never treated as remediation. Every prior finding absent from
+the current register lands in `resolved_findings` with a `resolution_kind`:
+
+| `resolution_kind` | Meaning |
+|---|---|
+| `superseded` | The defect was re-derived under a new stable ID. `superseded_by` names the successor and `supersession_basis` says whether the link was `qa-declared` (an explicit `supersessions[]` hint from threat-model QA) or `deterministic` (the pipeline's conservative match: a shared evidence anchor or component **and** a shared STRIDE letter or defect family — one dimension alone is never enough). The successor records the prior ID in `supersedes`. |
+| `retired` | A human baseline decision dispositioned the finding; `baseline` carries the recorded decision. |
+| `not-observed` | The finding simply was not derived this run — an explicit uncertainty state, not a fix claim. `not_observed_since` and `unobserved_runs` track the consecutive absence until the finding is superseded or a triage decision retires it. |
+
+`delta_summary` reports the buckets separately (`retired`, `superseded`,
+`not_observed`); its `resolved` count covers only the first two, so a
+not-observed finding never inflates the resolved claim.
 
 ### Recording an accepted risk
 

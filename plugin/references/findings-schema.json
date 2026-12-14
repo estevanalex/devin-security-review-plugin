@@ -304,7 +304,12 @@
             }
           },
           "first_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
-          "last_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+          "last_seen": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+          "supersedes": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Stable IDs of prior-run findings this finding supersedes (renamed/re-derived successor links). Optional -- written from qa-decisions `supersessions[]` by qa_consolidate_findings.py, or by findings_state.py's deterministic successor matching; read by findings_state.py to mark the prior entry's `resolution_kind` as 'superseded' with `superseded_by` pointing back here."
+          }
         }
       }
     },
@@ -413,7 +418,7 @@
     },
     "resolved_findings": {
       "type": "array",
-      "description": "Findings present in the previous run's register but absent from this run's, re-emitted with status Resolved and resolved_on. Optional -- absent on first runs. Items are finding-shaped objects (same contract as findings[].items) plus resolved_on.",
+      "description": "Findings present in the previous run's register but absent from this run's, re-emitted with status Resolved -- the field means 'no longer in the active register', not 'fixed'. `resolution_kind` carries the honest disposition: 'superseded' (re-derived under a new stable ID; `superseded_by` names the successor and `supersession_basis` says whether the link was 'qa-declared' or 'deterministic'), 'retired' (a human baseline decision dispositioned it; `baseline` carries the decision), or 'not-observed' (absent without resolution evidence -- `not_observed_since` and `unobserved_runs` track the consecutive absence instead of `resolved_on`). Optional -- absent on first runs. Items are finding-shaped objects (same contract as findings[].items) plus these lifecycle fields.",
       "items": { "type": "object" }
     },
     "changed_findings": {

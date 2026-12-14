@@ -276,8 +276,11 @@ def test_findings_state_diff_mode() -> None:
             ]
         }), encoding="utf-8")
         previous = root / "previous.json"
-        # In-diff but not re-derived this run -> Resolved. A different defect
-        # class on the same file keeps its content-hash ID distinct.
+        # In-diff but not re-derived this run -> not-observed (issue #68:
+        # absence alone is not remediation). A different defect class on the
+        # same file keeps its content-hash ID distinct, and the current
+        # register shares no STRIDE letter or defect family with it, so no
+        # successor link is fabricated.
         prev_in = _finding("src/api/orders.py:1", "sql-injection-sink",
                            "Orders API")
         prev_in["id"] = "SR-1111111111"
@@ -311,12 +314,15 @@ def test_findings_state_diff_mode() -> None:
         carried = by_title["Finding at src/legacy/old.py:3"]
         assert carried["status"] == "Persisting", carried
         assert carried["id"] == "SR-2222222222", carried
-        resolved_titles = [f["title"] for f in data["resolved_findings"]]
-        assert resolved_titles == ["Finding at src/api/orders.py:1"], \
-            resolved_titles
+        absent = [f for f in data["resolved_findings"]
+                  if f["title"] == "Finding at src/api/orders.py:1"]
+        assert len(absent) == 1, absent
+        assert absent[0]["resolution_kind"] == "not-observed", absent[0]
+        assert absent[0]["unobserved_runs"] == 1, absent[0]
         assert data["delta_summary"]["new"] == 1, data["delta_summary"]
         assert data["delta_summary"]["persisting"] == 1, data["delta_summary"]
-        assert data["delta_summary"]["resolved"] == 1, data["delta_summary"]
+        assert data["delta_summary"]["resolved"] == 0, data["delta_summary"]
+        assert data["delta_summary"]["not_observed"] == 1, data["delta_summary"]
 
         doc = json.loads(scope.read_text(encoding="utf-8"))
         excluded = doc["new_findings_excluded"]
