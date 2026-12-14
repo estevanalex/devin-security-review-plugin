@@ -97,7 +97,11 @@ consolidated Threat Model section and findings register.
    others. Open the cited files; reject or re-score unsupported claims. On every
    finding, re-derive `reachable_by` from the code that actually gates access
    against the boundary class of `rationale.graph_edge` (the task file's
-   `actor_consistency_path` sidecar pre-computes the contradictions), and
+   `actor_consistency_path` sidecar pre-computes the contradictions) — every
+   `reachable_by[]` entry and every role named in `description` traces to the
+   route-level authorization evidence that admits it: the cited check or its
+   cited absence, never the route's existence alone
+   (`references/threat-actors.md` rule 7) — and
    `grep` for the mitigation's claimed existing pattern before citing it —
    finding the fix already applied elsewhere confirms the defect and fills
    `mitigation.existing_pattern`.
@@ -144,7 +148,12 @@ consolidated Threat Model section and findings register.
    separate `Narrative` column carrying `description`, followed by the actor
    key the template specifies. There is no `### Threat
    Narrative by Component` — each finding's `description` is its narrative
-   (see `agents/threat-model-qa-subagent.md` step 8). Use
+   (see `agents/threat-model-qa-subagent.md` step 8), and a rewritten
+   `description` keeps every reachability bound (network position, a direct
+   peer, an unmet precondition) and every `Inferred, not confirmed` label its
+   source findings carried — a dropped bound widens the claim and a dropped
+   label upgrades an unverified claim to fact
+   (`references/threat-actors.md` rule 8). Use
    tables (affected-locations tables, cross-component pattern tables) to reduce
    narrative duplication.
     Reject only on evidence, duplication, test-only-without-production-effect,

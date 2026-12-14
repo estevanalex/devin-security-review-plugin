@@ -79,6 +79,27 @@ Rules:
    `Inferred, not confirmed` label or a one-notch likelihood reduction — it does
    not make the grant itself unfindable. A defect you can cite is a finding;
    reject only when the repository's own code removes the path.
+7. **A named role rests on the route's authorization evidence, not on the
+   route's existence.** When a finding names who can reach a defect — a
+   canonical actor in `reachable_by[]`, or a role named in prose (an
+   administrator, any authenticated tenant, the service account) — the claim
+   rests on the route-level authorization evidence that admits them: the
+   guard, middleware, or decorator that performs the check, or the cited
+   absence of one. A route that exists says nothing about who can call it;
+   the check on it does. Where the check is absent or bypassed, cite that —
+   it is the finding — but a "role X reaches this" claim resting on the
+   route alone is an ungrounded claim.
+8. **A reachability bound is part of the claim.** Where the evidence limits
+   who can reach a defect — a network position (`network_adjacent` inside the
+   perimeter), a direct peer, a precondition the repository does not grant —
+   the bound stays attached wherever the claim is restated: `reachable_by[]`,
+   the likelihood rationale, `description`, attack-path steps, and the
+   register's `Actor` cell. A bound dropped in rewriting widens the claim
+   into reachability the evidence does not show. The same holds for the
+   `Inferred, not confirmed` label: an exploitability claim the repository
+   cannot verify keeps its label through every merge, rewrite, and render —
+   a rewrite that drops the label upgrades the claim to a confirmation the
+   evidence does not support.
 
 ## Likelihood mapping
 
