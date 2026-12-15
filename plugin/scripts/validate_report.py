@@ -2348,6 +2348,118 @@ def check_rationale_asset_consistency(findings_data: dict, rep: Report) -> None:
             )
 
 
+_AP_RATING_ENUM = frozenset({"Low", "Medium", "High", "Critical"})
+_AP_TECHNIQUE_FRAMEWORKS = frozenset({"MITRE-ATTACK", "MITRE-ATLAS"})
+_AP_TECHNIQUE_ID_RE = re.compile(r"^T\d{4}(?:\.\d{3})?$|^AML\.T\d+(?:\.\d+)?$")
+
+
+def _check_attack_path_card_fields(ap: dict, apid: str, rep: Report) -> None:
+    """Malformed-value gate for the ticket-#102 card fields.
+
+    Every new attack-path field is optional, so absence is legal -- but a
+    present field must carry the contract's shape and vocabulary:
+    ``preconditions`` is a list of non-empty strings, ``attack_technique``
+    is a ``{framework, id}`` pair whose id is a technique (never a
+    tactic) that exists verbatim in the named bundled corpus,
+    ``risk_rating`` uses the findings enum on the path and on each step,
+    ``detection`` carries a description and a step reference that
+    resolves inside this chain, and ``default_deployed`` is a boolean or
+    null.
+    """
+    rating = ap.get("risk_rating")
+    if rating is not None and rating not in _AP_RATING_ENUM:
+        rep.error(
+            f"findings.json: attack_paths[{apid}] risk_rating={rating!r} "
+            "is not one of Low|Medium|High|Critical (findings-schema.json)"
+        )
+    pre = ap.get("preconditions")
+    if pre is not None:
+        if not isinstance(pre, list):
+            rep.error(
+                f"findings.json: attack_paths[{apid}] preconditions must "
+                "be an array of condition strings (findings-schema.json)"
+            )
+        else:
+            for i, cond in enumerate(pre):
+                if not isinstance(cond, str) or not cond.strip():
+                    rep.error(
+                        f"findings.json: attack_paths[{apid}] "
+                        f"preconditions[{i}] is not a non-empty string "
+                        "(findings-schema.json)"
+                    )
+    tech = ap.get("attack_technique")
+    if tech is not None:
+        if not isinstance(tech, dict):
+            rep.error(
+                f"findings.json: attack_paths[{apid}] attack_technique "
+                "must be an object {framework, id} (findings-schema.json)"
+            )
+        else:
+            framework = tech.get("framework")
+            tech_id = tech.get("id")
+            if framework not in _AP_TECHNIQUE_FRAMEWORKS:
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] "
+                    f"attack_technique.framework={framework!r} -- expected "
+                    "MITRE-ATTACK or MITRE-ATLAS (findings-schema.json)"
+                )
+            elif not (isinstance(tech_id, str)
+                      and _AP_TECHNIQUE_ID_RE.match(tech_id)):
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] "
+                    f"attack_technique.id={tech_id!r} is not a technique "
+                    "id (T####/T####.### or AML.T####[.###]) -- a tactic "
+                    "id or free text is malformed (findings-schema.json)"
+                )
+            else:
+                ids = _load_framework_ids(framework, rep)
+                if ids is not None and tech_id not in ids:
+                    rep.error(
+                        f"findings.json: attack_paths[{apid}] "
+                        f"attack_technique.id={tech_id!r} is not in the "
+                        f"bundled corpus references/frameworks/"
+                        f"{FRAMEWORK_SOURCES[framework][0]} -- technique "
+                        "ids must never be invented or approximated"
+                    )
+    detection = ap.get("detection")
+    if detection is not None:
+        if not isinstance(detection, dict):
+            rep.error(
+                f"findings.json: attack_paths[{apid}] detection must be "
+                "an object {description, at_step_finding_id?} "
+                "(findings-schema.json)"
+            )
+        else:
+            if not (isinstance(detection.get("description"), str)
+                    and detection["description"].strip()):
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] "
+                    "detection.description is required and must be a "
+                    "non-empty string (findings-schema.json)"
+                )
+            det_fid = detection.get("at_step_finding_id")
+            if det_fid is not None:
+                step_fids = {
+                    s.get("finding_id") for s in (ap.get("steps") or [])
+                    if isinstance(s, dict)
+                }
+                if det_fid not in step_fids:
+                    rep.error(
+                        f"findings.json: attack_paths[{apid}] "
+                        f"detection.at_step_finding_id={det_fid!r} does "
+                        "not name one of this chain's steps[] "
+                        "finding_ids -- the detection point must land on "
+                        "the chain itself (findings-schema.json)"
+                    )
+    dd = ap.get("default_deployed")
+    if dd is not None and not isinstance(dd, bool):
+        rep.error(
+            f"findings.json: attack_paths[{apid}] "
+            f"default_deployed={dd!r} must be a boolean or null "
+            "(findings-schema.json)"
+        )
+
+
 def check_attack_paths_integrity(
     findings_data: dict,
     arch_graph_data: dict | None,
@@ -2379,6 +2491,15 @@ def check_attack_paths_integrity(
                     "findings[] -- a dangling reference fails the QA gate "
                     "(findings-schema.json)"
                 )
+            step_rating = step.get("risk_rating")
+            if step_rating is not None and step_rating not in _AP_RATING_ENUM:
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] step "
+                    f"({step_fid!r}) risk_rating={step_rating!r} is not "
+                    "one of Low|Medium|High|Critical "
+                    "(findings-schema.json)"
+                )
+        _check_attack_path_card_fields(ap, apid, rep)
         terminal = ap.get("terminal_asset_id")
         if terminal is None:
             # Null is legal when `terminal_data_class` carries the
@@ -2408,6 +2529,22 @@ def check_attack_paths_integrity(
                     f"cheapest_break.step_finding_id={step_fid!r} does not "
                     "exist in findings[]"
                 )
+        # `default_deployed` is mechanical wherever the deployable-unit
+        # signal resolves (qa_consolidate_findings.py writes it from the
+        # graph). A field contradicting the signal -- or absent/null where
+        # a signal exists, meaning the mechanical fill was bypassed -- is
+        # a contract defect, not an authored judgment.
+        signal = report_integrity.attack_path_default_deployed(
+            ap, arch_graph_data)
+        if signal is not None and ap.get("default_deployed") != signal:
+            rep.error(
+                f"findings.json: attack_paths[{apid}] "
+                f"default_deployed={ap.get('default_deployed')!r} "
+                f"contradicts the deployable-unit signal ({signal}) "
+                "resolved from the terminal asset's stored_in[] nodes -- "
+                "the flag is populated mechanically from the graph, not "
+                "authored (findings-schema.json)"
+            )
 
 
 def check_attack_path_diagrams(

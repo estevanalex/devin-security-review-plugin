@@ -822,6 +822,15 @@ def main() -> int:
                 if cb_fid:
                     cheapest["step_finding_id"] = pending_to_stable.get(cb_fid, cb_fid)
 
+            # detection.at_step_finding_id is the same citation shape --
+            # remap it through the same lookup (ticket #102 card fields).
+            detection = attack_path.get("detection")
+            if isinstance(detection, dict):
+                det_fid = str(detection.get("at_step_finding_id", "") or "")
+                if det_fid:
+                    detection["at_step_finding_id"] = pending_to_stable.get(
+                        det_fid, det_fid)
+
             supplied_ap_id = str(attack_path.get("id", "") or "")
             ap_id = compute_attack_path_id(attack_path, resolved_step_finding_ids)
             if supplied_ap_id != ap_id:

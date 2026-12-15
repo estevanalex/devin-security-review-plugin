@@ -1989,6 +1989,51 @@ Phase 1 of the diagram-proposal pipeline (schema + data), three parts:
   `remap_pending_ids.py` file set so the `SR-PENDING-*` placeholders on
   edges resolve to stable IDs, and `deployable-units-schema.json` is new.
 
+### 55. Spec #88 Phase 1 — `attack_paths[]` card-fields contract (ticket #102)
+
+Spec item 4 extends the attack-path record with the fields the P5 cards
+render:
+
+- **Schema carries five new optional fields.**
+  `findings-schema.json`'s `attack_paths[].items` gains `preconditions[]`
+  (strings naming what must hold for the chain to be viable),
+  `attack_technique` (`{framework, id, name?}` — `MITRE-ATTACK` or
+  `MITRE-ATLAS` only, technique-shaped ids `T####[.###]`/`AML.T####[.###]`
+  that must exist in the bundled corpus — the same no-invented-ids rule
+  `check_categories_against_corpus` already enforces), `risk_rating` on
+  the chain (the step-4 rule-8 judgment finally has a home — a chain may
+  outscore every step it stands on) and on each `steps[]` entry,
+  `detection` (`{description, at_step_finding_id?}` — the detection
+  point for the chain, its step reference remapped alongside
+  `cheapest_break.step_finding_id` by both `qa_consolidate_findings.py`
+  and `findings_state.py`), and `default_deployed` (`boolean|null`).
+  All optional — absence is legal, malformed values are not.
+- **`default_deployed` is a mechanism, not a judgment.** The shared
+  helper `report_integrity.attack_path_default_deployed` resolves the
+  terminal asset's `stored_in[]` to deployable-node signals (direct
+  `kind: "deployable"` or via `deployable_unit`): `true` when at least
+  one resolved deployable runs by default, `false` when every one is off
+  by default, `None` when no signal exists (null/dangling terminal or
+  non-deployable holders — an honest "unknown", never a guessed
+  default). `qa_consolidate_findings.py` writes the signal over whatever
+  qa-decisions carried; `validate_report.py`'s
+  `check_attack_paths_integrity` errors when the field contradicts the
+  signal or is absent/null where a signal resolves. One function backs
+  both producer and gate so the rule cannot drift.
+- **Validation rejects malformed values.** The same gate errors on a
+  non-list `preconditions`, a technique `framework` outside the two
+  technique corpora, a tactic-shaped or corpus-absent `id`, a rating
+  outside the findings enum (path or step), a `detection` missing its
+  `description` or pointing outside the chain's own steps, and a
+  non-boolean `default_deployed`.
+- Profile/SKILL/prompt kept in sync (`threat-model-qa-subagent.md` steps
+  4/8/9, `skills/threat-model-qa/SKILL.md` steps 3/10,
+  `sec_review.py`'s `THREAT_QA_PROMPT`, `report-template.md`'s Attack
+  Paths requirement, OUT-10). The renderer side — drawing the new
+  fields and never truncating titles — belongs to the ap-cards tickets
+  (#104/#107); this change owns the contract, the mechanical fill, and
+  the gate.
+
 ## Open Items
 
 None.

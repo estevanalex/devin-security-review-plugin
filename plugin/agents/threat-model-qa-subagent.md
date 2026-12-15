@@ -114,8 +114,11 @@ The `qa-decisions.json` file may contain any or all of:
   deterministic successor matching — the prior entry becomes `resolution_kind:
   superseded` instead of `not-observed`.
 - `attack_paths`: list of confirmed attack-path objects, each with
-  `id`, `actor`, `steps[]`, `terminal_asset_id`, `terminal_data_class`,
-  `blast_radius`, and `cheapest_break`
+  `id`, `actor`, `steps[]` (each `{finding_id, description}`, optional
+  `risk_rating`/`evidence`), `terminal_asset_id`, `terminal_data_class`,
+  `blast_radius`, and `cheapest_break`, plus the optional card fields
+  `preconditions[]`, `attack_technique`, `risk_rating`, and `detection`
+  (see step 4)
 - `attack_paths_rejected`: list of `{"summary": "...", "reason": "...",
   "constituent_defects": [{"summary", "disposition", "finding_id"|"reason"}]}` —
   one per chain considered and rejected, with every constituent defect
@@ -311,6 +314,40 @@ well-graphed repository) set
 `terminal_asset_id` to `null` and `terminal_data_class` to that
 classification instead; do not invent an asset id to satisfy the field.
 
+Each confirmed chain also carries the card fields the attack-path cards
+render — all optional per `references/findings-schema.json`, but emit them
+whenever the analysis supports them:
+
+- `preconditions[]` — one string per condition that must hold for the
+  chain to be viable beyond what the steps' own findings evidence
+  (e.g. "the actor already holds a valid tenant session").
+- `attack_technique` — `{"framework": "MITRE-ATTACK"|"MITRE-ATLAS",
+  "id": "<technique id>", "name": "<corpus name>"}` naming the dominant
+  technique the chain instantiates. The id must exist verbatim in the
+  bundled corpus (`references/frameworks/mitre-attack-subset.md` or
+  `mitre-atlas-techniques.md`): technique ids only (`T1552.001`,
+  `AML.T0051`), never a tactic id (`TA####`/`AML.TA####`) and never an
+  invented or approximated one. Omit the field when no evidenceable
+  technique fits.
+- `risk_rating` on the chain AND on each step — `Low`/`Medium`/`High`/
+  `Critical`, the same vocabulary as findings. The chain's rating is
+  your rule-8 judgment of the combination, not the max of its steps;
+  each step's rating is that step's own score.
+- `detection` — `{"description": "<what to watch for and where>",
+  "at_step_finding_id": "<the step finding where detection lands
+  earliest>"}` — the detection opportunity for the chain as a whole,
+  distinct from each finding's own detection guidance.
+  `at_step_finding_id` is optional but must name one of the chain's
+  steps when present. Omit `detection` entirely when no detection
+  surface applies.
+- `default_deployed` — do **not** author this: wherever the terminal
+  asset resolves to deployable nodes carrying the flag,
+  `qa_consolidate_findings.py` writes it mechanically from the
+  deployable-unit signal (compose `replicas: 0`/`profiles:` →
+  off-by-default) and the signal wins over any authored value. Where no
+  deployable signal resolves you may set it explicitly to `null` —
+  honest "unknown" — or leave it absent.
+
 A chain you cannot confirm is not promoted to `attack_paths[]` — but it is
 **recorded**, not dropped silently. Add an `attack_paths_rejected[]` list to
 `qa-decisions.json` with one `{"summary": "<actor> → <step> → … → <asset>",
@@ -484,9 +521,11 @@ evidence, and what depends on it, in reader-facing terms (step 4b). -->
 
 ### Attack Paths
 <!-- One `#### AP-PENDING-<random> — <actor> to <terminal asset or data class>` heading
-per confirmed chain from step 4: numbered steps each citing a real finding ID,
-terminal asset (or terminal data class, for a chain with no matching
-arch-graph.json asset), blast radius, and cheapest break -- see
+per confirmed chain from step 4: numbered steps each citing a real finding ID
+(with the step's own rating where scored), terminal asset (or terminal data
+class, for a chain with no matching arch-graph.json asset), blast radius,
+cheapest break, and the card fields the chain carries -- preconditions,
+attack technique, detection point -- see
 `references/report-template.md`'s "Attack Paths" section requirement for the
 exact shape. If nothing was confirmed, state "None identified" -- never
 omit the section.
@@ -599,7 +638,10 @@ Express every consolidation decision in `<qa_decisions_path>`:
   "finding_id": "SR-PENDING-..."}`.
 - Confirmed `attack_paths[]` identified per step 4, each with `id: AP-PENDING-*`,
   `actor`, `steps[]` with `finding_id`, `terminal_asset_id` or
-  `terminal_data_class`, `blast_radius`, and `cheapest_break`.
+  `terminal_data_class`, `blast_radius`, and `cheapest_break`, plus the
+  optional card fields (`preconditions[]`, `attack_technique`, chain and
+  per-step `risk_rating`, `detection`) — `default_deployed` is written
+  mechanically by the script, not authored.
 
 Then run:
 

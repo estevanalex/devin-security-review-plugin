@@ -545,3 +545,91 @@ def delta_bullet_counts(text: str) -> "dict | None":
             if len(stated) >= 2:
                 return stated
     return None
+
+
+# =====================================================================
+# Attack-path default-deployment signal (spec #88 item 4 / ticket #102)
+# =====================================================================
+#
+# ``attack_paths[].default_deployed`` answers "is this chain's
+# destination live in a default deployment". It is populated
+# mechanically -- never agent-judged -- wherever the deployable-unit
+# signal exists: ``derive_units.py`` flags compose services that are off
+# by default (``replicas: 0`` / ``profiles:``) and ``scout_repo.py``
+# carries that flag onto ``kind: "deployable"`` graph nodes as
+# ``default_deployed``. The chain reaches its destination through
+# ``terminal_asset_id`` -> the asset's ``stored_in[]`` nodes, and a
+# stored-in node "is" a deployable either directly (kind "deployable")
+# or via its ``deployable_unit`` pointer.
+
+
+def deployable_signals_for_asset(asset: dict, nodes_by_id: dict) -> list:
+    """Collect ``default_deployed`` signals of deployables holding ``asset``.
+
+    ``asset`` is an ``arch-graph.json`` ``assets[]`` record and
+    ``nodes_by_id`` the graph's nodes keyed by id. Each ``stored_in[]``
+    entry resolves to a deployable node directly (``kind: "deployable"``)
+    or through a non-deployable node's ``deployable_unit`` pointer; only
+    nodes carrying a boolean ``default_deployed`` contribute -- absent
+    means "no deployment signal" (a unit with no compose deployment
+    declaration), never "deployed". Returns the collected booleans,
+    possibly empty.
+    """
+    signals: list = []
+    if not isinstance(asset, dict):
+        return signals
+    for node_id in asset.get("stored_in") or []:
+        node = nodes_by_id.get(node_id)
+        if not isinstance(node, dict):
+            continue
+        target = node
+        if node.get("kind") != "deployable":
+            target = nodes_by_id.get(node.get("deployable_unit") or "")
+        if not isinstance(target, dict) or target.get("kind") != "deployable":
+            continue
+        flag = target.get("default_deployed")
+        if isinstance(flag, bool):
+            signals.append(flag)
+    return signals
+
+
+def attack_path_default_deployed(attack_path: dict, graph: dict):
+    """Mechanical ``default_deployed`` value for an ``attack_paths[]`` entry.
+
+    Resolves the chain's ``terminal_asset_id`` through the arch-graph
+    asset's ``stored_in[]`` to the deployable nodes holding it:
+
+    - ``True``  -- at least one resolved deployable runs by default, so
+      the destination is live on a plain deploy.
+    - ``False`` -- every resolved deployable is off by default
+      (``replicas: 0`` / ``profiles:``), so the path's destination is
+      absent from a default deployment.
+    - ``None`` -- no signal exists: a null or dangling
+      ``terminal_asset_id``, or an asset stored only in nodes no
+      deployable signal covers. ``None`` is the honest "unknown" --
+      callers must never substitute a guessed default.
+
+    ``qa_consolidate_findings.py`` is the write site; the same function
+    backs ``validate_report.py``'s cross-check so the rule cannot drift
+    between producer and gate.
+    """
+    if not isinstance(attack_path, dict) or not isinstance(graph, dict):
+        return None
+    terminal = attack_path.get("terminal_asset_id")
+    if not terminal:
+        return None
+    nodes_by_id = {
+        n.get("id"): n for n in (graph.get("nodes") or [])
+        if isinstance(n, dict) and n.get("id")
+    }
+    asset = None
+    for a in graph.get("assets") or []:
+        if isinstance(a, dict) and a.get("id") == terminal:
+            asset = a
+            break
+    if not isinstance(asset, dict):
+        return None
+    signals = deployable_signals_for_asset(asset, nodes_by_id)
+    if not signals:
+        return None
+    return any(signals)
