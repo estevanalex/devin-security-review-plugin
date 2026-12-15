@@ -59,7 +59,13 @@ The disposition precedence is: explicit QA `supersedes` hint first, then
 the human baseline decision, then the deterministic successor match. Where
 a human decision and an inferred match coexist, the decision's
 `resolution_kind` wins and the candidate is recorded only as
-`inferred_successor` — the link is visible but not honored.
+`inferred_successor` — the link is visible but not honored. A `supersedes`
+hint that contradicts the register — naming an id still active in the
+current register or absent from the previous one — is dropped with a
+warning and stripped from the emitted field: a persisting finding whose
+pending placeholder remaps to the very prior id it named must not ship a
+self-loop, and two findings naming each other's prior ids must not ship a
+2-cycle.
 
 `delta_summary` reports the buckets separately (`retired`, `superseded`,
 `accepted_risk`, `false_positive`, `not_observed`); its `resolved` count

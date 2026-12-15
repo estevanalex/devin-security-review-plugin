@@ -926,6 +926,10 @@ def main() -> int:
     # matching: the adjudicated link outranks the conservative backstop.
     # Hints naming an id still active in the current register, or an id the
     # previous register never had, are contradictions -- warn and drop.
+    # Dropped hints are stripped from the emitted field too, not just
+    # ignored for disposition: a persisting finding remapped to the very
+    # prior id it "supersedes" would otherwise ship a self-loop (or a
+    # 2-cycle, when two findings name each other's prior ids).
     supersession_claims = {}  # prior_id -> successor finding
     for cur in findings:
         hints = cur.get("supersedes")
@@ -933,8 +937,9 @@ def main() -> int:
             hints = [hints]
         if not isinstance(hints, list):
             continue
-        for prior_id in hints:
-            prior_id = str(prior_id or "").strip()
+        kept_hints = []
+        for hint in hints:
+            prior_id = str(hint or "").strip()
             if not prior_id:
                 continue
             if prior_id in current_ids:
@@ -958,6 +963,14 @@ def main() -> int:
                 )
                 continue
             supersession_claims[prior_id] = cur
+            kept_hints.append(hint)
+        if len(kept_hints) != len(hints):
+            # The emitted field must carry only honored hints -- whatever the
+            # guard dropped would contradict the register it ships in.
+            if kept_hints:
+                cur["supersedes"] = kept_hints
+            else:
+                cur.pop("supersedes", None)
 
     resolved = []
     carried_forward = []
