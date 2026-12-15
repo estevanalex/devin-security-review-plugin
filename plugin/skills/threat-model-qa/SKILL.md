@@ -170,7 +170,8 @@ consolidated Threat Model section and findings register.
     must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
     `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
     `cheapest_break`.
-11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`:
+11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`
+    and seed `<output.manifest_file>`:
     ```
     python "<plugin_root>/scripts/qa_consolidate_findings.py" \
       --findings-aggregated "<findings_aggregated_path>" \
@@ -178,6 +179,7 @@ consolidated Threat Model section and findings register.
       --work-dir "<work_dir>" \
       --qa-decisions "<qa_decisions_path>" \
       --out-findings "<output.findings_file>" \
+      --out-manifest "<output.manifest_file>" \
       --repo "<repo_path>"
     ```
     The script prints a JSON summary to stdout with `findings_total`,
@@ -186,24 +188,26 @@ consolidated Threat Model section and findings register.
     plus `citation_errors` means evidence references do not resolve — repair
     them through `qa-decisions.json` rewrites and re-run, or proceed if a
     reference genuinely cannot be fixed (the downstream citation gate records
-    what remains).
-12. **Write `threat-model-manifest.json`** with the fields listed in
-    `agents/threat-model-qa-subagent.md`, including `attack_paths_candidates`,
-    `attack_paths_confirmed`, `controls_observed_count`, and
-    `blast_radius_shared_components`. Also read every per-group
+    what remains). The seeded manifest already carries the mechanical merge
+    of every group's `flow_checks[]` (union, `flow_id`s canonicalized to
+    `F<n>`) and `sweep_disposition[]` (`hits`/`none` outranking
+    `not-swept`/`not-applicable` per family).
+12. **Complete `threat-model-manifest.json`** — update the file the script
+    seeded with the fields listed in `agents/threat-model-qa-subagent.md`,
+    including `attack_paths_candidates`, `attack_paths_confirmed`,
+    `controls_observed_count`, and `blast_radius_shared_components`. Keep
+    every script-merged `flow_checks[]`/`sweep_disposition[]` row verbatim —
+    every security-category flow from `flows[]` must keep a row per
+    applicable property (`references/dfd/flow-property-checklist.md`), which
+    `validate_report.py` gates on; dropping or re-aliasing merged rows is a
+    defect, not a rewrite. Also read every per-group
     `threat-model-manifest.json` named in `group_manifest_paths` and write
     `candidates_processed`/`candidates_confirmed`/`candidates_rejected`/
     `candidates_unverified` as the **sum** across groups, `flows_used` as
     the **largest** single per-group value (not summed — a flow can feed
     findings in more than one group), and `rejected_candidates` as the
     bounded merge of every group's rejection records (class rollups kept,
-    `rejected_candidates_total` when trimmed). Merge `flow_checks[]` as the
-    **union** across groups — every security-category flow from `flows[]`
-    must have a row per applicable property
-    (`references/dfd/flow-property-checklist.md`), which
-    `validate_report.py` gates on — and `sweep_disposition[]` as the merge
-    of every group's records with `hits`/`none` winning over
-    `not-swept`/`not-applicable` for the same family. `scripts/validate_report.py`'s Step 6a
+    `rejected_candidates_total` when trimmed). `scripts/validate_report.py`'s Step 6a
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.

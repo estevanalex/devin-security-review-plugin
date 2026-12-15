@@ -92,8 +92,11 @@ Output contracts
   top-level `attack_paths[]` array, ready for `findings_state.py` to assign
   stable content-hash IDs.
 - Optional `threat-model-summary.md` and `threat-model-manifest.json`: only
-  written when requested. The QA subagent normally writes these itself after
-  reading the script's output.
+  written when requested. On multi-group runs the manifest additionally
+  carries the merged `flow_checks[]`/`sweep_disposition[]` records from
+  every `threat-groups/*/threat-model-manifest.json` (with `flow_id`
+  canonicalized); the QA subagent completes the manifest's remaining
+  fields and must keep the merged rows verbatim.
 - The script prints a JSON summary to stdout with counts the subagent can use
   in its handoff manifest.
 
@@ -112,6 +115,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import report_integrity  # noqa: E402
+
 
 CANONICAL_ACTOR_IDS = {
     "anon_internet",
@@ -123,6 +129,31 @@ CANONICAL_ACTOR_IDS = {
     "compromised_model",
     "network_adjacent",
 }
+
+
+# Manifest list fields the consolidated manifest carries upward from the
+# per-group manifests. Multi-group runs merge every
+# ``threat-groups/*/threat-model-manifest.json`` (defects D2/D10 — the QA
+# subagent's authored merge kept not happening); the single-group
+# ``--group-manifest`` fast path inherits the same keys. This set is the
+# single place the merge is defined — a later ticket adds
+# ``signal_disposition`` here without touching either path.
+MERGED_GROUP_LIST_KEYS = ("flow_checks", "sweep_disposition")
+
+# Scalar/record fields the single-group fast path additionally inherits
+# verbatim — on multi-group runs the QA subagent carries the same fields
+# into the manifest itself (summed candidates_*, largest flows_used, etc.).
+_GROUP_INHERIT_KEYS = (
+    "candidates_processed", "candidates_confirmed",
+    "candidates_rejected", "candidates_unverified", "flows_used",
+    "rejected_candidates", "coverage_gaps", "controls_observed_count",
+    "blast_radius_shared_components",
+)
+
+# sweep_disposition precedence for one family across groups: a checked
+# outcome outranks an unchecked one — a family some group actually swept
+# is not 'not-swept' just because another group skipped it.
+_SWEEP_CHECKED = {"hits", "none"}
 
 
 _TITLE_STOP = {
@@ -540,10 +571,83 @@ def _write_summary(findings: list, out_path: Path, frameworks_applied: list, fra
     out_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def _canonicalize_flow_ids(rows: list) -> list:
+    """Copy ``rows``, rewriting any ``flow_id`` to the canonical ``F<n>``
+    form. Group manifests emit descriptive aliases (``F1-password-login``)
+    that diverge from discovery's canonical ids — normalizing at merge
+    keeps the consolidated rows consistent with the rendered ``### Flow
+    Inventory by Category`` table and the validator's normalized set
+    (defect D3)."""
+    out = []
+    for row in rows:
+        if isinstance(row, dict) and "flow_id" in row:
+            row = dict(row)
+            row["flow_id"] = report_integrity.normalize_flow_id(row["flow_id"])
+        out.append(row)
+    return out
+
+
+def _merge_sweep_rows(rows: list) -> list:
+    """Apply the per-family sweep precedence to already-deduped ``rows``:
+    when any group checked a family (``hits``/``none``), unchecked records
+    for that family (``not-swept``/``not-applicable``) drop out — a family
+    some group actually swept is not 'not swept'. Families never checked
+    anywhere keep their records verbatim, ``not-swept`` included, because
+    that is the limitation the audit exists to disclose."""
+    by_family: dict[str, list] = {}
+    for row in rows:
+        fam = (str(row.get("family")).strip().lower()
+               if isinstance(row, dict) else "")
+        by_family.setdefault(fam, []).append(row)
+    out: list = []
+    for fam_rows in by_family.values():
+        checked = [r for r in fam_rows if isinstance(r, dict)
+                   and r.get("disposition") in _SWEEP_CHECKED]
+        out.extend(checked if checked else fam_rows)
+    return out
+
+
+def _merge_group_list_fields(work_dir: Path) -> dict:
+    """Union MERGED_GROUP_LIST_KEYS across the per-group manifests.
+
+    Reads ``<work_dir>/threat-groups/*/threat-model-manifest.json`` in
+    sorted order so the merge is deterministic regardless of group count.
+    Rows are copied, ``flow_id`` is canonicalized, identical rows
+    deduplicate (two groups can legitimately check the same flow), and
+    ``sweep_disposition`` gets the checked-over-unchecked family
+    precedence. Returns only keys with at least one merged row — an absent
+    key stays absent so the validator's missing-key warning still means
+    "the groups never emitted this".
+    """
+    merged: dict[str, list] = {k: [] for k in MERGED_GROUP_LIST_KEYS}
+    seen: dict[str, set] = {k: set() for k in MERGED_GROUP_LIST_KEYS}
+    groups_dir = work_dir / "threat-groups"
+    if groups_dir.is_dir():
+        for mpath in sorted(groups_dir.glob("*/threat-model-manifest.json")):
+            data = _load_json(mpath, "group manifest", required=False)
+            if not isinstance(data, dict):
+                continue
+            for key in MERGED_GROUP_LIST_KEYS:
+                rows = data.get(key)
+                if not isinstance(rows, list):
+                    continue
+                for row in _canonicalize_flow_ids(rows):
+                    sig = json.dumps(row, sort_keys=True, default=str)
+                    if sig in seen[key]:
+                        continue
+                    seen[key].add(sig)
+                    merged[key].append(row)
+    if merged.get("sweep_disposition"):
+        merged["sweep_disposition"] = _merge_sweep_rows(
+            merged["sweep_disposition"])
+    return {k: v for k, v in merged.items() if v}
+
+
 def _write_manifest(out_path: Path, findings: list, frameworks_applied: list, frameworks_not_applicable: list,
                     rejected: list, section_file: str, findings_file: str, summary_file: str,
                     attack_paths: list, correlated: list, attack_paths_rejected: list | None = None,
                     group_manifest: dict | None = None,
+                    merged_group_lists: dict | None = None,
                     deduplicated: int = 0) -> None:
     ap_rejected = attack_paths_rejected or []
     manifest = {
@@ -563,14 +667,23 @@ def _write_manifest(out_path: Path, findings: list, frameworks_applied: list, fr
     }
     # Single-group fast path: inherit the group's own adjudication counts so
     # the consolidated manifest keeps the candidates_* audit trail the QA
-    # subagent would normally carry over.
-    for key in ("candidates_processed", "candidates_confirmed",
-                "candidates_rejected", "candidates_unverified", "flows_used",
-                "rejected_candidates", "flow_checks", "sweep_disposition",
-                "coverage_gaps", "controls_observed_count",
-                "blast_radius_shared_components"):
-        if isinstance(group_manifest, dict) and key in group_manifest:
-            manifest[key] = group_manifest[key]
+    # subagent would normally carry over. The merged list fields inherit
+    # through the same path with flow_id canonicalized, matching what the
+    # multi-group merge produces.
+    if isinstance(group_manifest, dict):
+        for key in _GROUP_INHERIT_KEYS:
+            if key in group_manifest:
+                manifest[key] = group_manifest[key]
+        for key in MERGED_GROUP_LIST_KEYS:
+            if isinstance(group_manifest.get(key), list):
+                manifest[key] = _canonicalize_flow_ids(group_manifest[key])
+    # Multi-group path: the deterministic merge of every per-group manifest
+    # — the fields the QA subagent was instructed (and kept failing) to
+    # carry over by hand.
+    if isinstance(merged_group_lists, dict):
+        for key in MERGED_GROUP_LIST_KEYS:
+            if key not in manifest and merged_group_lists.get(key):
+                manifest[key] = merged_group_lists[key]
     out_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 
@@ -590,7 +703,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="optional per-group threat-model-manifest.json; its "
                          "candidates_*/flows_used counts are inherited into the "
                          "consolidated manifest (single-group fast path)")
-    ap.add_argument("--out-manifest", help="optional handoff manifest file")
+    ap.add_argument("--out-manifest", help="optional handoff manifest file; "
+                    "multi-group runs also merge flow_checks[]/"
+                    "sweep_disposition[] from "
+                    "threat-groups/*/threat-model-manifest.json into it")
     ap.add_argument("--repo",
                     help="optional target repo path; when given, the written "
                          "findings register is citation-validated against it "
@@ -809,6 +925,9 @@ def main(argv: list[str] | None = None) -> int:
                 group_manifest = _load_json(
                     Path(args.group_manifest).expanduser(),
                     "group manifest", required=False)
+            merged_lists = None
+            if group_manifest is None:
+                merged_lists = _merge_group_list_fields(work_dir)
             _write_manifest(out_manifest_path, out_findings, frameworks_applied, frameworks_not_applicable,
                             rejected_records + (decisions.get("rejected_findings") or []),
                             str(out_summary_path) if out_summary_path else "",
@@ -816,6 +935,7 @@ def main(argv: list[str] | None = None) -> int:
                             str(out_summary_path) if out_summary_path else "",
                             attack_paths, correlated, attack_paths_rejected,
                             group_manifest=group_manifest,
+                            merged_group_lists=merged_lists,
                             deduplicated=merged_exact)
     except OSError as exc:
         return _die(f"cannot write outputs: {exc}")
