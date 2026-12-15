@@ -609,10 +609,13 @@ def test_remediate_authority_table_and_notes_channel() -> None:
         policy_text = json.dumps(action.get("policy"))
         assert "findings-delta.json" in policy_text, action["policy"]
         sources = action.get("authoritative_sources") or []
-        files = {s["file"] for s in sources}
-        assert str(work_dir / "findings-delta.json") in files, sources
-        assert str(work_dir / "findings.json") in files, sources
-        assert str(work_dir / "arch-graph.json") in files, sources
+        # The driver resolves --work-dir, so compare resolved paths — a
+        # tempdir under an 8.3 name (CI's RUNNER~1) would otherwise differ.
+        files = {str(Path(s["file"]).resolve()) for s in sources}
+        assert str((work_dir / "findings-delta.json").resolve()) in files, \
+            sources
+        assert str((work_dir / "findings.json").resolve()) in files, sources
+        assert str((work_dir / "arch-graph.json").resolve()) in files, sources
         assert "notes_for_appendix" in action["then"], action["then"]
 
         data = json.dumps({
