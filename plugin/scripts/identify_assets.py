@@ -18,7 +18,12 @@ Assets are assembled in priority order:
 4. `data_store_asset_map` from the discovery manifest supplies per-store data
    classes to the fallback inference.
 5. Any remaining `data_store` / `queue` / `external_service` / `secret` node gets
-   a deterministic fallback asset inferred from its edges and kind.
+   a deterministic fallback asset inferred from its edges and kind. A
+   `component` / `deployable` node that is the target of a `deploy`/`write`
+   edge carrying public-class data is a **public publishing surface** (a
+   Pages/docs/SaaS-hosted surface) and likewise gets a fallback asset — so an
+   attack path terminating on published content has a `terminal_asset_id`
+   to bind (run-b768cb84 defect D6).
 """
 
 import argparse
@@ -125,6 +130,25 @@ def regulated_by_for(dclasses: list[str]) -> list[str]:
 
 ASSET_LOCATION_KINDS = {"data_store", "queue", "external_service", "secret"}
 
+# Kinds a declared asset's `stored_in` may anchor to: beyond the store kinds
+# above, a public publishing surface is legitimately a `component` or
+# `deployable` node (e.g. the docs site the pipeline publishes to) — the
+# anchor restriction lives in the fuzzy-match side, since an exact node `id`
+# in `stored_in` resolves regardless of kind.
+DECLARED_ASSET_ANCHOR_KINDS = ASSET_LOCATION_KINDS | {"component", "deployable"}
+
+# A component/deployable node becomes a publishing surface when it is the
+# target of a deploy/write edge carrying public-class data (CI pushing a
+# Pages/docs/static site, or publishing content to a hosted surface).
+PUBLISHING_SURFACE_KINDS = {"component", "deployable"}
+_PUBLISH_EDGE_KINDS = {"deploy", "write"}
+
+PUBLISHING_SURFACE_WORST_CASE = (
+    "Tampering with publicly served content — defacement or injection of "
+    "attacker-controlled content reaches every reader of the published "
+    "surface."
+)
+
 
 def clean_name_from_id(node_id: str) -> str:
     s = re.sub(r"^(datastore|data_store|queue|external_service|secret|tool|pkg):", "", node_id)
@@ -179,8 +203,13 @@ def normalize_store_name(name: str) -> str:
     return name.strip()
 
 
-def match_store_name(name: str, nodes: list[dict]) -> str | None:
-    """Fuzzy-match a human-readable store name to a graph node ID."""
+def match_store_name(name: str, nodes: list[dict],
+                     kinds: set[str] = ASSET_LOCATION_KINDS) -> str | None:
+    """Fuzzy-match a human-readable store name to a graph node ID.
+
+    `kinds` restricts which node kinds count as anchors -- the default is the
+    data-store set; declared assets (`stored_in`) widen it to include the
+    component/deployable nodes that can host a public publishing surface."""
     norm_store = normalize_store_name(name)
     store_tokens = set(norm_store.split())
     if not store_tokens:
@@ -188,7 +217,7 @@ def match_store_name(name: str, nodes: list[dict]) -> str | None:
     best_node = None
     best_score = 0
     for node in nodes:
-        if node.get("kind") not in {"data_store", "queue", "external_service", "secret"}:
+        if node.get("kind") not in kinds:
             continue
         node_id = node.get("id", "")
         node_name = node.get("name") or node_id
@@ -241,7 +270,8 @@ def match_asset_stored_in(stored_in: list, nodes: list[dict]) -> list[str] | Non
         if s in node_index:
             resolved.append(s)
             continue
-        matched = match_store_name(str(s), nodes)
+        matched = match_store_name(
+            str(s), nodes, kinds=DECLARED_ASSET_ANCHOR_KINDS)
         if matched:
             resolved.append(matched)
         else:
@@ -278,6 +308,24 @@ def build_declared_asset(declared: dict, stored_in: list[str], nodes: list[dict]
     return asset
 
 
+def is_publishing_surface(node: dict, edges: list[dict]) -> bool:
+    """A component/deployable node that is the target of a deploy/write edge
+    carrying public-class data -- CI pushing a Pages/docs/static site or other
+    hosted public content. Its published content is a bindable asset."""
+    if node.get("kind") not in PUBLISHING_SURFACE_KINDS:
+        return False
+    node_id = node.get("id")
+    for edge in edges:
+        if not isinstance(edge, dict):
+            continue
+        if edge.get("to") != node_id or edge.get("kind") not in _PUBLISH_EDGE_KINDS:
+            continue
+        if any(normalize_data_class(dc) == "public / non-sensitive"
+               for dc in (edge.get("data_classes") or [])):
+            return True
+    return False
+
+
 def build_asset(
     node: dict,
     edges: list[dict],
@@ -285,6 +333,7 @@ def build_asset(
     context_data_classes: list[str],
     source_promotion: bool,
     proposed_data_classes: list[str] | None = None,
+    publishing_surface: bool = False,
 ) -> dict:
     node_id = node.get("id")
     kind = node.get("kind")
@@ -321,6 +370,11 @@ def build_asset(
         "regulated_by": regulated_by_for(dclasses),
         "source": "inferred",
     }
+
+    if publishing_surface:
+        # The salient risk on a publishing surface is integrity (defacement /
+        # injected content), not disclosure of the public class itself.
+        asset["worst_case"] = PUBLISHING_SURFACE_WORST_CASE
 
     if source_promotion and context_data_classes and dclasses:
         norm_ctx = {normalize_data_class(dc) for dc in context_data_classes}
@@ -376,6 +430,7 @@ def identify_assets(
         "confirmed_context": 0,
         "criticality_propagated": 0,
         "criticality_invalid": [],
+        "publishing_surface_assets": 0,
     }
 
     # 2. Human-confirmed context assets win.
@@ -438,9 +493,11 @@ def identify_assets(
                     normalize_data_class(dc) for dc in (entry.get("data_classes") or [])
                 ]
 
-    # 5. Fallback inference for uncovered location nodes.
+    # 5. Fallback inference for uncovered location nodes -- and for the
+    #    component/deployable nodes that are public publishing surfaces.
     for node in nodes:
-        if node.get("kind") not in ASSET_LOCATION_KINDS:
+        publishing = is_publishing_surface(node, edges)
+        if node.get("kind") not in ASSET_LOCATION_KINDS and not publishing:
             continue
         stats["candidates"] += 1
         node_id = node.get("id")
@@ -452,6 +509,7 @@ def identify_assets(
         asset = build_asset(
             node, edges, discovery_store_match, context_data_classes, source_promotion,
             proposed_data_classes=proposed,
+            publishing_surface=publishing,
         )
 
         if asset["id"] in existing_assets:
@@ -463,6 +521,9 @@ def identify_assets(
 
         if asset["source"] == "confirmed_context":
             stats["confirmed_context"] += 1
+
+        if publishing:
+            stats["publishing_surface_assets"] += 1
 
         existing_assets[asset["id"]] = asset
         covered_node_ids.add(node_id)

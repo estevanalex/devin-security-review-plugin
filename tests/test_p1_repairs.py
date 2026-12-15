@@ -64,6 +64,37 @@ TABLE_EMPTY = """| ID | Status | Component | Category | Defect Class | Actor | F
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 """
 
+# Minimal contract-conformant discovery section pair — verify_manifest.py's
+# post-discovery contract checks (spec #87) require these headings/tables.
+_DISCOVERY_SECTION = """## Architecture Discovery
+
+### Component and Technology Inventory
+
+| Component | Surface | Type and Technology | Evidence |
+|---|---|---|---|
+| API | public HTTP API | FastAPI | `src/main.py:1` |
+
+### Secrets and Credentials
+### Deployment and Configuration Plane
+### High-level Component and Trust-boundary Diagram
+### Layered Technology and Dependency Architecture
+### Tenancy Model
+
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+|---|---|---|---|
+| db | tenant_id | none found | — |
+
+### Data Classification and Handling
+### Evidence Log — Architecture Discovery
+"""
+
+_DFD_SECTION = """## Data Flow Diagrams
+
+### Flow Inventory by Category
+### Trust-boundary Assessment
+### Evidence Log — Data Flow Diagrams
+"""
+
 TABLE_TWO_ROWS = TABLE_EMPTY + (
     "| SR-PENDING-g1-aaaa | New | comp-a | S | missing-tenant-predicate | anon_internet | **T1.** | d. | `a.py:1` | High | High | **High** | fix | S |\n"
     "| SR-PENDING-g1-bbbb | New | comp-a | T | x | anon_internet | **T2.** | d. | `b.py:2` | Medium | Medium | Medium | fix | S |\n"
@@ -378,7 +409,8 @@ def test_verify_manifest_repairs_aliases_and_model():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         section = tmp / "discovery-summary.md"
-        section.write_text("# Discovery\n", encoding="utf-8")
+        section.write_text(_DISCOVERY_SECTION, encoding="utf-8")
+        (tmp / "dfd-summary.md").write_text(_DFD_SECTION, encoding="utf-8")
         manifest = tmp / "discovery-manifest.json"
         manifest.write_text(json.dumps({
             "section_file": str(section),
@@ -388,8 +420,11 @@ def test_verify_manifest_repairs_aliases_and_model():
                        "data_classification": "pii"},
                       {"name": "flow with no id"}],
             "security_finding_candidates": [
-                {"id": "DC-1", "title": "t", "verification_question": "q?"},
-                {"title": "candidate with no id"}],
+                {"id": "DC-1", "title": "t", "verification_question": "q?",
+                 "confidence": "confirmed"},
+                {"title": "candidate with no id",
+                 "verification_question": "q2?",
+                 "confidence": "inferred"}],
         }), encoding="utf-8")
         proc = _run_script("verify_manifest.py",
                            ["--section", section, "--manifest", manifest,

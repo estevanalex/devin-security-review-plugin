@@ -131,12 +131,12 @@ near-identical "tenant isolation" paragraphs reads as repetitive and buries the
 one store that actually has a problem among several that don't. Fixed
 columns:
 
-`| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |`
+`| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
 
 - **Data Store** — the engine/instance, matching its row in the Component and
   Technology Inventory.
 - **Isolation Mechanism** — the discriminator and how it reaches the query, cited.
-- **Tenant Isolation Result** — the full citation and method exactly as the
+- **Negative Test Result** — the full citation and method exactly as the
   bold-paragraph examples below show; only the column, not the level of
   detail, changes.
 - **Finding** — always `—` when you write this. You run at Step 1, before
@@ -150,22 +150,22 @@ columns:
 ### If unscoped paths were found
 
 Cite the location, state which store, why scoping is absent, and whether it
-is reachable by a tenant-level caller, in the **Tenant Isolation Result** cell:
+is reachable by a tenant-level caller, in the **Negative Test Result** cell:
 
 ```markdown
-| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`sales`) | `tenant_id` column, filtered in the ORM's default scope (`InvoiceRepository.cs:36`) | Unscoped: `src/jobs/NightlyExport.cs:47` queries `sales.invoices` filtered only on `created_at`, no `tenant_id` predicate (`lib/Infra/InvoiceRepository.cs:212`); the result set is written to a per-tenant export location determined by `job.TenantId` (`NightlyExport.cs:63`), so one tenant's export can include another's invoices. Contrast the correctly-scoped read path at `InvoiceRepository.cs:88`. | — |
 ```
 
 ### If none were found
 
-Say so explicitly in the **Tenant Isolation Result** cell — the contract requires the
+Say so explicitly in the **Negative Test Result** cell — the contract requires the
 positive statement, and silence is ambiguous. But state the method, so the
 reader can judge the strength of the claim:
 
 ```markdown
-| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
 |---|---|---|---|
 | PostgreSQL (`orders`) | `entity_id`/`application_subscription_id` columns, filtered in every repository method (`OrderRepository.cs:71`) | No unscoped access path identified. All 34 data-access call sites in `lib/*.Infrastructure/` include both predicates (representative: `OrderRepository.cs:71`, `InvoiceRepository.cs:88`, `ContactRepository.cs:54`). Checked additionally: 6 background jobs (`src/jobs/`), 2 export paths, all `IMemoryCache` key constructions (`CacheKeys.cs:12-40`, all tenant-prefixed), and raw-SQL usage (no `FromSqlRaw` occurrences). Not checked: git history, generated migration code. | — |
 ```
