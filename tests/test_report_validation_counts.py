@@ -8,9 +8,10 @@ Asserts:
    utf-8-misread-as-cp1252 mojibake (``â€``-family sequences) in place while
    leaving legitimate non-ASCII prose — accented Latin, typographic
    punctuation, CJK — byte-for-byte unchanged.
-2. ``persist_subagent_output`` repairs mojibake when persisting recovered
-   ``<file>`` blocks and manifest values — the subagent-output persistence
-   boundary.
+2. ``persist_subagent_output`` repairs mojibake and masks secret-shaped
+   spans when persisting recovered prose ``<file>`` blocks (``.md``) —
+   the subagent-output persistence boundary — while JSON ``<file>``
+   artifacts stay verbatim for citation-quote fidelity.
 3. ``assemble_report.normalise`` repairs mojibake at report assembly and
    ``finalize_report._repair_workdir_prose`` repairs .work prose files and
    manifest string fields before coverage fragments render — while
@@ -167,6 +168,62 @@ def test_persist_repairs_mojibake(tmp: Path) -> list[str]:
     manifest = json.loads(manifest_out.read_text(encoding="utf-8"))
     if "â€" in json.dumps(manifest, ensure_ascii=False):
         failures.append(f"persisted manifest still carries mojibake: {manifest!r}")
+    return failures
+
+
+def test_persist_masks_md_secrets(tmp: Path) -> list[str]:
+    """D18/D1: secret-shaped spans are masked at the prose `.md` write
+    boundary; JSON artifacts stay verbatim for citation-quote fidelity."""
+    failures = []
+    work = tmp / "work"
+    work.mkdir()
+    section = work / "discovery-summary.md"
+    sidecar = work / "evidence.json"
+    source = tmp / "raw.txt"
+    secret_row = ("| 4 | `.env.example:57` | `BOOTSTRAP_ADMIN_PASSWORD="
+                  "ChangeMe123!` | live |")
+    source.write_text(
+        '<file path="' + str(section) + '">\n'
+        "## Secrets\n\n"
+        "| # | Location | Value | Note |\n|---|---|---|---|\n"
+        + secret_row + "\n"
+        "</file>\n"
+        '<file path="' + str(sidecar) + '">\n'
+        '{"quote": "BOOTSTRAP_ADMIN_PASSWORD=ChangeMe123!"}\n'
+        "</file>\n",
+        encoding="utf-8")
+    rc = pso.main(["--work-dir", str(work), "--source", str(source)])
+    if rc != 0:
+        failures.append(f"persist_subagent_output rc={rc}")
+        return failures
+
+    text = section.read_text(encoding="utf-8")
+    if "ChangeMe123!" in text:
+        failures.append(f"persisted .md still carries the raw secret: {text!r}")
+    if "<redacted:ado_password>" not in text:
+        failures.append(f"persisted .md not masked: {text!r}")
+    masked_row = next(l for l in text.splitlines()
+                      if l.startswith("| 4 |"))
+    if masked_row.count("|") != secret_row.count("|"):
+        failures.append(
+            f"masking broke the table row: {masked_row!r} "
+            f"(want {secret_row.count('|')} pipes)")
+
+    # JSON is citation-verified — its strings must stay byte-for-byte.
+    json_text = sidecar.read_text(encoding="utf-8")
+    if "ChangeMe123!" not in json_text:
+        failures.append(f"persisted JSON was masked: {json_text!r}")
+
+    # Re-persisting already-masked prose is a no-op (mask_text idempotence).
+    source2 = tmp / "raw2.txt"
+    source2.write_text(
+        '<file path="' + str(section) + '">\n' + text + "\n</file>\n",
+        encoding="utf-8")
+    rc = pso.main(["--work-dir", str(work), "--source", str(source2)])
+    if rc != 0:
+        failures.append(f"persist_subagent_output rc={rc} (second pass)")
+    elif section.read_text(encoding="utf-8") != text:
+        failures.append("re-persisting masked prose changed the file")
     return failures
 
 
@@ -597,6 +654,8 @@ def main() -> int:
         failures += test_mojibake_repair_roundtrip(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_persist_repairs_mojibake(Path(td))
+    with tempfile.TemporaryDirectory() as td:
+        failures += test_persist_masks_md_secrets(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_assembly_and_workdir_repair(Path(td))
     with tempfile.TemporaryDirectory() as td:

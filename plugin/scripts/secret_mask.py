@@ -51,13 +51,21 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._-]{20,}\b"), "medium"),
     ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/=]{16,}\b"), "medium"),
     ("connection_string_with_password", re.compile(r"(?i)(?:mongodb|postgres|postgresql|mysql|redis|amqp|amqps)://[^/\s\"']*:[^/\s\"'@]*@[^/\s\"']+"), "high"),
-    ("ado_password", re.compile(r"(?i)(?:Password|Pwd)\s*=\s*[^;\"'\s]{3,}"), "medium"),
+    # `` ` `` ``|`` ``<`` ``>`` are excluded from the value class: a value must
+    # not eat a closing code-span backtick or a table/HTML delimiter, and
+    # ``Password=<redacted:…>`` can then never re-arm the pattern (D1).
+    ("ado_password", re.compile(r"(?i)(?:Password|Pwd)\s*=\s*[^;\"'\s`|<>]{3,}"), "medium"),
     ("azure_account_key", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/=]{40,}"), "high"),
     ("shared_access_key", re.compile(r"(?i)SharedAccessKey="), "high"),
     ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "medium"),
 ]
 
 REDACTED = "<redacted:{}>"
+
+# An already-masked span. ``mask_text`` never rewrites a match that overlaps
+# one of these, so masking is a fixed point — safe to run over prose that was
+# partially masked by an earlier pass (e.g. ``Password=<redacted:…>``).
+_REDACTED_SPAN_RE = re.compile(r"<redacted:[^>]*>")
 
 
 def mask_value(value: str, keep: int = 4) -> str:
@@ -82,14 +90,29 @@ def mask_text(text: str) -> str:
 
     Applied to report prose, SARIF messages and SBOM descriptions — the
     surfaces a reproduced secret value could leak through. Ordering is the
-    table order above; later patterns can still match inside an already
-    redacted span only if the marker itself is secret-shaped (it is not).
+    table order above; a match that overlaps an existing ``<redacted:*>``
+    span is left untouched, so ``mask_text(mask_text(x)) == mask_text(x)``
+    even for text a previous pass already masked (``Password=<redacted:…>``
+    would otherwise re-arm the assignment patterns).
     """
     if not text:
         return text
     out = text
     for kind, pattern, _confidence in SECRET_PATTERNS:
-        out = pattern.sub(REDACTED.format(kind), out)
+        spans = [m.span() for m in _REDACTED_SPAN_RE.finditer(out)]
+        if not spans:
+            out = pattern.sub(REDACTED.format(kind), out)
+            continue
+
+        def _replace(m: re.Match, _kind: str = kind,
+                     _spans: list = spans) -> str:
+            start, end = m.span()
+            for s, e in _spans:
+                if start < e and s < end:
+                    return m.group(0)
+            return REDACTED.format(_kind)
+
+        out = pattern.sub(_replace, out)
     return out
 
 
