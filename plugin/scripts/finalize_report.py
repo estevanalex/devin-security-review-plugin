@@ -661,17 +661,25 @@ def _reconcile_register_cells(section_path: Path, findings_path: Path) -> int:
     return rewrites
 
 
-def _assurance_fragments(work_dir: Path) -> list[str]:
+def _assurance_fragments(work_dir: Path,
+                         findings_path: Path | None = None) -> list[str]:
     """Mechanical coverage accounting for Coverage and Limitations.
 
-    Renders three facts the report must state and must not let prose invent:
+    Renders five facts the report must state and must not let prose invent:
 
     - **Control ledger** -- counts of arch-graph controls[] by status, with
       falsification state for the enforced claim.
     - **Sweep disposition** -- per-family hits / swept-none / not-swept roll-up
       from the manifests' sweep_disposition[] records.
     - **Flow checklist outcome** -- security-category flows and their
-      flow_checks[] dispositions, naming violated/not-checked rows.
+      flow_checks[] dispositions, naming violated/not-checked rows. Flow ids
+      are canonicalized (``F1-password-login`` -> ``F1``) so the count agrees
+      with validate_report.py's normalized set (defect D3).
+    - **Inferred findings** -- how many register findings remain
+      `Inferred, not confirmed`; counted from the findings register, with the
+      manifest's ``inferred_findings`` as fallback (defect D15).
+    - **Citation verification** -- the manifest's ``citations_verified`` /
+      ``citations_unsupported`` counts (defect D15).
     """
     fragments: list[str] = []
     work = work_dir
@@ -743,8 +751,14 @@ def _assurance_fragments(work_dir: Path) -> list[str]:
         # -- Flow checklist outcome -------------------------------------------
         checks = manifest.get("flow_checks")
         if isinstance(checks, list) and checks:
-            flows = sorted({r.get("flow_id") for r in checks
-                            if isinstance(r, dict) and r.get("flow_id")})
+            # Canonicalize ids so the stated count equals the validator's
+            # normalized set — group-emitted aliases like 'F1-oidc-sso' would
+            # otherwise inflate the distinct-flow count (defect D3).
+            flows = sorted({
+                report_integrity.normalize_flow_id(r.get("flow_id"))
+                for r in checks
+                if isinstance(r, dict) and r.get("flow_id")
+            })
             violated = [
                 r for r in checks if isinstance(r, dict)
                 and r.get("disposition") == "violated"
@@ -758,20 +772,79 @@ def _assurance_fragments(work_dir: Path) -> list[str]:
                     "rows).")
             if violated:
                 line += (" Violated properties: " + "; ".join(
-                    f"`{r.get('flow_id')}` `{r.get('property')}`"
+                    f"`{report_integrity.normalize_flow_id(r.get('flow_id'))}` "
+                    f"`{r.get('property')}`"
                     + (f" → `{r.get('finding_id')}`" if r.get("finding_id") else "")
                     for r in violated[:12]) + ".")
             if unchecked:
                 line += (" Properties recorded **not-checked** (limitations, "
                          "not clean coverage): " + "; ".join(
-                    f"`{r.get('flow_id')}` `{r.get('property')}`"
+                    f"`{report_integrity.normalize_flow_id(r.get('flow_id'))}` "
+                    f"`{r.get('property')}`"
                     for r in unchecked[:12]) + ".")
             fragments.append(line)
+
+        # -- Inferred findings + citation verification (defect D15) -----------
+        # Counts a report-qa or orchestrator hand-authored "N finding(s) left
+        # Inferred" / "N citations unsupported" sentence can silently drift
+        # from; the register and manifest are the only honest sources.
+        inferred_n: int | None = None
+        inferred_ids: list[str] = []
+        reg_path = findings_path or (work / "findings.json")
+        try:
+            fdoc = json.loads(reg_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            fdoc = None
+        if isinstance(fdoc, dict):
+            inferred_ids = [
+                str(f.get("id")) for f in (fdoc.get("findings") or [])
+                if isinstance(f, dict) and f.get("inferred")
+            ]
+            inferred_n = len(inferred_ids)
+        if inferred_n is None:
+            man_inferred = manifest.get("inferred_findings")
+            if isinstance(man_inferred, list):
+                inferred_ids = [str(i) for i in man_inferred]
+                inferred_n = len(inferred_ids)
+            elif isinstance(man_inferred, int) \
+                    and not isinstance(man_inferred, bool):
+                inferred_n = man_inferred
+        if inferred_n is not None:
+            noun = "finding" if inferred_n == 1 else "findings"
+            line = (
+                f"**Inferred findings.** {inferred_n} {noun} in the register "
+                "remain(s) `Inferred, not confirmed` — each rests on an "
+                "assumption the repository could not settle, so the count is "
+                "rendered from the register, not authored prose."
+            )
+            if inferred_ids:
+                shown = ", ".join(f"`{i}`" for i in inferred_ids[:8])
+                more = (f" (+{inferred_n - 8} more)" if inferred_n > 8 else "")
+                line += f" {shown}{more}."
+            fragments.append(line)
+
+        cv = manifest.get("citations_verified")
+        cu = manifest.get("citations_unsupported")
+        cv_n = cv if isinstance(cv, int) and not isinstance(cv, bool) else None
+        cu_n = cu if isinstance(cu, int) and not isinstance(cu, bool) else None
+        if cv_n is not None or cu_n is not None:
+            parts = []
+            if cv_n is not None:
+                parts.append(f"{cv_n} citation(s) verified")
+            if cu_n is not None:
+                parts.append(f"{cu_n} unsupported")
+            tail = (" An unsupported citation is a gate-level defect — a "
+                    "nonzero count here means remediation left it disclosed, "
+                    "not resolved." if cu_n else "")
+            fragments.append(
+                "**Citation verification.** Threat Model QA recorded "
+                + " and ".join(parts) + "." + tail)
 
     return fragments
 
 
-def _insert_assurance_accounting(appendix_path: Path, work_dir: Path) -> bool:
+def _insert_assurance_accounting(appendix_path: Path, work_dir: Path,
+                                 findings_path: Path | None = None) -> bool:
     """Insert or refresh the mechanical coverage accounting at the end of
     ``### Coverage and Limitations`` -- same idempotent-refresh discipline as
     the telemetry and coverage-facts inserts."""
@@ -786,12 +859,13 @@ def _insert_assurance_accounting(appendix_path: Path, work_dir: Path) -> bool:
     next_head = re.search(r"\n(?=#{2,3}\s)", original[start:])
     end = len(original) if not next_head else start + next_head.start()
 
-    fragments = _assurance_fragments(work_dir)
+    fragments = _assurance_fragments(work_dir, findings_path)
     if not fragments:
         return True
 
     anchors = ("**Control assurance.**", "**Defect-family sweep.**",
-               "**Flow property checklist.**")
+               "**Flow property checklist.**", "**Inferred findings.**",
+               "**Citation verification.**")
     kept = [
         line for line in original[start:end].split("\n")
         if not any(line.lstrip().startswith(a) for a in anchors)
@@ -1205,9 +1279,10 @@ def main(argv: list[str] | None = None) -> int:
     _insert_coverage_facts(work_dir / "appendix.md", work_dir, findings)
 
     # 4d. Mechanical coverage accounting — control ledger, defect-family
-    # sweep disposition, flow-checklist outcome — read from the manifests
+    # sweep disposition, flow-checklist outcome, inferred-findings count,
+    # citation-verification counts — read from the manifests and register
     # at assembly so the disclosure is data, not authored prose.
-    _insert_assurance_accounting(work_dir / "appendix.md", work_dir)
+    _insert_assurance_accounting(work_dir / "appendix.md", work_dir, findings)
 
     # 4e. Regenerate the Trust-boundary Assessment header's stated counts
     # from the rendered boundary table (ticket #71) -- a header whose class
