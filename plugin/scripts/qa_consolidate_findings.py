@@ -61,11 +61,17 @@ Input contracts
       {
         "id": "AP-PENDING-abcde",
         "actor": "tenant_user",
-        "steps": [{"finding_id": "SR-PENDING-...", "description": "...", "evidence": []}],
+        "steps": [{"finding_id": "SR-PENDING-...", "description": "...",
+                   "risk_rating": "Medium", "evidence": []}],
         "terminal_asset_id": "asset:...",
         "terminal_data_class": null,
         "blast_radius": {"description": "...", "affected_deployable_units": []},
         "cheapest_break": {"step_finding_id": "SR-PENDING-...", "recommendation": "..."},
+        "preconditions": ["what must hold for the chain to be viable"],
+        "attack_technique": {"framework": "MITRE-ATTACK", "id": "T1552.001"},
+        "risk_rating": "High",
+        "detection": {"description": "...", "at_step_finding_id": "SR-PENDING-..."},
+        "default_deployed": true,
         "confirmed": true
       }
     ],
@@ -82,6 +88,14 @@ Input contracts
       }
     ]
   }
+
+The attack-path card fields (`preconditions`, `attack_technique`, per-step
+and chain `risk_rating`, `detection`) are optional authored judgment;
+`default_deployed` is the exception -- wherever the terminal asset
+resolves to deployable node(s) carrying the flag, this script writes it
+mechanically from the graph and the signal wins over any authored value.
+`detection.at_step_finding_id` is remapped like
+`cheapest_break.step_finding_id`.
 
 When `--qa-decisions` is absent, no findings are dropped or rewritten; the
 script only normalizes pending IDs and ensures required fields are present.
@@ -481,6 +495,13 @@ def _remap_attack_paths(attack_paths: list, id_map: dict) -> list:
             old = cheapest.get("step_finding_id")
             if old and old in id_map:
                 cheapest["step_finding_id"] = id_map[old]
+        # detection.at_step_finding_id cites a step finding the same way
+        # cheapest_break.step_finding_id does -- same remap discipline.
+        detection = ap.get("detection")
+        if isinstance(detection, dict):
+            old = detection.get("at_step_finding_id")
+            if old and old in id_map:
+                detection["at_step_finding_id"] = id_map[old]
         # Ensure confirmed is true for final output; the QA subagent should set this,
         # but make it deterministic if absent.
         ap.setdefault("confirmed", True)
@@ -888,6 +909,15 @@ def main(argv: list[str] | None = None) -> int:
                   f"terminal_asset_id={terminal!r} (not in arch-graph "
                   "assets[])", file=sys.stderr)
             ap["terminal_asset_id"] = None
+        # `default_deployed` is a mechanical read of the deployable-unit
+        # signal (spec #88 item 4), not an authored judgment: wherever the
+        # terminal resolves to deployable node(s) carrying the flag, the
+        # signal wins over whatever qa-decisions.json carried. No signal
+        # means the field keeps its authored value or stays absent -- an
+        # honest "unknown", never a guessed default.
+        signal = report_integrity.attack_path_default_deployed(ap, graph)
+        if signal is not None:
+            ap["default_deployed"] = signal
     attack_paths_rejected = [
         r for r in (decisions.get("attack_paths_rejected") or []) if isinstance(r, dict)
     ]

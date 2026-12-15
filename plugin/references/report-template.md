@@ -161,8 +161,11 @@ agents/discovery-subagent.md DFD rule D8. -->
 ### Attack Paths
 <!-- One subsection per confirmed attack path: actor, numbered
 steps citing finding IDs, terminal asset (or terminal data class, when no
-arch-graph.json asset models the destination), blast radius, and cheapest
-break. Confirmed paths are identified by the threat-model QA subagent while
+arch-graph.json asset models the destination), blast radius, cheapest
+break, and the card fields the chain record carries -- preconditions,
+attack technique, per-step and chain rating, detection point, and the
+mechanically-derived default-deployment flag. Confirmed paths are
+identified by the threat-model QA subagent while
 correlating findings against the code -- there is no deterministic
 candidate walk (retired; see decisions.md). A run with zero confirmed
 attack paths is a legitimate "None identified" outcome -- say so
@@ -402,6 +405,17 @@ candidate count is an audit-trail defect. Rejecting a chain rejects the
 of a rejected chain must still be accounted for — either a surviving finding
 ID or a stated not-a-defect reason — and the rejection line states that
 accounting where it is not obvious from the register.
+
+Where the chain record carries them (`attack_paths[]` card fields —
+`references/findings-schema.json`), the subsection also states the chain's
+**preconditions** (what must hold for the path to be viable), the **attack
+technique** (a bundled-corpus ATT&CK/ATLAS technique id with its name), the
+chain's own **risk rating** and a rating on each step (the combination may
+outscore every step), the **detection point** (where the walk surfaces in
+telemetry, naming the step it lands on), and **default deployment** — the
+`default_deployed` flag `qa_consolidate_findings.py` derives mechanically
+from the terminal asset's deployable signal: `yes`/`no` when a signal
+resolved, "no deployment signal" when it did not.
 
 Each `#### AP-<id>` subsection gets a `flowchart LR` diagram of its chain,
 injected under the heading at assembly time by `render_attack_paths.py` —

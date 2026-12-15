@@ -500,7 +500,13 @@ above any individual step's own rating (rule 8,
 chain's own risk. Emit an `attack_paths[]` array of confirmed chains using
 `AP-PENDING-<random>` ID placeholders, and `terminal_data_class` (with
 `terminal_asset_id` null) for a chain whose destination has no corresponding
-`arch-graph.json` asset. Write `### Attack Paths` honestly: "None identified"
+`arch-graph.json` asset. Each confirmed chain also carries the card fields
+where the analysis supports them — `preconditions[]`, `attack_technique`
+(`{{"framework", "id"}}` — a technique id from the bundled ATT&CK/ATLAS
+corpus), `risk_rating` on the chain and each step, and `detection`
+(`{{"description", "at_step_finding_id"}}`); `default_deployed` is filled
+mechanically from the deployable-unit signal, never authored. Write
+`### Attack Paths` honestly: "None identified"
 means you looked and confirmed nothing — and list each rejected candidate with
 its one-line reason beneath it. `qa-decisions.json` must carry the same list
 as `attack_paths_rejected[]` (`{{"summary", "reason"}}` per chain).
