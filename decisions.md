@@ -1948,6 +1948,47 @@ surface).
   report exists. Every hit warns plus adds a `scope_notes` line (the
   report's Scope and Context discloses it); nothing fails.
 
+### 54. Spec #88 Phase 1 — deployable-unit graph wiring, compose deployment signals, edge annotations (ticket #98)
+
+Phase 1 of the diagram-proposal pipeline (schema + data), three parts:
+
+- **`deployable-units.json` wires into `arch-graph.json`.** `sec_review.py`
+  Step 0c now runs `derive_units.py` *before* `scout_repo.py`; scout loads
+  the units file (`--deployable-units`, defaulting to the work-dir copy)
+  and emits one `kind: "deployable"` node per unit — the schema enum value
+  that was dead until now — carrying `internet_facing_hint` and the new
+  `default_deployed` flag. Compose files then project declared runtime
+  edges onto those nodes: `depends_on:`/`links:` and host-key env values
+  (`DB_HOST=db`) as `depends_on`; `scheme://` URIs as `http`/`rpc`/`queue`/
+  `read`+`write` by scheme family; URIs naming a host outside the compose
+  model as `external_service` egress nodes with `crosses_boundary: true`.
+  Component nodes under a unit's source root get `deployable_unit` repointed
+  at the deployable node (longest prefix wins) so renderers collapse
+  projects onto deployables, not workspace roots. `project_ref` edges are
+  untouched — the dependency view keeps its own edge kind. Absent or
+  malformed units files are fail-soft: the graph keeps its old shape.
+- **Compose deployment signals are explicit, not implied.** Units carry
+  `replicas`, `profiles`, and `default_deployed` (false when `replicas: 0`
+  or profiles are declared — neither runs on a plain `docker compose up`),
+  recorded as first-class fields so renderers never have to distinguish
+  "absent" from "not observed". Fixing this exposed two pre-existing
+  `derive_units.py` bugs: `BUILD_SCALAR_RE`'s `\s*` consumed the newline
+  and read map-form `build:`/ `context:` as a bogus path (`context: ./x`),
+  and the same-priority candidate merge dropped a compose hit's deployment
+  metadata whenever the Dockerfile sorted first in `git ls-files`. Both
+  fixed — the merge now unions `_deployment`/`_internet_facing_hint`.
+- **Edges carry findings.** Sidecars gain an `edges[]` key merged by
+  `merge_threat_graph_annotations.py`: `finding_ids`/`evidence`/
+  `data_classes` union onto a matching `from→to:kind` edge;
+  `boundary_class`/`protocol`/`crosses_boundary`/`control` fill only where
+  unset (refine, not clobber); a resolvable annotation may introduce a new
+  edge, a dangling one is dropped. Evidence-less entries and `kind`/
+  `boundary_class` values outside the schema enum are rejected — the
+  "schema validation fails on an edge with no evidence or an unknown
+  control class" acceptance check. `arch-graph.json` joins the Step-3f
+  `remap_pending_ids.py` file set so the `SR-PENDING-*` placeholders on
+  edges resolve to stable IDs, and `deployable-units-schema.json` is new.
+
 ## Open Items
 
 None.
