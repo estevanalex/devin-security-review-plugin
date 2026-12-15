@@ -240,6 +240,91 @@ class TestIdentifyAssets(unittest.TestCase):
             self.assertEqual(stats["criticality_propagated"], 0)
             self.assertEqual(stats["criticality_invalid"], ["asset:orders"])
 
+    def test_declared_asset_anchors_to_component_node(self):
+        """A discovery-proposed asset for a public publishing surface (a
+        docs/Pages component, not a data store) resolves its stored_in name
+        against component/deployable nodes, not only store kinds."""
+        graph = {
+            "nodes": [
+                {"id": "component:docs-site", "kind": "component", "name": "Docs site"},
+            ],
+            "edges": [],
+        }
+        discovery = {
+            "assets": [{
+                "id": "asset:docs-site-public-content",
+                "name": "Docs site public content",
+                "data_classes": ["public / non-sensitive"],
+                "worst_case": "Tampering with published public content.",
+                "stored_in": ["docs site"],
+                "evidence": ["mkdocs.yml:1"],
+            }],
+        }
+        assets, stats = identify_assets.identify_assets(graph, discovery, None)
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0]["id"], "asset:docs-site-public-content")
+        self.assertEqual(assets[0]["stored_in"], ["component:docs-site"])
+        self.assertEqual(stats["created"], 1)
+
+    def test_component_with_no_store_name_match_still_drops_asset(self):
+        """Widened anchors must not invent matches -- a stored_in name that
+        resolves to nothing still leaves the asset unanchored and dropped."""
+        graph = {
+            "nodes": [
+                {"id": "component:web-api", "kind": "component", "name": "Web API"},
+            ],
+            "edges": [],
+        }
+        discovery = {
+            "assets": [{
+                "id": "asset:unanchored",
+                "name": "Mystery asset",
+                "data_classes": ["pii"],
+                "stored_in": ["nonexistent store"],
+            }],
+        }
+        assets, stats = identify_assets.identify_assets(graph, discovery, None)
+        self.assertEqual(assets, [])
+
+    def test_publishing_surface_fallback(self):
+        """A component/deployable node that is the target of a deploy/write
+        edge carrying public data is a publishing surface -- its published
+        content gets a fallback asset so an attack path can bind a
+        terminal_asset_id."""
+        graph = {
+            "nodes": [
+                {"id": "component:docs-site", "kind": "component", "name": "Docs site"},
+                {"id": "tool:ci", "kind": "tool", "name": "CI pipeline"},
+            ],
+            "edges": [
+                {"from": "tool:ci", "to": "component:docs-site", "kind": "deploy",
+                 "data_classes": ["public"]},
+            ],
+        }
+        assets, stats = identify_assets.identify_assets(graph, None, None)
+        self.assertEqual(len(assets), 1)
+        self.assertEqual(assets[0]["data_classes"], ["public / non-sensitive"])
+        self.assertEqual(assets[0]["stored_in"], ["component:docs-site"])
+        self.assertEqual(assets[0]["source"], "inferred")
+        self.assertEqual(stats["publishing_surface_assets"], 1)
+        self.assertIn("tamper", assets[0]["worst_case"].lower())
+
+    def test_component_without_publish_edge_gets_no_asset(self):
+        """Component/deployable nodes are not asset anchors by default --
+        only the public-publish edge signal promotes one."""
+        graph = {
+            "nodes": [
+                {"id": "component:web-api", "kind": "component", "name": "Web API"},
+                {"id": "component:worker", "kind": "deployable", "name": "Worker"},
+            ],
+            "edges": [
+                {"from": "component:web-api", "to": "component:worker", "kind": "invoke"},
+            ],
+        }
+        assets, stats = identify_assets.identify_assets(graph, None, None)
+        self.assertEqual(assets, [])
+        self.assertEqual(stats["publishing_surface_assets"], 0)
+
     def test_discovery_asset_cannot_self_declare_criticality(self):
         """Criticality is human-declared via context.json only; a
         discovery-proposed asset carrying the field does not propagate it."""

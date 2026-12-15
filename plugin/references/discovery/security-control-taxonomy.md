@@ -297,8 +297,8 @@ For every finding, produce a JSON object in the `security_finding_candidates` ar
 - `control_family` is the taxonomy family above.
 - `title_hint` is a concise, repo-state-aware description. It is a hint for the threat model, not the final register title.
 - `evidence` follows the same shape as `findings.json` evidence entries.
-- `confidence` is one of `confirmed`, `inferred`, `needs_verification`.
-- `question_to_verify` tells the threat-model subagent what would change the risk.
+- `confidence` is one of `confirmed`, `inferred`, `needs_verification` — and only those three. This manifest vocabulary is a different domain from the `confidence`/`polarity` labels on `repo-facts.json` and `hygiene-facts.json` signal entries (`high`, `medium`, `candidate`, `observed`): those are extraction/ranking labels, not candidate confidence, and must never be copied into a candidate's `confidence`. A serialized `None`/`"None"` is equally invalid — `verify_manifest.py` rejects any value outside the enum at the post-discovery gate.
+- `question_to_verify` tells the threat-model subagent what would change the risk. It is required on every unpromoted candidate — an absent question fails `verify_manifest.py`'s candidate check.
 - `bypass_path` is the most direct way a control can fail.
 
 ## Absence claims
