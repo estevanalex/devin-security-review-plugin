@@ -10,6 +10,11 @@ Headings must match exactly — the validator matches on them.
 ```markdown
 # Security Architecture Review — <repo-name>
 
+<!-- The Classification line is guaranteed mechanically: finalize_report.py
+inserts it directly under the title when the authored header lacks a
+CONFIDENTIAL line. If you write it yourself, keep the wording verbatim. -->
+**Classification:** CONFIDENTIAL — this report contains security-sensitive findings; do not commit it to a repository or publish it outside the authorized review audience.
+
 **Repository:** `<absolute-repo-path>`
 **Review date:** <YYYY-MM-DD>
 **Commit:** `<short-sha>`

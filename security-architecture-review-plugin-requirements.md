@@ -10,7 +10,7 @@
 
 ### OUT-1 — Report artifact
 
-One Markdown report per run at `<out>/security-review-<YYYYMMDD>-<session>.md`, where `<out>` defaults to `<repo>/.devin/sec-review/` and is overridable by `--out` (OUT-18). Section order is fixed per the canonical skeleton `plugin/references/report-template.md`: Executive Summary, Scope and Context, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register, Appendix. All diagrams are Mermaid; every fence must balance. The report is the human-facing artifact — a reader must be able to answer "what did you review, what did you find, what did you not verify" from it alone.
+One Markdown report per run at `<out>/security-review-<YYYYMMDD>-<session>.md`, where `<out>` defaults to `<repo>/.devin/sec-review/` and is overridable by `--out` (OUT-18). Section order is fixed per the canonical skeleton `plugin/references/report-template.md`: Executive Summary, Scope and Context, Architecture Discovery, Data Flow Diagrams, Threat Model, Findings Register, Appendix. All diagrams are Mermaid; every fence must balance. The report is the human-facing artifact — a reader must be able to answer "what did you review, what did you find, what did you not verify" from it alone. The report header carries a `**Classification:** CONFIDENTIAL` marker — inserted mechanically at assembly — because the report discloses security-sensitive findings; it must not be committed to the reviewed repository or published on a docs site, and preflight warns (never blocks) when a prior report sits on a git-tracked or docs-site path or when `--out` itself points into one.
 
 *Gate: `validate_report.py` — section presence/order, balanced fences.*
 
