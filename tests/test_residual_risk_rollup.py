@@ -5,9 +5,10 @@ Builds a synthetic `findings.json` and asserts:
 
 1. Findings are counted by current `risk_rating` in the "Current" column and
    by `risk_after_mitigation` in the "Expected post-mitigation" column.
-2. A missing or empty `risk_after_mitigation` counts at the current rating,
-   so the roll-up is correct before the schema 3.0 field lands -- and the
-   fallback count is reported.
+2. A missing or empty `risk_after_mitigation` lands in the visible
+   "Not assessed" column keyed by the finding's current rating -- it never
+   folds into an expected post-mitigation rating, so an unassessed finding
+   can never count as residual High -- and the count is reported.
 3. `Resolved` and `Accepted` findings are excluded from the roll-up: they live
    in their own register subsections and counting them would break
    reconciliation with the active register.
@@ -69,17 +70,28 @@ def main() -> int:
             failures.append(f"expected 4 active findings, got {summary['active_total']}")
         if summary["current"] != {"Critical": 1, "High": 2, "Medium": 1}:
             failures.append(f"unexpected current counts: {summary['current']}")
-        if summary["expected"] != {"Medium": 2, "High": 1, "Low": 1}:
+        if summary["expected"] != {"Medium": 1, "Low": 1}:
             failures.append(f"unexpected expected counts: {summary['expected']}")
-        # SR-2 (absent) and SR-4 (empty string) fall back to current rating.
+        # SR-2 (absent) and SR-4 (empty string) are not assessed: keyed by
+        # current rating and never folded into an expected rating.
+        if summary["not_assessed"] != {"High": 1, "Medium": 1}:
+            failures.append(f"unexpected not_assessed counts: {summary['not_assessed']}")
+        if "High" in summary["expected"]:
+            failures.append("an unassessed High finding counted as residual High")
         if summary["fallback_count"] != 2:
             failures.append(f"expected fallback_count 2, got {summary['fallback_count']}")
         if "Residual risk roll-up" not in text:
             failures.append("Markdown output does not carry the roll-up heading")
-        if "| High | 2 | 1 |" not in text:
-            failures.append("Markdown table is missing the High row (2 current, 1 expected)")
-        if "| Critical | 1 | 0 |" not in text:
+        if "| Rating | Current | Expected post-mitigation | Not assessed |" not in text:
+            failures.append("Markdown table is missing the Not assessed column")
+        if "| High | 2 | 0 | 1 |" not in text:
+            failures.append("Markdown table is missing the High row (2 current, 0 expected, 1 not assessed)")
+        if "| Critical | 1 | 0 | 0 |" not in text:
             failures.append("Markdown table is missing the Critical row")
+        if "| Medium | 1 | 1 | 1 |" not in text:
+            failures.append("Markdown table is missing the Medium row")
+        if "| Low | 0 | 1 | 0 |" not in text:
+            failures.append("Markdown table is missing the Low row")
 
     # --- zero active findings: plain statement, no table ---
     with tempfile.TemporaryDirectory() as tmp:
