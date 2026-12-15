@@ -226,14 +226,27 @@ prevent. The contract the generator follows (and the QA gate checks):
 
 - One `flowchart LR` per confirmed path, marked
   `<!-- attack-path-diagram:AP-<id> -->` … `<!-- /attack-path-diagram -->`,
-  followed by a `*Covers: AP-<id>*` caption.
-- Actor as a plain rectangle with the canonical actor id; one step node per
-  `steps[]` entry labelled `SR-<finding_id><br/><finding title>`; terminal as
-  a cylinder — the asset name plus data class, or the data class with a
-  `no graph asset` line when `terminal_asset_id` is null.
-- Plain `-->` edges in step order; the `cheapest_break.step_finding_id` step
-  carries a `:::cheapest` class for a heavier stroke. No invented relation
-  verbs on edges — sequence is all the record evidences.
+  followed by the grammar legend line and a `*Covers: AP-<id>*` caption (and
+  a `*Detection: …*` line when the record carries `detection.description`).
+- Actor as a plain rectangle with the canonical actor id plus one
+  `requires:` line per `preconditions[]` entry; one step node per `steps[]`
+  entry labelled `SR-<finding_id><br/><finding title>` (titles are never
+  truncated) with `rating:` and `detection point` lines where the record
+  carries them; terminal as a cylinder — the asset name plus data class, or
+  the data class with a `no graph asset` line when `terminal_asset_id` is
+  null — plus `technique:`, `chain rating:` and `default deployment:
+  yes|no|unknown` lines where the record carries them.
+- Edges are `-->|[TAG] SR-…|` in step order, carrying the same edge-tag
+  grammar as the DFD — `[OK|PART|UNVER|ABSENT]` resolved from the edge's
+  control class (`enforced`→OK, `partial`/`unpinned`→PART,
+  `unverified`→UNVER, `disabled`/`absent`→ABSENT) plus a matching
+  `linkStyle`. The tag resolves through the arch-graph edges
+  annotated with that step's `finding_id` (unannotated → `UNVER`), the
+  finding id prints on every edge, `cheapest break` marks the edge into the
+  `cheapest_break.step_finding_id` step (which also keeps its
+  `:::cheapest` stroke), and `linkStyle` lines style each edge to its tag.
+  No invented relation verbs on edges — sequence plus the classified
+  control surface is all the record evidences.
 
 A confirmed path's diagram failing to appear means its `#### AP-<id>`
 subsection is missing or mis-keyed — fix the heading, not the drawing.
