@@ -359,14 +359,14 @@ def test_starved_group_retry_and_coverage_gap() -> None:
 
         for _ in range(20):
             _, action = _run_cli(["next", "--work-dir", str(work_dir)])
-            if action["id"] == "starved_retries":
+            if action["id"] == "group_retries":
                 break
             _, action = _finish(_execute(action, work_dir), work_dir, action)
-        assert action["id"] == "starved_retries", action
-        assert action["calls"][0]["id"] == "starved-retry:svc"
+        assert action["id"] == "group_retries", action
+        assert action["calls"][0]["id"] == "group-retry:svc"
 
         # retry still produces nothing new — driver must not loop forever
-        _, action = _run_cli(["done", "starved-retry:svc", "--work-dir",
+        _, action = _run_cli(["done", "group-retry:svc", "--work-dir",
                               str(work_dir), "--exit", "0"])
         # keep the starvation inputs intact; driver appends coverage_gaps
         for _ in range(10):
@@ -385,6 +385,247 @@ def test_starved_group_retry_and_coverage_gap() -> None:
             (gdir / "threat-model-manifest.json").read_text())
         assert manifest.get("coverage_gaps"), manifest
         assert "zero candidates" in manifest["coverage_gaps"][0]
+
+
+def _walk_to(work_dir: Path, action_id: str,
+             action: dict | None = None,
+             limit: int = 200) -> dict:
+    """Drive next/done until ``action_id`` is emitted (unexecuted)."""
+    for _ in range(limit):
+        if action is not None:
+            if action.get("id") == action_id:
+                return action
+            if action.get("action") in ("done", "abort"):
+                raise AssertionError(
+                    f"terminated before {action_id}: {action}")
+        _, action = _run_cli(["next", "--work-dir", str(work_dir)])
+        if action["action"] in ("done", "abort"):
+            raise AssertionError(f"terminated before {action_id}: {action}")
+        if action.get("id") == action_id:
+            return action
+        dones = _execute(action, work_dir)
+        # threat_qa's subagent runs qa_consolidate itself — simulate it
+        if action["id"] == "threat_qa":
+            (work_dir / "findings.json").write_text(
+                '{"findings": []}', encoding="utf-8")
+        _, action = _finish(dones, work_dir, action)
+    raise AssertionError(f"never emitted {action_id}; last: {action}")
+
+
+def test_group_manifest_defect_retried_then_degraded() -> None:
+    """verify_threat_groups' manifest_errors name a group's manifest — the
+    generalized group retry (was starved-retry) re-drives that group once,
+    re-verifies, and a still-failing group degrades to an Outstanding QA
+    Defects note instead of looping (spec #87, D11 wiring)."""
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "repo"
+        repo.mkdir()
+        _run_cli(["init", "--repo", str(repo)])
+        work_dir = repo / ".devin" / "sec-review" / ".work"
+
+        action = _walk_to(work_dir, "threat_groups")
+        assert action["action"] == "call_subagents", action
+        _, action = _finish(_execute(action, work_dir), work_dir, action)
+
+        action = _walk_to(work_dir, "verify_groups", action)
+        assert action.get("capture_stdout"), action
+        bad = (work_dir / "threat-groups" / "svc2"
+               / "threat-model-manifest.json")
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False,
+            "manifest_errors": [
+                f"{bad} flow_checks[0] (flow 'F1', property 'x') is "
+                "'violated' but names no finding_id or evidence -- the "
+                "defect must land in the register or a candidate, not "
+                "just the row"],
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_groups", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+
+        # adjudication_check runs; then exactly one re-drive for svc2
+        action = _walk_to(work_dir, "group_retries", action)
+        assert action["action"] == "call_subagents", action
+        assert [c["id"] for c in action["calls"]] == ["group-retry:svc2"], \
+            action
+        _, action = _run_cli(["done", "group-retry:svc2", "--work-dir",
+                              str(work_dir), "--exit", "0"])
+
+        # the retry's manifest is re-verified once before any degrade
+        action = _walk_to(work_dir, "verify_groups_recheck", action)
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False,
+            "manifest_errors": [
+                f"{bad} flow_checks[0] (flow 'F1', property 'x') is "
+                "'violated' but names no finding_id or evidence"],
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_groups_recheck", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+
+        state = sec_review._load_state(work_dir)
+        assert state["retries"]["group-retry:svc2"] == 1, state["retries"]
+        assert any("svc2" in n and "Outstanding QA Defects" in n
+                   for n in state["notes"]), state["notes"]
+
+        # no second re-drive — the pipeline moves on
+        action = _walk_to(work_dir, "merge_annotations", action, limit=30)
+        assert action["id"] == "merge_annotations", action
+
+
+def test_group_manifest_defect_retry_resolved() -> None:
+    """A defect re-drive that fixes the manifest verifies clean at the
+    recheck and leaves no degradation note."""
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "repo"
+        repo.mkdir()
+        _run_cli(["init", "--repo", str(repo)])
+        work_dir = repo / ".devin" / "sec-review" / ".work"
+
+        action = _walk_to(work_dir, "threat_groups")
+        _, action = _finish(_execute(action, work_dir), work_dir, action)
+
+        action = _walk_to(work_dir, "verify_groups", action)
+        bad = (work_dir / "threat-groups" / "svc2"
+               / "threat-model-manifest.json")
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False,
+            "manifest_errors": [f"{bad} flow_checks[0] is 'violated' but "
+                                "names no finding_id or evidence"],
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_groups", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+
+        action = _walk_to(work_dir, "group_retries", action)
+        assert [c["id"] for c in action["calls"]] == ["group-retry:svc2"]
+        _, action = _run_cli(["done", "group-retry:svc2", "--work-dir",
+                              str(work_dir), "--exit", "0"])
+
+        action = _walk_to(work_dir, "verify_groups_recheck", action)
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": True, "manifest_errors": [],
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_groups_recheck", "--work-dir",
+                              str(work_dir), "--exit", "0"])
+
+        state = sec_review._load_state(work_dir)
+        assert "group-retry:svc2-noted" in state["done"], state["done"]
+        assert not any("svc2" in n and "Outstanding QA Defects" in n
+                       for n in state["notes"]), state["notes"]
+        action = _walk_to(work_dir, "merge_annotations", action, limit=30)
+
+
+def test_discovery_contract_failure_redrive() -> None:
+    """A verify_manifest contract_failure re-drives the discovery subagent
+    once with the error list as feedback, re-verifies, and degrades to
+    Outstanding QA Defects when it still fails (spec #87 — D7/D8/D9/D14
+    early-detection wiring)."""
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "repo"
+        repo.mkdir()
+        _run_cli(["init", "--repo", str(repo)])
+        work_dir = repo / ".devin" / "sec-review" / ".work"
+
+        action = _walk_to(work_dir, "verify_discovery")
+        assert action.get("capture_stdout"), action
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False,
+            "contract_failure": True,
+            "errors": ["discovery-summary.md: '### Component and Technology "
+                       "Inventory' table is missing the 'Surface' column"],
+            "section_checks": {},
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_discovery", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+
+        # one discovery re-drive, fed the contract errors as feedback
+        assert action["action"] == "call_subagent", action
+        assert action["id"] == "discovery_redrive", action
+        task = json.loads(
+            (work_dir / "discovery-task.json").read_text(encoding="utf-8"))
+        assert "feedback" in task and "Surface" in task["feedback"], task
+
+        _, action = _finish(_execute(action, work_dir), work_dir, action)
+        assert action["id"] == "verify_redrive", action
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False,
+            "contract_failure": True,
+            "errors": ["discovery-summary.md: still missing a column"],
+            "section_checks": {},
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_redrive", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+
+        state = sec_review._load_state(work_dir)
+        assert "discovery_redrive_noted" in state["done"], state["done"]
+        assert any("Outstanding QA Defects" in n for n in state["notes"]), \
+            state["notes"]
+
+        # the run continues, never re-driving a second time
+        action = _walk_to(work_dir, "merge_dfd", action, limit=30)
+
+
+def test_discovery_contract_failure_redrive_recovers() -> None:
+    """When the re-drive verifies clean there is no degrade note and the
+    pipeline proceeds straight to merge_dfd."""
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "repo"
+        repo.mkdir()
+        _run_cli(["init", "--repo", str(repo)])
+        work_dir = repo / ".devin" / "sec-review" / ".work"
+
+        action = _walk_to(work_dir, "verify_discovery")
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": False, "contract_failure": True,
+            "errors": ["bad"], "section_checks": {},
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_discovery", "--work-dir",
+                              str(work_dir), "--exit", "1"])
+        assert action["id"] == "discovery_redrive", action
+
+        _, action = _finish(_execute(action, work_dir), work_dir, action)
+        assert action["id"] == "verify_redrive", action
+        Path(action["capture_stdout"]).write_text(json.dumps({
+            "ok": True, "contract_failure": False, "errors": [],
+            "section_checks": {},
+        }), encoding="utf-8")
+        _, action = _run_cli(["done", "verify_redrive", "--work-dir",
+                              str(work_dir), "--exit", "0"])
+
+        state = sec_review._load_state(work_dir)
+        assert "discovery_redrive_noted" not in state["done"], state["done"]
+        action = _walk_to(work_dir, "merge_dfd", action, limit=30)
+
+
+def test_remediate_authority_table_and_notes_channel() -> None:
+    """The remediate action carries the per-field authoritative-source
+    table (D16) and a notes_for_appendix result channel (D17-write);
+    returned notes join the driver's notes feed for the appendix."""
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "repo"
+        repo.mkdir()
+        _run_cli(["init", "--repo", str(repo)])
+        work_dir = repo / ".devin" / "sec-review" / ".work"
+
+        action = _walk_to(work_dir, "remediate")
+        policy_text = json.dumps(action.get("policy"))
+        assert "findings-delta.json" in policy_text, action["policy"]
+        sources = action.get("authoritative_sources") or []
+        files = {s["file"] for s in sources}
+        assert str(work_dir / "findings-delta.json") in files, sources
+        assert str(work_dir / "findings.json") in files, sources
+        assert str(work_dir / "arch-graph.json") in files, sources
+        assert "notes_for_appendix" in action["then"], action["then"]
+
+        data = json.dumps({
+            "report_edited": False,
+            "residual": [],
+            "notes_for_appendix": [
+                "validator warn X could not be fixed without re-analysis"],
+        })
+        _, action = _finish([("remediate", data)], work_dir, action)
+        state = sec_review._load_state(work_dir)
+        assert any("validator warn X" in n for n in state["notes"]), \
+            state["notes"]
+        assert action["action"] in ("run_script", "done"), action
 
 
 def test_single_group_fast_path() -> None:
@@ -499,6 +740,11 @@ def main() -> int:
         test_alternate_presets_route_each_specialist_profile,
         test_missing_subagent_output_recovers_then_degrades,
         test_starved_group_retry_and_coverage_gap,
+        test_group_manifest_defect_retried_then_degraded,
+        test_group_manifest_defect_retry_resolved,
+        test_discovery_contract_failure_redrive,
+        test_discovery_contract_failure_redrive_recovers,
+        test_remediate_authority_table_and_notes_channel,
         test_single_group_fast_path,
         test_threat_group_batching,
         test_init_refuses_overwrite,

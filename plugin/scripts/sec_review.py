@@ -36,7 +36,9 @@ Actions emitted:
 
 Failure recovery is driver-detected: a subagent step
 whose ``writes`` are missing after ``done`` triggers a persist_subagent_output
-recovery action; threat-model groups that processed zero candidates are re-invoked once then noted;
+recovery action; threat-model groups that processed zero candidates or failed
+the group manifest gate are re-driven once (``group-retry:<name>``) then
+noted; a ``verify_manifest`` contract failure re-drives discovery once;
 a missing consolidated findings.json triggers the qa_consolidate fallback.
 None of this is described to the orchestrator -- it just executes actions.
 
@@ -635,6 +637,29 @@ def _starved_groups(state: dict) -> list[str]:
     return starved
 
 
+_GROUP_MANIFEST_RE = re.compile(
+    r"threat-groups[/\\]([^/\\]+)[/\\]threat-model-manifest\.json")
+
+
+def _group_manifest_defects(state: dict,
+                            output_name: str = "verify-groups-output.json"
+                            ) -> dict[str, list[str]]:
+    """Map ``verify_threat_groups.py`` manifest errors to group names.
+
+    Every ``manifest_errors`` entry carries the offending manifest's path, so
+    the group is recovered from the path rather than by re-checking each
+    manifest — one re-drive per named group is the retry contract (spec
+    #87's generalization of the starvation retry to group defects).
+    """
+    out = _load_json(Path(state["config"]["work_dir"]) / output_name) or {}
+    defects: dict[str, list[str]] = {}
+    for err in out.get("manifest_errors") or []:
+        match = _GROUP_MANIFEST_RE.search(str(err))
+        if match:
+            defects.setdefault(match.group(1), []).append(str(err))
+    return defects
+
+
 # -- the state machine ------------------------------------------------------------
 
 
@@ -844,7 +869,62 @@ def compute_action(state: dict) -> dict:
              "--repair", "--model",
              _agent_model(P, _agent_profile(state, "discovery-subagent"))
              or "unknown"],
+            capture_stdout=W / "verify-discovery.json",
             on_fail="note")
+
+    # One discovery re-drive on a contract-shape failure (spec #87 -- D7/D8/
+    # D9/D14 early detection): verify_manifest's contract_failure flag means
+    # the section files or the candidate schema broke the output contract.
+    # The subagent gets the error list back once; a still-failing re-verify
+    # degrades to Outstanding QA Defects rather than looping.
+    if _done(state, "verify_discovery") \
+            and not _done(state, "discovery_redrive"):
+        vres = _load_json(W / "verify-discovery.json") or {}
+        if vres.get("contract_failure"):
+            task = _load_json(W / "discovery-task.json") or {}
+            errs = [str(e) for e in (vres.get("errors") or [])][:30]
+            task["previous_dfd_summary_path"] = (
+                str(dfd_summary) if dfd_summary.is_file() else None)
+            task["feedback"] = (
+                "verify_manifest.py flagged a contract failure on your "
+                "outputs — fix every error and rewrite all three output "
+                "files:\n" + "\n".join(f"- {e}" for e in errs))
+            _write_task(W / "discovery-task.json", task)
+            profile = _agent_profile(state, "discovery-subagent")
+            return _subagent_action(
+                state, "discovery_redrive", profile,
+                W / "discovery-task.json",
+                DISCOVERY_PROMPT.format(plugin_root=P, work_dir=W),
+                disc_writes,
+                progress_before="▸ Discovery + Data Flow (contract "
+                                f"re-drive) — {profile}")
+    if _done(state, "discovery_redrive"):
+        recovery = _subagent_gate(state, "discovery_redrive", disc_writes)
+        if recovery:
+            return recovery
+        if not _done(state, "verify_redrive"):
+            if _missing(disc_writes):
+                state["done"]["verify_redrive"] = {
+                    "ts": _now(), "skipped": "degraded"}
+                return compute_action(state)
+            return _run_action(
+                state, "verify_redrive", "verify_manifest.py",
+                ["--section", str(disc_summary),
+                 "--manifest", str(disc_manifest), "--repair",
+                 "--model",
+                 _agent_model(
+                     P, _agent_profile(state, "discovery-subagent"))
+                 or "unknown"],
+                capture_stdout=W / "verify-discovery-redrive.json",
+                on_fail="note")
+        rres = _load_json(W / "verify-discovery-redrive.json") or {}
+        if rres.get("contract_failure") \
+                and not _done(state, "discovery_redrive_noted"):
+            _note(state, "discovery contract re-drive still fails "
+                         "verify_manifest checks — residual defects degrade "
+                         "to Outstanding QA Defects")
+            state["done"]["discovery_redrive_noted"] = {"ts": _now()}
+            return compute_action(state)
 
     # ---- Step 1b: interactive context + scope gate ---------------------------
     review_plan = W / "review-plan.json"
@@ -1152,7 +1232,9 @@ def compute_action(state: dict) -> dict:
     if not _done(state, "verify_groups"):
         return _run_action(
             state, "verify_groups", "verify_threat_groups.py",
-            ["--work-dir", str(W)], on_fail="note")
+            ["--work-dir", str(W)],
+            capture_stdout=W / "verify-groups-output.json",
+            on_fail="note")
 
     # Groups whose artifacts are still missing after recovery get one
     # re-invocation each (driver-detected; SKILL's "re-invoke the offending
@@ -1196,12 +1278,26 @@ def compute_action(state: dict) -> dict:
             ["--work-dir", str(W)],
             capture_stdout=W / "adjudication-check.json", on_fail="note")
     starved = _starved_groups(state)
+    defects = _group_manifest_defects(state)
+    # One re-drive per group with a retryable defect — zero processed
+    # candidates or a verify_groups manifest error (e.g. a 'violated'
+    # flow_checks row with no finding_id/evidence). The group's retry budget
+    # is shared across causes: one re-drive total, not one per defect class.
     retry_pending = []
-    for name in starved:
-        rkey = f"starved-retry:{name}"
-        mark = f"threat-group:{name}"
+    recheck_needed = []
+    for name, gdir in groups.items():
+        causes = []
+        if name in starved:
+            causes.append("zero candidates processed")
+        if name in defects:
+            causes.append(f"{len(defects[name])} manifest error(s)")
+        if not causes:
+            continue
+        rkey = f"group-retry:{name}"
         if state["retries"].get(rkey, 0) >= 1:
-            if not _done(state, f"{rkey}-noted"):
+            if name in defects:
+                recheck_needed.append(name)
+            if name in starved and not _done(state, f"{rkey}-noted"):
                 abort = _provider_abort(
                     state, rkey, groups[name] / "response-retry.txt")
                 if abort:
@@ -1234,18 +1330,19 @@ def compute_action(state: dict) -> dict:
         retry_pending.append({
             "id": rkey,
             "profile": profile,
-            "task_file": str(groups[name] / "threat-model-task.json"),
+            "task_file": str(gdir / "threat-model-task.json"),
             "prompt": THREAT_GROUP_PROMPT.format(plugin_root=P,
-                                                 group_dir=groups[name]),
-            "writes": [str(p) for p in _group_writes(groups[name])],
-            "response_path": str(groups[name] / "response-retry.txt"),
-            "progress_before": f"▸ Threat Model ({name}, retry) — {profile}",
+                                                 group_dir=gdir),
+            "writes": [str(p) for p in _group_writes(gdir)],
+            "response_path": str(gdir / "response-retry.txt"),
+            "progress_before": f"▸ Threat Model ({name}, retry — "
+                               f"{', '.join(causes)}) — {profile}",
         })
     if retry_pending:
         batch = retry_pending[:SUBAGENT_BATCH]
-        return {"action": "call_subagents", "id": "starved_retries",
+        return {"action": "call_subagents", "id": "group_retries",
                 "calls": batch,
-                "note": "zero-candidate retries — same task files, one "
+                "note": "group-defect retries — same task files, one "
                         "subagent each, once only"
                         + (f" ({len(retry_pending) - len(batch)} more queued"
                            " for the next batch)"
@@ -1253,6 +1350,34 @@ def compute_action(state: dict) -> dict:
                 "then": f"for each call run: python "
                         f"{_script(state, 'sec_review.py')} done <call-id> "
                         f"--work-dir \"{cfg['work_dir']}\" --exit 0"}
+
+    # Defect groups that spent their retry get one re-verification of the
+    # group manifests; residual errors degrade to Outstanding QA Defects.
+    if recheck_needed:
+        if not _done(state, "verify_groups_recheck"):
+            return _run_action(
+                state, "verify_groups_recheck", "verify_threat_groups.py",
+                ["--work-dir", str(W)],
+                capture_stdout=W / "verify-groups-recheck.json",
+                on_fail="note")
+        residual = _group_manifest_defects(
+            state, "verify-groups-recheck.json")
+        for name in recheck_needed:
+            nkey = f"group-retry:{name}-noted"
+            if _done(state, nkey):
+                continue
+            if name in residual:
+                abort = _provider_abort(
+                    state, f"group-retry:{name}",
+                    groups[name] / "response-retry.txt")
+                if abort:
+                    return abort
+                _note(state, f"threat group '{name}' still fails manifest "
+                             f"checks after one re-drive "
+                             f"({len(residual[name])} error(s)) — record in "
+                             "Outstanding QA Defects")
+            state["done"][nkey] = {"ts": _now()}
+            return compute_action(state)
 
     # ---- Step 3c-iii - 3d: merge annotations, aggregate, anchor ------------------
     if not _done(state, "merge_annotations"):
@@ -1749,13 +1874,69 @@ def compute_action(state: dict) -> dict:
                     "cannot fix without inventing evidence: record verbatim "
                     "in Appendix Outstanding QA Defects",
                     "if the report file was edited, set report_edited: true",
+                    "patch the authoritative source for a field, never a "
+                    "derived copy — findings-delta.json is the output "
+                    "register, .work/findings.json feeds the "
+                    "flow_checks-adjacent checks, arch-graph.json carries "
+                    "asset/edge data (see authoritative_sources)",
                 ],
-                "then": "write {\"report_edited\": bool, \"residual\": [...]} "
-                        "to a JSON file in work_dir, then run: python "
+                # Per-field authoritative-source table (D16): one logical
+                # register fix used to require patching three copies plus
+                # the graph; this names the file the pipeline actually
+                # reads for each field so a fix lands once and sticks
+                # through re-assembly.
+                "authoritative_sources": [
+                    {"file": str(findings_delta),
+                     "fields": "output findings register — stable SR-*/AP-* "
+                               "ids, findings[], attack_paths[], "
+                               "resolved_findings[]",
+                     "note": "finalize_report.py renders the report register "
+                             "and copies this file to "
+                             "<output-dir>/findings.json; validate_report.py "
+                             "reads it via --findings-delta. The output copy "
+                             "is generated — never edit it directly."},
+                    {"file": str(findings),
+                     "fields": "pre-delta register — per-finding fields the "
+                               "flow_checks-adjacent checks consult "
+                               "(SR-PENDING-*/AP-PENDING-* ids)",
+                     "note": "pending-to-stable-id.json in the same "
+                             "directory maps pending ids to the stable ids "
+                             "findings-delta.json uses — consult it before "
+                             "editing ids in either register copy."},
+                    {"file": str(graph),
+                     "fields": "asset/edge data — asset ids (including "
+                               "terminal_asset_id targets), boundary edges, "
+                               "controls, actors",
+                     "note": "asset/asset_id/terminal_asset_id fixes land "
+                             "here and in the register copies that "
+                             "reference them."},
+                ],
+                "then": "write {\"report_edited\": bool, \"residual\": [...], "
+                        "\"notes_for_appendix\": [...]} to a JSON file in "
+                        "work_dir — notes_for_appendix carries one entry "
+                        "per defect note for the Appendix's Outstanding QA "
+                        "Defects subsection (generate the subsection from "
+                        "the notes, not free prose) — then run: python "
                         f"{_script(state, 'sec_review.py')} done remediate "
                         f"--work-dir \"{cfg['work_dir']}\" --data @<file>"}
     if _done(state, "remediate"):
         result = state.get("answers", {}).get("remediate") or {}
+        # D17-write: the remediation's structured notes join the driver's
+        # notes feed — the same channel write_sections' notes_for_appendix
+        # carried — so the Appendix's Outstanding QA Defects is generated
+        # from entries, not hand-written prose.
+        if result.get("notes_for_appendix") \
+                and not _done(state, "remediate_notes_merged"):
+            for entry in result["notes_for_appendix"]:
+                if isinstance(entry, str):
+                    _note(state, entry)
+                elif isinstance(entry, dict):
+                    _note(state, str(
+                        entry.get("note") or entry.get("text")
+                        or entry.get("defect")
+                        or json.dumps(entry, sort_keys=True)))
+            state["done"]["remediate_notes_merged"] = {"ts": _now()}
+            return compute_action(state)
         if result.get("report_edited") and state["retries"].get("reassembly", 0) < 1:
             state["retries"]["reassembly"] = 1
             for sid in ("assemble", "validate_report", "validate_citations"):
@@ -1994,8 +2175,10 @@ def cmd_done(args: argparse.Namespace) -> int:
             state["answers"][args.step_id] = json.loads(raw)
         except json.JSONDecodeError:
             state["answers"][args.step_id] = raw
-    # starvation retry bookkeeping: done starved-retry:<name> counts the retry
-    if args.step_id.startswith("starved-retry:"):
+    # group retry bookkeeping: done group-retry:<name> counts the retry
+    # (one re-drive per group, shared across starvation and manifest-error
+    # causes)
+    if args.step_id.startswith("group-retry:"):
         state["retries"][args.step_id] = state["retries"].get(args.step_id, 0) + 1
     action = compute_action(state)
     _save_state(work_dir, state)   # persist marks, notes and retries the

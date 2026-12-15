@@ -136,6 +136,26 @@ The subagents do not return section text; they write section files and return sh
 - `discovery-manifest.json` carries `security_finding_candidates[]` — each with `control_family`, `confidence`, `evidence[]`, and `question_to_verify` — and `summary_pointers` (Markdown headings to `grep` in `discovery-summary.md`).
 - `discovery-manifest.json` also carries the DFD fields — `flows[]` (source, destination, protocol, data class, boundary classes, `verified` flag, and `candidate_ids`) and `dfd_summary_pointers` for `dfd-summary.md`. There is no separate `dfd-manifest.json`.
 - `threat-model-manifest.json` reports `candidates_processed`, `candidates_confirmed`, `candidates_rejected`, `candidates_unverified`, and `flows_used`.
+
+## Register and graph authority during remediation
+
+The remediation round fixes defects in work-dir files, then the driver
+re-assembles and re-validates once (`report_edited: true`). Several files
+carry overlapping register data, and patching a non-authoritative copy
+leaves the defect in place through re-assembly — so the `remediate` action
+carries an `authoritative_sources` table naming the one file the pipeline
+actually reads per field:
+
+| Field | Authoritative file | Why |
+|---|---|---|
+| Output findings register — stable `SR-*`/`AP-*` ids, `findings[]`, `attack_paths[]`, `resolved_findings[]` | `<output-dir>/.work/findings-delta.json` | `finalize_report.py` renders the report register and copies this file to `<output-dir>/findings.json`; `validate_report.py` reads it via `--findings-delta`. The output copy is generated — never edit it directly |
+| Pre-delta register — per-finding fields the flow_checks-adjacent checks consult | `<output-dir>/.work/findings.json` | The consolidated register carrying `SR-PENDING-*`/`AP-PENDING-*` ids. `<output-dir>/.work/pending-to-stable-id.json` maps pending ids to the stable ids `findings-delta.json` uses — consult it before editing ids in either copy |
+| Asset/edge data — asset ids (incl. `terminal_asset_id` targets), boundary edges, controls, actors | `<output-dir>/.work/arch-graph.json` | Asset existence (`asset_id`, `terminal_asset_id`) and edge fixes land here and in the register copies that reference them |
+
+The remediation result's `notes_for_appendix[]` channel carries one entry
+per defect note for the Appendix's Outstanding QA Defects subsection — the
+subsection is generated from the structured entries, not hand-written
+prose, and the driver folds them into the run's recorded notes.
 - `scripts/verify_threat_groups.py` validates that every group produced the required files and section headings, that manifest counts match `findings.json`, and — once `aggregate_threat_groups.py` has run — that `findings-aggregated.json` contains every per-group finding without loss. With `--merged-section`, it also flags any finding whose `components[]` names a component absent from `component-groups.json`, since that would otherwise be silently invisible to the coverage computation below.
 - `scripts/check_adjudication_coverage.py` runs after `verify_threat_groups.py` and closes a gap that check cannot see: it compares each group's `candidates_processed` against the real `secret_candidates` + `high_risk_code_patterns` count in that group's own `repo-facts-scoped.json`, flagging a **group that processed zero candidates** (nonzero scoped candidates, zero processed) — a manifest can be internally consistent (`processed == confirmed + rejected + unverified`) while having done no work at all, and this is the only check that catches that. Such a group is retried once with its unchanged task file; if it still processes nothing, the orchestrator records that fact in the group's `coverage_gaps`, which reaches Scope and Context's Candidates Not Fully Reviewed through the existing aggregation path.
 - `scripts/aggregate_threat_groups.py` produces the input set for the `threat-model-qa-subagent`.

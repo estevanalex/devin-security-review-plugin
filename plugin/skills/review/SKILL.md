@@ -132,12 +132,15 @@ without `--force`.
 | `call_subagents` | Launch every entry in `calls` **in parallel** — one subagent per group, never a single meta-task. `done <call-id>` after each returns. The driver caps each action at 8 calls; a large review emits successive batches — `done`/`next` yields the next batch, keep going until no `calls` remain. |
 | `ask_user` | Present `questions` via `ask_user_question` (up to 4 per call; make a second call if needed). Write the answers to a JSON file in `work_dir` **in the exact shape `then` specifies**, then `done <id> --data @<file>`. |
 | `write_files` | Write each file in `files` per its `spec`. These are the only prose you author (see "Sections you own"). `optional: true` files may be skipped when the spec's condition does not apply. |
-| `remediate` | One QA remediation round — see "Remediation round". Then `done <id> --data @<file>` with `{"report_edited": bool, "residual": [...]}`. |
+| `remediate` | One QA remediation round — see "Remediation round". Then `done <id> --data @<file>` with `{"report_edited": bool, "residual": [...], "notes_for_appendix": [...]}`. |
 | `abort` | Stop. Report `errors` verbatim, run the `cleanup` equivalent (`python "<plugin_root>/scripts/cleanup_review.py"`) so the sentinel is removed, and tell the user. |
 | `done` | The run is finished. Follow `tell_user` — it lists exactly what to report. |
 
 Never re-order, skip, or substitute actions. The driver detects missing
-artifacts, retries groups that processed zero candidates or are missing once, recovers inline-returned
+artifacts, re-drives a threat-model group once when it processed zero
+candidates or failed the `verify_threat_groups.py` manifest gate
+(`group-retry:<name>`), re-drives discovery once when `verify_manifest.py`
+reports `contract_failure`, recovers inline-returned
 sections via `persist_subagent_output.py`, and records every degradation in
 `notes` (which it feeds back to you in the `write_files` action's
 `notes_for_appendix`). If a step genuinely cannot run, call `done` with the
@@ -264,9 +267,26 @@ validator output, and the report-qa manifest. Apply the `policy` it carries:
 | Re-analysis required (unsupported citation, wrong score, missing framework) | Do not invent a correction — record verbatim |
 | Cannot fix without inventing evidence | Record verbatim in Outstanding QA Defects |
 
+Register and graph fixes land in exactly one file — the action's
+`authoritative_sources` table names the file the pipeline actually reads per
+field; patching a derived copy leaves the defect in place through
+re-assembly:
+
+| Field | Authoritative file |
+|---|---|
+| Output findings register (stable `SR-*`/`AP-*` ids, `findings[]`, `attack_paths[]`, `resolved_findings[]`) | `.work/findings-delta.json` |
+| Pre-delta register (the flow_checks-adjacent checks' copy, `SR-PENDING-*`/`AP-PENDING-*` ids — `.work/pending-to-stable-id.json` maps pending to stable) | `.work/findings.json` |
+| Asset/edge data (asset ids incl. `terminal_asset_id` targets, boundary edges, controls, actors) | `.work/arch-graph.json` |
+
+The shipped `<output-dir>/findings.json` is *generated* from
+`findings-delta.json` — never edit it directly.
+
 Then rewrite the Appendix's Outstanding QA Defects subsection: clean quality gate →
 "QA gate passed — no outstanding defects."; otherwise the residual list with
-severities. If you edited the report, set `report_edited: true` in the `done`
+severities. Emit the same entries as structured data in
+`notes_for_appendix[]` in the `done` data — one entry per defect note — so
+the subsection is generated from the notes, not hand-written prose. If you
+edited the report, set `report_edited: true` in the `done`
 data — the driver re-assembles and re-validates exactly once.
 
 ## Progress reporting (console only)
