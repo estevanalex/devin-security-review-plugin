@@ -46,7 +46,8 @@ evidenced in a section below.>
 mechanically by finalize_report.py from scripts/residual_risk_rollup.py's
 computation over findings.json — counts by current risk_rating vs expected
 risk_after_mitigation if every mitigation lands. It is never
-hand-written; an unset risk_after_mitigation counts at the current rating. -->
+hand-written; an unset risk_after_mitigation lands in the visible
+`Not assessed` column, never in an expected rating. -->
 
 ## Scope and Context
 

@@ -108,7 +108,8 @@ register before `scripts/list_assessed_without_findings.py` computes the
 component named in a surviving finding's `components[]`/`component` — a mechanical
 set-difference, not a per-component narrative), `scripts/residual_risk_rollup.py`
 computes the Executive Summary's residual-risk roll-up from `findings.json`
-(counts by current `risk_rating` vs expected `risk_after_mitigation`),
+(counts by current `risk_rating` vs expected `risk_after_mitigation`, with a
+`Not assessed` column for findings missing the field),
 and `assemble_report.py` concatenates everything into the report. There is no deterministic fallback path for consolidation:
 scripts/merge_threat_model.py was retired once mechanical narrative assembly made it
 redundant.

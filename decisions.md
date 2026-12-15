@@ -1871,7 +1871,19 @@ gates" item, all in `sec_review.py`:
   hand-written (D17's write half; the read half —
   `acknowledged-warnings.json` — is ticket #94).
 
-### 51. Spec #88 — publication guard residual: confidential header + publishable-path warning (ticket #100)
+### 51. Spec #88 — residual-risk roll-up surfaces `not assessed` instead of folding (ticket #99)
+
+`residual_risk_rollup.py` previously degraded a missing/empty
+`risk_after_mitigation` to the finding's current `risk_rating`, silently
+counting an unassessed finding at residual High. `compute()` now buckets
+those findings into `not_assessed` keyed by current rating and excludes
+them from `expected` entirely; `render_markdown` emits a visible
+`Not assessed` column so the gap is disclosed rather than absorbed.
+`fallback_count` remains in the stdout JSON summary (now the sum of the
+bucket) for continuity. The OUT-10 contract paragraph was updated to
+match — a missing value never counts as residual High.
+
+### 52. Spec #88 — publication guard residual: confidential header + publishable-path warning (ticket #100)
 
 The P10 residual after the gitignore guard shipped: two warn-never-block
 additions, both consistent with the existing publication contract (a
