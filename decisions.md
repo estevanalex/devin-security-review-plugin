@@ -1772,6 +1772,59 @@ Three contract unifications from the same run-b768cb84 defect set:
   declares no modeled asset (D5's prompt half; the validator cross-check
   is the other ticket's).
 
+### 48. Spec #87 defect remediation — validator and group-verify gates (ticket #94)
+
+The gate-side half of the same defect set; all of it lives in
+`validate_report.py` and `verify_threat_groups.py`:
+
+- **D11 promoted to a group-verify error.** A `flow_checks[]` row with
+  `disposition: "violated"` and no `finding_id`/`evidence` now lands in
+  `verify_threat_groups.py`'s `manifest_errors` (exit 1) — a dropped
+  finding caught at the retry-capable gate rather than as a post-merge
+  warning. The driver ticket wires the one-retry-then-record mechanism to
+  the error class.
+- **Coverage checks run by key, not by text.** `validate_report.py` reads
+  `signal_disposition[]` rows as `{signal_class, signal_key}` pairs
+  (normalizing `./` prefixes and path separators on both sides) and warns
+  once per repo-facts signal with no row; when the array exists, the
+  legacy text-level reconciliation in `check_repo_facts` steps aside for
+  the four classes it owns (`unpinned_dependency_manifests` and
+  `api_contracts` keep the text scan — they have no keyed ledger). The
+  group-level mirror in `verify_threat_groups.py` audits each group's
+  `repo-facts-scoped.json` the same way at warn level, naming the group
+  that dropped a row. Recommendation coverage counts a finding as named
+  when the section cites it *or* a `recommendations[].finding_ids` lists
+  it, and a declared `recommendation_gaps[]` entry satisfies coverage —
+  gap finding_ids get the same resolution check as citations, and a gap
+  without `reason` warns (the reason is what audits "no fix worth
+  recommending").
+- **D15: authored counts reconciled like the delta bullet.** Authored
+  "N finding(s) left Inferred" and "N citation(s)
+  verified/unsupported" claims error when they contradict the register's
+  `inferred` flags or the manifest's `inferred_findings` /
+  `citations_verified` / `citations_unsupported`; lines led by the
+  mechanical fragment anchors (`**Inferred findings.**`, `**Citation
+  verification.**`, `**Flow property checklist.**`, `**Control
+  assurance.**`, `**Defect-family sweep.**`) are skipped because those
+  statements are rendered, not authored.
+- **D17: `acknowledged-warnings.json` consumed.** Warnings now carry an
+  optional class + stable key (`Report.warn(msg, cls=..., key=...)`);
+  `<repo>/.devin/sec-review/acknowledged-warnings.json` (overridable via
+  `--acknowledged-warnings`) holds `{class, fingerprint, reason}` entries
+  — fingerprint is the check's key, a `sha256:<16-hex>` text digest for
+  unkeyed warnings, or `*` for a whole class. A match downgrades warn →
+  note so residual warnings stop occupying the budget while new ones stay
+  visible; the file is report-warnings-only and `baseline.json` is
+  untouched. Missing file is a no-op; a malformed file warns rather than
+  silently waiving.
+- **D6/D7/D5 alignment.** `terminal_asset_id: null` is legal when
+  `terminal_data_class` carries the destination (the prompt and renderer
+  already sanctioned it — the validator was the outlier) and errors only
+  when null *and* the data class is absent; the inventory/tenancy table
+  error strings now quote the same canonical columns they enforce
+  (`Surface`, `Negative Test Result`); and a non-null `rationale.asset_id`
+  whose own impact prose declares no modeled asset warns.
+
 ## Open Items
 
 None.

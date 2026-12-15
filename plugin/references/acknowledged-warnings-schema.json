@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:acknowledged-warnings-schema.json",
+  "title": "Acknowledged Warnings",
+  "description": "User-owned, per-repository waiver list for validate_report.py warnings, at <repo>/.devin/sec-review/acknowledged-warnings.json (alongside baseline.json; report warnings only -- baseline.json's finding-triage state is a separate, untouched channel). Each entry keys a warning by the class the emitting check declared plus a fingerprint: the check's stable key when it supplies one (e.g. 'secret-candidate:src/app.py:12', a finding id, a defect family), or the 'sha256:<16-hex>' digest of the warning text validate_report.py computes for unkeyed warnings. A fingerprint of '*' acknowledges the whole class. A matched warning is downgraded to a note in the validator's output -- acknowledged residuals stop occupying the warning budget so a genuinely new warning stays visible. A missing file is a no-op; a malformed file warns rather than silently waiving.",
+  "type": "object",
+  "required": ["version", "warnings"],
+  "additionalProperties": true,
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Format version. 1 is the only defined version."
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["class", "fingerprint"],
+        "additionalProperties": true,
+        "properties": {
+          "class": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Warning class the emitting check declared via validate_report.py's warn(cls=...) channel -- e.g. 'signal-disposition-coverage', 'sweep-disposition', 'recommendation-coverage', 'repo-facts-coverage', 'rationale-asset-consistency'. Warnings emitted without a class carry 'general'."
+          },
+          "fingerprint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The warning's stable identity within its class: the check-supplied key verbatim, or the 'sha256:<16-hex>' text digest for unkeyed warnings, or '*' to acknowledge the class wholesale."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the warning is acknowledged -- recommended; the waiver is an audited decision, not a silence."
+          },
+          "created": {
+            "type": "string",
+            "description": "Optional ISO-8601 date the acknowledgement was recorded."
+          }
+        }
+      }
+    }
+  }
+}

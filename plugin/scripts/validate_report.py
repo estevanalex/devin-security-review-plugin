@@ -27,7 +27,20 @@ Manifest checks cover
 `security_finding_candidates` shape, `flows[]`/`flows_total` agreement, threat-model
 candidate counts (`candidates_processed`/`confirmed`/`rejected`/`unverified`),
 `flows_used` bounds, `findings_total` against `findings.json`, and `summary_pointers`
-that name headings actually present in the report.
+that name headings actually present in the report. Coverage contracts are
+checked by key: every active Critical/High/Medium finding is named by a
+recommendation or declared in `recommendation_gaps[]`, and every scoped
+repo-facts signal in the four dispositioned classes has a
+`signal_disposition[]` row keyed `{signal_class, signal_key}` — when that
+array exists it replaces the legacy text-level repo-facts reconciliation
+for those classes. Authored "N finding(s) left Inferred" / "N citations"
+claims are cross-checked against the register and manifest wherever the
+mechanical fragments do not already own the statement.
+
+Warnings carry a class + stable fingerprint so
+`<repo>/.devin/sec-review/acknowledged-warnings.json` (`--acknowledged-warnings`)
+can downgrade a human-reviewed warning to a note — the acknowledged-warning
+budget mechanism documented in references/acknowledged-warnings-schema.json.
 
 Phase 9 adds integrity checks that were previously either unchecked or only
 "checkable in principle": framework/technique IDs against the bundled corpus,
@@ -53,6 +66,7 @@ Standard library only. No third-party dependencies.
 """
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -190,12 +204,24 @@ class Report:
         self.lines = text.splitlines()
         self.errors: list[str] = []
         self.warnings: list[str] = []
+        self.notes: list[str] = []
+        # Parallel to `warnings`: the warning class + optional stable key
+        # each warning was emitted under, for the acknowledged-warnings
+        # mechanism (D17). A record with `key=None` fingerprints by text
+        # hash; a keyed record fingerprints by its stable key, which
+        # survives text drift (reworded messages, reordered lists).
+        self._warning_records: list[dict] = []
 
     def error(self, msg: str) -> None:
         self.errors.append(msg)
 
-    def warn(self, msg: str) -> None:
+    def warn(self, msg: str, cls: str | None = None, key: str | None = None) -> None:
         self.warnings.append(msg)
+        self._warning_records.append(
+            {"class": cls or "general", "key": key, "text": msg})
+
+    def note(self, msg: str) -> None:
+        self.notes.append(msg)
 
     # ---- checks --------------------------------------------------------
     def check_sections(self) -> None:
@@ -981,7 +1007,7 @@ class Report:
             self.error(
                 "'### Component and Technology Inventory' has no Markdown table "
                 "-- the contract requires one row per component with columns "
-                "'| Component | Type and Technology | Evidence |' "
+                "'| Component | Surface | Type and Technology | Evidence |' "
                 "(references/report-template.md)"
             )
             return
@@ -992,7 +1018,7 @@ class Report:
                 self.error(
                     f"'### Component and Technology Inventory' table is missing "
                     f"the '{required.title()}' column -- the contract fixes the column order: "
-                    "'| Component | Type and Technology | Evidence |'"
+                    "'| Component | Surface | Type and Technology | Evidence |'"
                 )
 
         if "surface" not in header_cells or "type and technology" not in header_cells:
@@ -1036,7 +1062,7 @@ class Report:
         if not header_match:
             self.warn(
                 "'### Tenancy Model' has no Markdown table -- the contract expects "
-                "'| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |' "
+                "'| Data Store | Isolation Mechanism | Negative Test Result | Finding |' "
                 "(references/discovery/tenancy-isolation-patterns.md Step 3)"
             )
             return
@@ -1046,7 +1072,7 @@ class Report:
         if missing:
             self.error(
                 f"'### Tenancy Model' table is missing column(s) {missing} -- the contract fixes the "
-                "column order: '| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |'"
+                "column order: '| Data Store | Isolation Mechanism | Negative Test Result | Finding |'"
             )
             return
 
@@ -1521,7 +1547,10 @@ def check_manifests(
     findings_data: dict | None,
     report_text: str,
     rep: Report,
-) -> None:
+) -> dict | None:
+    """Run the manifest-consistency checks; returns the parsed
+    threat-model manifest so main() can feed the repo-facts signal-coverage
+    and recommendation-gap checks that read the same file."""
     discovery = _load_manifest(discovery_path, "discovery-manifest.json", rep) if discovery_path else None
     threat = _load_manifest(threat_path, "threat-model-manifest.json", rep) if threat_path else None
 
@@ -1538,11 +1567,16 @@ def check_manifests(
             if not isinstance(c, dict):
                 continue
             if not c.get("candidate_id"):
-                rep.warn("discovery candidate missing candidate_id")
+                rep.warn("discovery candidate missing candidate_id",
+                         cls="discovery-candidate")
             if c.get("confidence") not in ("confirmed", "inferred", "needs_verification"):
-                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} has invalid confidence '{c.get('confidence')}'")
+                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} has invalid confidence '{c.get('confidence')}'",
+                         cls="discovery-candidate",
+                         key=str(c.get('candidate_id')))
             if not c.get("question_to_verify"):
-                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} missing question_to_verify")
+                rep.warn(f"discovery candidate {c.get('candidate_id', '?')} missing question_to_verify",
+                         cls="discovery-candidate",
+                         key=str(c.get('candidate_id')))
 
     flows: list = []
     if discovery:
@@ -1585,6 +1619,8 @@ def check_manifests(
     check_sweep_disposition(threat, findings_data, rep)
     check_dfd_diagrams(report_text, discovery, rep)
     check_recommendations(report_text, threat, findings_data, rep)
+    check_authored_count_claims(report_text, threat, findings_data, rep)
+    return threat
 
 
 def check_recommendations(report_text: str, threat: dict | None,
@@ -1596,14 +1632,21 @@ def check_recommendations(report_text: str, threat: dict | None,
     already errors when it is absent; this checks its content against
     findings.json. Every `SR-*` ID cited in the section must name a real
     findings[] entry (error -- a recommendation may only retire real
-    findings). Every active (New/Persisting, or unset status) Critical/High
-    finding must be named by at least one recommendation (error -- a register
-    with no plan for its top findings is the defect the section exists to
-    prevent); uncited Medium findings warn. The manifest's recommendations[]
-    entries get the same ID-resolution check, and `recommendations_total`
-    reconciles like `flows_total`. `--findings` is optional: without a
-    register there is nothing to resolve against, so citation and coverage
-    checks are skipped while kind/total reconciliation still runs.
+    findings). Every active (New/Persisting, or unset status)
+    Critical/High finding must be named by at least one recommendation --
+    cited in the section or listed in a manifest `recommendations[]`
+    entry's `finding_ids` -- or declared in the manifest's
+    `recommendation_gaps[]` (error otherwise -- a register with no plan
+    and no declared gap for its top findings is the defect the section
+    exists to prevent); uncited, undeclared Medium findings warn. A
+    declared gap is the audited "no fix worth recommending" that
+    distinguishes a decision from an omission (D12); each
+    `recommendation_gaps[]` `finding_id` resolves like a cited ID and a
+    missing `reason` warns. The manifest's recommendations[] entries get
+    the same ID-resolution check, and `recommendations_total` reconciles
+    like `flows_total`. `--findings` is optional: without a register there
+    is nothing to resolve against, so citation and coverage checks are
+    skipped while kind/total reconciliation still runs.
     """
     m = re.search(
         r"^##\s+So\s+What\?\s*[-—]\s*Recommendations\s*$(.*?)(?=^##\s+.*$)",
@@ -1619,6 +1662,54 @@ def check_recommendations(report_text: str, threat: dict | None,
         if isinstance(f, dict) and isinstance(f.get("id"), str)
     }
     cited = set(re.findall(r"\bSR-[0-9a-zA-Z][0-9a-zA-Z\-]*", section))
+
+    recs = (threat or {}).get("recommendations") or []
+    if not isinstance(recs, list):
+        rep.error("threat-model-manifest.json: recommendations is not a list")
+        recs = []
+    # A finding is "named by a recommendation" when the rendered section
+    # cites it or a manifest `recommendations[]` entry lists it in
+    # `finding_ids` -- both are the same recommendation, one reader-facing
+    # and one machine-readable.
+    named = set(cited)
+    for r in recs:
+        if isinstance(r, dict):
+            named.update(
+                fid for fid in (r.get("finding_ids") or [])
+                if isinstance(fid, str))
+
+    # recommendation_gaps[] -- the declared "no fix worth recommending"
+    # ledger that distinguishes an audited gap from a forgotten one (D12).
+    # Entries are manifest-only; each finding_id resolves like a cited ID
+    # and a missing reason leaves the gap indistinguishable from "forgot".
+    gaps = (threat or {}).get("recommendation_gaps")
+    gap_ids: set[str] = set()
+    if gaps is not None and not isinstance(gaps, list):
+        rep.error(
+            "threat-model-manifest.json: recommendation_gaps is not a list")
+        gaps = None
+    for i, g in enumerate(gaps or []):
+        if not isinstance(g, dict):
+            rep.warn(f"recommendation_gaps[{i}] is not an object")
+            continue
+        fid = g.get("finding_id")
+        if not fid:
+            rep.warn(f"recommendation_gaps[{i}] has no finding_id")
+            continue
+        if findings_data is not None and fid not in known_ids:
+            rep.error(
+                f"threat-model-manifest.json: recommendation_gaps[{i}] "
+                f"cites finding_id '{fid}' not in findings.json"
+            )
+        if not g.get("reason"):
+            rep.warn(
+                f"threat-model-manifest.json: recommendation_gaps[{i}] "
+                f"({fid}) has no reason -- the declared reason is what "
+                "distinguishes 'no fix worth recommending' from 'forgot'",
+                cls="recommendation-gaps", key=str(fid),
+            )
+        gap_ids.add(str(fid))
+
     if findings_data is not None:
         for fid in sorted(cited - known_ids):
             rep.error(
@@ -1634,27 +1725,29 @@ def check_recommendations(report_text: str, threat: dict | None,
         missing_high = [
             f["id"] for f in active
             if f.get("risk_rating") in ("Critical", "High")
-            and f["id"] not in cited
+            and f["id"] not in named and f["id"] not in gap_ids
         ]
         if missing_high:
             rep.error(
                 "Recommendations: active Critical/High finding(s) named by no "
-                f"recommendation: {', '.join(missing_high)}"
+                f"recommendation and declared in no recommendation_gaps[] "
+                f"entry: {', '.join(missing_high)}"
             )
         missing_medium = [
             f["id"] for f in active
-            if f.get("risk_rating") == "Medium" and f["id"] not in cited
+            if f.get("risk_rating") == "Medium"
+            and f["id"] not in named and f["id"] not in gap_ids
         ]
-        if missing_medium:
+        # One warning per uncovered Medium -- each is its own audited
+        # decision, so each gets its own acknowledgeable fingerprint.
+        for fid in missing_medium:
             rep.warn(
-                "Recommendations: active Medium finding(s) covered by no "
-                f"recommendation: {', '.join(missing_medium)}"
+                "Recommendations: active Medium finding covered by no "
+                "recommendation and declared in no recommendation_gaps[] "
+                f"entry: {fid}",
+                cls="recommendation-coverage", key=fid,
             )
 
-    recs = (threat or {}).get("recommendations") or []
-    if not isinstance(recs, list):
-        rep.error("threat-model-manifest.json: recommendations is not a list")
-        recs = []
     for i, r in enumerate(recs):
         if not isinstance(r, dict):
             continue
@@ -1692,12 +1785,22 @@ def check_repo_facts(
     findings_data: dict | None,
     report_text: str,
     rep: Report,
+    threat: dict | None = None,
 ) -> None:
     """Warn when high-confidence repo-facts signals are not addressed by the report.
 
     This is a mechanical triage: a fact is considered addressed when its source
     file/path appears in the report text or in `findings.json`. The LLM audit in
     report-qa-subagent performs the deeper semantic check.
+
+    When a threat-model manifest is supplied, the four classes
+    `signal_disposition[]` owns (`secret_candidates`,
+    `high_risk_code_patterns`, `iac_exposure_keys`,
+    `runtime_security_settings`) are checked by key in
+    `check_signal_disposition` instead -- text-level reconciliation cannot
+    tell a `cleared` row from a never-triaged signal, which is the ambiguity
+    the keyed ledger exists to remove (D13). The legacy text scan stays as
+    the fallback for runs with no `--threat-model-manifest` at all.
     """
     if not repo_facts_path or not repo_facts_path.is_file():
         return
@@ -1709,6 +1812,12 @@ def check_repo_facts(
     if not isinstance(facts, dict):
         rep.warn("repo-facts.json is not a JSON object")
         return
+
+    # The keyed check owns the four classes whenever the manifest contract
+    # exists at all -- an absent/empty signal_disposition[] is itself the
+    # defect check_signal_disposition reports per signal.
+    keyed_coverage = threat is not None
+    dispositioned_keys = set(SIGNAL_CLASS_SOURCES.values())
 
     findings_text = _normalised_search_text(findings_data)
     searchable = (report_text or "") + " " + findings_text
@@ -1725,6 +1834,8 @@ def check_repo_facts(
 
     missing: dict[str, list[str]] = {}
     for key, label in scan:
+        if keyed_coverage and key in dispositioned_keys:
+            continue  # check_signal_disposition owns these classes by key
         items = facts.get(key)
         if not isinstance(items, list):
             continue
@@ -1753,7 +1864,8 @@ def check_repo_facts(
         sample = refs[:5]
         rep.warn(
             f"repo-facts.json contains {len(refs)} {label}(s) not referenced in "
-            f"the report or findings.json; examples: {', '.join(sample)}"
+            f"the report or findings.json; examples: {', '.join(sample)}",
+            cls="repo-facts-coverage", key=label,
         )
 
     # MFE/realtime category coverage is checked in the DFD section by
@@ -1785,7 +1897,8 @@ def check_dfd_categories(report_text: str, facts: dict | None, rep: Report) -> N
     ):
         rep.warn(
             "DFD section missing '### Micro-Frontend / Shared Runtime Flows' despite "
-            "repo-facts MFE/shared-runtime signals"
+            "repo-facts MFE/shared-runtime signals",
+            cls="dfd-categories",
         )
 
 
@@ -2189,6 +2302,52 @@ def check_asset_ids(findings_data: dict, arch_graph_data: dict | None, rep: Repo
             )
 
 
+# Prose shapes that declare a finding has no data-asset consequence -- the
+# same "null with stated reason" discipline findings-schema.json places on
+# rationale.asset_id. When the rationale text says there is no asset, a
+# non-null asset_id is a dangling binding (defect D5).
+_NO_ASSET_PROSE_RE = re.compile(
+    r"asset_id\s+is\s+null"
+    r"|no\s+(?:modeled|modelled)\s+(?:data[-\s]+)?asset"
+    r"|no\s+data[-\s]+asset"
+    r"|no\s+asset\s+(?:is\s+)?(?:affected|impacted|at\s+risk|consequence)",
+    re.IGNORECASE,
+)
+
+
+def check_rationale_asset_consistency(findings_data: dict, rep: Report) -> None:
+    """Warn when `rationale.asset_id` contradicts the analysis prose (D5).
+
+    A finding whose `rationale.impact` text declares that no modeled data
+    asset is affected ("asset_id is null", "no modeled data asset is
+    affected") while the same `rationale.asset_id` is populated carries a
+    dangling binding -- consolidation/QA populated the field against its
+    own analysis. Warn-level: the prose is the author's stated intent and
+    the field is mechanical, so the disagreement is the defect, not either
+    half alone. Independent of --arch-graph -- the contradiction exists in
+    findings.json itself.
+    """
+    for f in findings_data.get("findings", []):
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id", "<no id>")
+        rationale = f.get("rationale") or {}
+        if not isinstance(rationale, dict):
+            continue
+        asset_id = rationale.get("asset_id")
+        if asset_id is None:
+            continue
+        impact_text = str(rationale.get("impact") or "")
+        if _NO_ASSET_PROSE_RE.search(impact_text):
+            rep.warn(
+                f"findings.json: {fid} rationale.asset_id={asset_id!r} "
+                "contradicts its own impact prose, which declares no "
+                "modeled data asset -- set asset_id to null or reconcile "
+                "the prose",
+                cls="rationale-asset-consistency", key=str(fid),
+            )
+
+
 def check_attack_paths_integrity(
     findings_data: dict,
     arch_graph_data: dict | None,
@@ -2221,7 +2380,21 @@ def check_attack_paths_integrity(
                     "(findings-schema.json)"
                 )
         terminal = ap.get("terminal_asset_id")
-        if asset_ids is not None and terminal not in asset_ids:
+        if terminal is None:
+            # Null is legal when `terminal_data_class` carries the
+            # destination -- sec_review.py's THREAT_QA_PROMPT sanctions it
+            # and render_attack_paths.py draws a deliberate "no graph
+            # asset" terminal (findings-schema.json). The defect is a null
+            # terminal with nothing stating the destination's data class.
+            if not ap.get("terminal_data_class"):
+                rep.error(
+                    f"findings.json: attack_paths[{apid}] terminal_asset_id "
+                    "is null and no terminal_data_class carries the "
+                    "destination -- a confirmed chain must name the asset "
+                    "or the data classification it ends on "
+                    "(findings-schema.json)"
+                )
+        elif asset_ids is not None and terminal not in asset_ids:
             rep.error(
                 f"findings.json: attack_paths[{apid}] terminal_asset_id="
                 f"{terminal!r} does not exist in arch-graph.json assets[]"
@@ -2409,10 +2582,13 @@ def check_control_assurance(arch_graph_data: dict | None,
             f"control {conflict['control_id']!r} ({conflict['control_status']}) "
             f"and finding {conflict['finding_id']!r} both cite "
             f"{conflict['shared_reference']} -- adjudicate: downgrade the "
-            "control, fix the finding, or record why both hold"
+            "control, fix the finding, or record why both hold",
+            cls="control-finding-overlap",
+            key=f"{conflict['control_id']}|{conflict['finding_id']}",
         )
     if len(conflicts) > 20:
-        rep.warn(f"... and {len(conflicts) - 20} more control/finding overlaps")
+        rep.warn(f"... and {len(conflicts) - 20} more control/finding overlaps",
+                 cls="control-finding-overlap")
 
 
 def check_flow_checklists(discovery: dict | None, threat: dict | None,
@@ -2449,7 +2625,9 @@ def check_flow_checklists(discovery: dict | None, threat: dict | None,
             rep.warn(
                 f"flow_checks row (flow {fid!r}, property {prop!r}) is "
                 "'violated' but names no finding_id or evidence -- the defect "
-                "must land in the register or a candidate, not just the row"
+                "must land in the register or a candidate, not just the row",
+                cls="flow-checklist",
+                key=f"{fid}:{prop}" if fid and prop else None,
             )
     for f in flows:
         if not isinstance(f, dict):
@@ -2607,18 +2785,21 @@ def check_sweep_disposition(threat: dict | None, findings_data: dict | None,
         disp = r.get("disposition")
         if disp not in ("hits", "none", "not-swept", "not-applicable"):
             rep.warn(f"sweep_disposition entry for {fam!r} has invalid "
-                     f"disposition {disp!r}")
+                     f"disposition {disp!r}",
+                     cls="sweep-disposition", key=str(fam))
             continue
         if disp == "not-swept" and not r.get("reason"):
             rep.warn(f"sweep_disposition entry for {fam!r} is 'not-swept' "
-                     "without a reason")
+                     "without a reason",
+                     cls="sweep-disposition", key=str(fam))
         if disp in ("hits", "none"):
             swept.add(str(fam).lower())
     if not records:
         rep.warn(
             "threat-model-manifest.json carries no sweep_disposition[] -- the "
             "per-family sweep audit cannot distinguish 'checked, clean' from "
-            "'never checked'"
+            "'never checked'",
+            cls="sweep-disposition",
         )
         return
     if findings_data is None:
@@ -2640,8 +2821,251 @@ def check_sweep_disposition(threat: dict | None, findings_data: dict | None,
         rep.warn(
             "defect families declared 'not-swept': "
             + ", ".join(sorted(unswept_named))
-            + " -- these must be visible in Coverage and Limitations, not just the manifest"
+            + " -- these must be visible in Coverage and Limitations, not just the manifest",
+            cls="sweep-disposition",
         )
+
+
+# signal_disposition[] contract (agents/threat-model-subagent.md rule 6j,
+# security-architecture-review-plugin-requirements.md "Repo-facts signal
+# reconciliation"): one row per scoped repo-facts signal keyed
+# `{signal_class, signal_key}`, where `signal_key` is the entry's
+# `file:line`. The four classes map onto the repo-facts.json categories the
+# scoped group files carry.
+SIGNAL_CLASS_SOURCES = {
+    "secret-candidate": "secret_candidates",
+    "code-pattern": "high_risk_code_patterns",
+    "iac-key": "iac_exposure_keys",
+    "runtime-setting": "runtime_security_settings",
+}
+SIGNAL_DISPOSITIONS = {"finding", "candidate", "cleared", "deferred"}
+# Dispositions that must carry a `reason`; dispositions that must carry a
+# `ref` naming the finding/candidate the signal became.
+_SIGNAL_REASON_DISPOSITIONS = {"cleared", "deferred"}
+_SIGNAL_REF_DISPOSITIONS = {"finding", "candidate"}
+
+
+def _norm_signal_file(value: object) -> str:
+    """Normalize a repo-facts `file`/`path` for signal-key comparison:
+    forward slashes, no leading './' -- the same key an entry's `file:line`
+    forms no matter which side of the merge authored it."""
+    s = str(value or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    return s
+
+
+def _norm_signal_key(value: object) -> str:
+    """Normalize a manifest `signal_disposition[].signal_key` the same way
+    `_signal_key` normalizes the `file` half of a repo-facts entry."""
+    return _norm_signal_file(value)
+
+
+def _signal_key(item: object) -> str | None:
+    """`file:line` key for one repo-facts signal entry (rule 6j's
+    `signal_key`). `file` alone when the entry carries no line."""
+    if not isinstance(item, dict):
+        return None
+    f = _norm_signal_file(
+        item.get("file") or item.get("path") or item.get("reference"))
+    if not f:
+        return None
+    line = item.get("line")
+    if isinstance(line, int) and not isinstance(line, bool) and line > 0:
+        return f"{f}:{line}"
+    return f
+
+
+def check_signal_disposition(facts: dict | None, threat: dict | None,
+                             rep: Report) -> None:
+    """Per-signal coverage gate (D13): every scoped repo-facts signal in the
+    four dispositioned classes has exactly one `signal_disposition[]` row.
+
+    The keyed check replaces prose reconciliation for these classes: a
+    signal's `file:line` must appear as `{signal_class, signal_key}` in the
+    consolidated manifest, where `signal_class` is `secret-candidate`,
+    `code-pattern`, `iac-key`, or `runtime-setting` and `disposition` is
+    `finding`/`candidate`/`cleared`/`deferred`. Every signal reaches at
+    least one group's scoped repo-facts file (scope_group_facts.py
+    partitions `secret_candidates`/`high_risk_code_patterns` with an
+    unassigned bucket delivered to every group and passes the other
+    categories through untouched), so a signal with no row was never
+    triaged -- warn-level, one warning per signal keyed `{class}:{key}`
+    so acknowledged-warnings.json can retire each individually.
+    """
+    if not isinstance(facts, dict) or threat is None:
+        return
+    raw = threat.get("signal_disposition")
+    rows = raw if isinstance(raw, list) else None
+    if raw is not None and rows is None:
+        rep.error("threat-model-manifest.json: signal_disposition is not a list")
+
+    keyed: set[tuple[str, str]] = set()
+    for i, r in enumerate(rows or []):
+        if not isinstance(r, dict):
+            rep.warn(f"signal_disposition[{i}] is not an object",
+                     cls="signal-disposition")
+            continue
+        cls = r.get("signal_class")
+        key = r.get("signal_key")
+        disp = r.get("disposition")
+        if cls not in SIGNAL_CLASS_SOURCES or not key:
+            rep.warn(
+                f"signal_disposition[{i}] has invalid/missing signal_class "
+                f"({cls!r}) or signal_key -- one row per "
+                "{signal_class, signal_key} is the contract (rule 6j)",
+                cls="signal-disposition",
+                key=f"{cls}:{key}" if cls and key else None,
+            )
+            continue
+        nkey = _norm_signal_key(key)
+        if disp not in SIGNAL_DISPOSITIONS:
+            rep.error(
+                f"signal_disposition row ({cls!r}, {nkey!r}) has invalid "
+                f"disposition {disp!r} -- expected finding|candidate|"
+                "cleared|deferred"
+            )
+        elif disp in _SIGNAL_REASON_DISPOSITIONS and not r.get("reason"):
+            rep.warn(
+                f"signal_disposition row ({cls!r}, {nkey!r}) is '{disp}' "
+                "without a reason -- the reason is what distinguishes a "
+                "declared gap from a silent skip",
+                cls="signal-disposition", key=f"{cls}:{nkey}",
+            )
+        elif disp in _SIGNAL_REF_DISPOSITIONS and not r.get("ref"):
+            rep.warn(
+                f"signal_disposition row ({cls!r}, {nkey!r}) is '{disp}' "
+                "without a ref naming the finding/candidate it produced",
+                cls="signal-disposition", key=f"{cls}:{nkey}",
+            )
+        keyed.add((cls, nkey))
+
+    emitted = False
+    for cls, facts_key in SIGNAL_CLASS_SOURCES.items():
+        items = facts.get(facts_key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            k = _signal_key(item)
+            if k is None or (cls, k) in keyed:
+                continue
+            emitted = True
+            rep.warn(
+                f"repo-facts.json signal {cls}:{k} has no "
+                "signal_disposition[] row -- a signal with no row is "
+                "indistinguishable from never triaged "
+                "(agents/threat-model-subagent.md rule 6j)",
+                cls="signal-disposition-coverage", key=f"{cls}:{k}",
+            )
+    if not emitted and rows is not None and not rows:
+        has_signals = any(
+            isinstance(facts.get(k), list) and facts.get(k)
+            for k in SIGNAL_CLASS_SOURCES.values())
+        if has_signals:
+            rep.warn(
+                "threat-model-manifest.json carries no signal_disposition[] "
+                "-- the per-signal audit cannot distinguish 'checked, "
+                "clean' from 'never triaged'",
+                cls="signal-disposition-coverage",
+            )
+
+
+# Line-leads of the mechanical coverage-accounting fragments
+# (finalize_report._insert_assurance_accounting): a count inside one of
+# these lines is rendered from the artifacts, not authored, so the D15
+# cross-check never reads it as drift.
+_MECHANICAL_COUNT_ANCHORS = (
+    "**Control assurance.**",
+    "**Defect-family sweep.**",
+    "**Flow property checklist.**",
+    "**Inferred findings.**",
+    "**Citation verification.**",
+)
+# Authored "N finding(s) left/remain Inferred" claims (defect D15's actual
+# shape: "1 finding left Inferred, not confirmed").
+_AUTHORED_INFERRED_RE = re.compile(
+    r"\b(\d+)\s+findings?\s+(?:left|remaining|remains?|still)\b"
+    r"[^.\n]{0,60}?\binferred\b",
+    re.IGNORECASE,
+)
+# Authored "N citation(s) verified/unsupported/unverified" claims, in
+# either order ("3 citations unsupported", "3 unsupported citations").
+_AUTHORED_CITATIONS_RE = re.compile(
+    r"\b(\d+)\s+citations?\s+(verified|unsupported|unverified)\b"
+    r"|\b(\d+)\s+(unsupported|unverified)\s+citations?\b",
+    re.IGNORECASE,
+)
+
+
+def _manifest_count(manifest: dict | None, key: str) -> int | None:
+    """A manifest count field that may be an int or a list of ids."""
+    if not isinstance(manifest, dict):
+        return None
+    val = manifest.get(key)
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, list):
+        return len(val)
+    return None
+
+
+def check_authored_count_claims(report_text: str, threat: dict | None,
+                                findings_data: dict | None,
+                                rep: Report) -> None:
+    """Cross-check authored count claims against the register/manifest (D15).
+
+    report-qa and the orchestrator sometimes hand-write "N finding(s) left
+    Inferred" / "N citations unsupported" sentences; those numbers drifted
+    from `threat-model-manifest.json` in a real run (a claim of 1 inferred
+    finding against a manifest listing 2). Where the mechanical fragments
+    exist the count is rendered, not authored -- lines leading with the
+    `**Inferred findings.**` / `**Citation verification.**` anchors are
+    skipped entirely (they own the statement). Any other stated count that
+    contradicts the register or the manifest is an error, same class as a
+    drifted delta-bullet count.
+
+    The inferred count is taken from `findings.json`'s `inferred` flags
+    when the register is supplied, falling back to the manifest's
+    `inferred_findings` (list or int). `citations_verified` /
+    `citations_unsupported` come from the manifest only.
+    """
+    inferred_actual: int | None = None
+    if findings_data is not None:
+        inferred_actual = sum(
+            1 for f in findings_data.get("findings") or []
+            if isinstance(f, dict) and f.get("inferred"))
+    if inferred_actual is None:
+        inferred_actual = _manifest_count(threat, "inferred_findings")
+    cv = _manifest_count(threat, "citations_verified")
+    cu = _manifest_count(threat, "citations_unsupported")
+
+    for line in report_text.splitlines():
+        stripped = line.lstrip()
+        if any(stripped.startswith(a) for a in _MECHANICAL_COUNT_ANCHORS):
+            continue
+        if inferred_actual is not None:
+            for m in _AUTHORED_INFERRED_RE.finditer(stripped):
+                stated = int(m.group(1))
+                if stated != inferred_actual:
+                    rep.error(
+                        f"report states {stated} finding(s) left Inferred "
+                        f"but the register/manifest carries "
+                        f"{inferred_actual} -- the inferred count is "
+                        "rendered from the artifacts, not authored prose"
+                    )
+        for m in _AUTHORED_CITATIONS_RE.finditer(stripped):
+            stated = int(m.group(1) or m.group(3))
+            label = (m.group(2) or m.group(4) or "").lower()
+            actual = cv if label == "verified" else cu
+            if actual is not None and stated != actual:
+                rep.error(
+                    f"report states {stated} {label} citation(s) but "
+                    f"threat-model-manifest.json carries {actual} -- the "
+                    "citation-verification count is rendered from the "
+                    "manifest, not authored prose"
+                )
 
 
 def check_arch_graph_integrity(
@@ -2691,6 +3115,83 @@ def check_arch_graph_integrity(
             )
 
 
+def _warning_fingerprint(record: dict) -> str:
+    """The stable identity of one emitted warning for acknowledged-warnings
+    matching: the check-supplied key when present (survives text edits),
+    else a sha256 prefix of the warning text."""
+    key = record.get("key")
+    if key:
+        return str(key)
+    return "sha256:" + hashlib.sha256(
+        record["text"].encode("utf-8")).hexdigest()[:16]
+
+
+def apply_acknowledged_warnings(rep: Report, ack_path: Path | None) -> None:
+    """Downgrade acknowledged warnings to notes (D17).
+
+    `acknowledged-warnings.json` (default location
+    `<repo>/.devin/sec-review/acknowledged-warnings.json`, alongside
+    `baseline.json` but for report warnings only) is a JSON object:
+
+        {"version": 1,
+         "warnings": [{"class": "<warning-class>",
+                       "fingerprint": "<key-or-sha256-prefix-or-*>",
+                       "reason": "<why acknowledged>"}]}
+
+    A warning matches an entry when `class` equals the class it was emitted
+    under and `fingerprint` equals its key (or its text hash for unkeyed
+    warnings); a `fingerprint` of `"*"` acknowledges the whole class.
+    Matched warnings move to `rep.notes` -- they were reviewed and accepted
+    by a human, so they no longer occupy the warning budget; anything new
+    stays visible as a warning. A missing file is a no-op; a malformed file
+    warns (nothing is silently waived).
+    """
+    if ack_path is None or not ack_path.is_file():
+        return
+    try:
+        data = json.loads(ack_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        rep.warn(f"acknowledged-warnings.json could not be parsed "
+                 f"({ack_path}): {exc} -- no warnings were acknowledged",
+                 cls="acknowledged-warnings")
+        return
+    entries = data.get("warnings") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        rep.warn(
+            f"acknowledged-warnings.json ({ack_path}) has no 'warnings' "
+            "array -- expected {'version': 1, 'warnings': [...]}; no "
+            "warnings were acknowledged",
+            cls="acknowledged-warnings",
+        )
+        return
+    exact: set[tuple[str, str]] = set()
+    wildcards: set[str] = set()
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        cls = e.get("class")
+        fp = e.get("fingerprint")
+        if not isinstance(cls, str) or not cls:
+            continue
+        if fp == "*":
+            wildcards.add(cls)
+        elif isinstance(fp, str) and fp:
+            exact.add((cls, fp))
+
+    kept_warnings: list[str] = []
+    kept_records: list[dict] = []
+    for text, record in zip(rep.warnings, rep._warning_records):
+        cls = record["class"]
+        fp = _warning_fingerprint(record)
+        if cls in wildcards or (cls, fp) in exact:
+            rep.note(f"{text} [acknowledged: {cls}/{fp}]")
+        else:
+            kept_warnings.append(text)
+            kept_records.append(record)
+    rep.warnings = kept_warnings
+    rep._warning_records = kept_records
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--report", required=True)
@@ -2712,6 +3213,13 @@ def main() -> int:
     ap.add_argument(
         "--review-plan",
         help="review-plan.json for planned-unit coverage checks (Phase 9). Optional.",
+    )
+    ap.add_argument(
+        "--acknowledged-warnings",
+        help="acknowledged-warnings.json (warning class + fingerprint) -- "
+        "acknowledged matches are downgraded from warn to note. Optional; "
+        "defaults to <repo>/.devin/sec-review/acknowledged-warnings.json "
+        "when --repo is supplied.",
     )
     ap.add_argument(
         "--strict",
@@ -2843,6 +3351,7 @@ def main() -> int:
         check_reachable_by(findings_data, rep)
         check_cve_fabrication(findings_data, rep)
         check_asset_ids(findings_data, arch_graph_data, rep)
+        check_rationale_asset_consistency(findings_data, rep)
         check_attack_paths_integrity(findings_data, arch_graph_data, rep)
         check_attack_path_diagrams(text, findings_data, rep)
         check_citation_line_ranges(findings_data, repo_path, rep)
@@ -2850,7 +3359,7 @@ def main() -> int:
     check_arch_graph_integrity(arch_graph_data, review_plan_data, findings_data, rep)
     check_control_assurance(arch_graph_data, findings_data, rep)
 
-    check_manifests(
+    threat_manifest = check_manifests(
         Path(args.discovery_manifest or args.dfd_manifest)
         if (args.discovery_manifest or args.dfd_manifest) else None,
         Path(args.threat_model_manifest) if args.threat_model_manifest else None,
@@ -2863,18 +3372,31 @@ def main() -> int:
         Path(args.repo_facts).expanduser().resolve() if args.repo_facts else None
     )
     if repo_facts_path:
-        check_repo_facts(repo_facts_path, findings_data, text, rep)
+        check_repo_facts(repo_facts_path, findings_data, text, rep,
+                         threat=threat_manifest)
         try:
             facts_data = json.loads(repo_facts_path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             facts_data = None
         if isinstance(facts_data, dict):
             check_dfd_categories(text, facts_data, rep)
+            check_signal_disposition(facts_data, threat_manifest, rep)
+
+    # D17: warnings a human already reviewed and accepted move to notes --
+    # the file lives in the review namespace beside baseline.json.
+    ack_path = (
+        Path(args.acknowledged_warnings).expanduser().resolve()
+        if args.acknowledged_warnings
+        else (repo_path / ".devin" / "sec-review" / "acknowledged-warnings.json"
+              if repo_path else None)
+    )
+    apply_acknowledged_warnings(rep, ack_path)
 
     print(f"Report        : {report_path}")
     print(f"Findings rows : {len(table_ids)}")
     print(f"Errors        : {len(rep.errors)}")
     print(f"Warnings      : {len(rep.warnings)}")
+    print(f"Notes         : {len(rep.notes)}")
 
     if rep.errors:
         print("\nERRORS")
@@ -2884,6 +3406,10 @@ def main() -> int:
         print("\nWARNINGS")
         for w in rep.warnings:
             print(f"  [W] {w}")
+    if rep.notes:
+        print("\nNOTES (acknowledged warnings)")
+        for n in rep.notes:
+            print(f"  [N] {n}")
 
     if rep.errors or (args.strict and rep.warnings):
         print("\nRESULT: FAILED")
