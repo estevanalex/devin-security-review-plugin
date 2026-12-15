@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.10.1`.
+- **Current version:** `0.10.2`.
 
 ## Decisions Taken
 
@@ -73,6 +73,15 @@ after `findings_state.py` (and after its triage rerun) — the delta merge
 carries prior findings' prose verbatim (carried-forward `findings[]` on
 diff runs, plus `resolved_findings[]`, which the script also repairs), so
 stale basenames and ambiguous citations would otherwise ship forever.
+Its multi-candidate resolution prefers literal structure over name
+heuristics — partial-path suffix match, then deepest shared directory
+with resolved sibling evidence, then component-name scoring as last
+resort (a live run resolved `routes/auth.ts` to the wrong same-basename
+file when a "frontend" substring beat the `routes/` hint) — and repairs
+every citation-bearing field (`evidence[].reference`, `title`,
+`description`, `verification`, `rationale.likelihood`/`impact`,
+`detection.signal`/`justification`, `mitigation.recommendation`, and
+`mitigation.existing_pattern`, which is never nulled on failure).
 `validate_report.py` exits 0 on warnings-only,
 tolerates `path:#key` citation shapes, and uses an escape/code-span-aware
 cell splitter that `finalize_report.py` shares when normalizing table rows
@@ -1621,6 +1630,21 @@ and interpreter-injected dunders are excluded, builtins come from
 validator runs it per `plugin/scripts/*.py` file as a failing check —
 the crash-site class of bug now fails at validation time, not in a live
 run.
+
+### 43. Citation-resolution hardening ships as one patch bump — v0.10.2
+
+Issue #83 — `repair_citations.py` misresolved a partial-path citation
+when a component-name substring outranked the citation's own directory
+segments — landed as a single ticket PR and ships as one patch bump,
+mirroring the spec-67/76 convention. Resolution quality only: the
+contract "resolve correctly or drop with note" is unchanged, so
+`findings.json` stays at `3.0` and no `OUT-*` requirement needed an
+edit. The manifest, every `SKILL.md` version field, `plugin/README.md`,
+the requirements `Status:` line, the `CHANGELOG.md` entry, and this
+file's `Current version` moved together to `0.10.2`; the mechanism
+record lives in §1's deterministic-spine paragraph where
+`repair_citations.py` is documented, and `plugin/docs/scripts.md` lists
+the precedence order and the repaired-field set.
 
 ## Open Items
 

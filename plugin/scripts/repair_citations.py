@@ -202,24 +202,27 @@ def _repair_path(path: str, component: str, basename_index: dict, repo: Path,
     if len(candidates) == 1:
         return candidates[0], None
 
-    # Multiple candidates: prefer one whose directory contains the component name.
-    component_parts = [p.lower() for p in re.split(r"[/\\._-]", component or "") if p]
-    scored = []
-    for c in candidates:
-        c_lower = c.lower()
-        score = sum(1 for p in component_parts if p and p in c_lower)
-        scored.append((score, c))
-    scored.sort(key=lambda x: (-x[0], x[1]))
-    top_score = scored[0][0]
-    leaders = [c for s, c in scored if s == top_score]
-    if top_score > 0 and len(leaders) == 1:
-        return leaders[0], f"resolved ambiguous basename '{basename}' to '{leaders[0]}'"
+    # Multiple candidates: a multi-segment partial path carries its own
+    # directory segments -- literal structure that outranks every name
+    # heuristic. `routes/auth.ts` resolves to the candidate ending with
+    # `routes/auth.ts`, not to the same-basename file whose path mentions
+    # the component name.
+    if "/" in path:
+        p_lower = path.lower()
+        suffix_hits = [c for c in candidates
+                       if c.lower() == p_lower
+                       or c.lower().endswith("/" + p_lower)]
+        if len(suffix_hits) == 1:
+            return suffix_hits[0], (
+                f"resolved ambiguous path '{path}' to '{suffix_hits[0]}'")
+        if len(suffix_hits) > 1:
+            candidates = suffix_hits
 
-    # Component scoring tied or matched nothing: prefer the candidate that
-    # shares the deepest directory prefix with this finding's other resolved
-    # evidence paths -- a finding about charts/orders-service/* that also
-    # cites a bare 'deployment.yaml' almost certainly means that chart's
-    # deployment.yaml, not the identically-named file in a sibling chart.
+    # Next literal-structure signal: the candidate sharing the deepest
+    # directory prefix with this finding's other resolved evidence paths --
+    # a finding about charts/orders-service/* that also cites a bare
+    # 'deployment.yaml' almost certainly means that chart's deployment.yaml,
+    # not the identically-named file in a sibling chart.
     if context_paths:
         depth_scored = sorted(
             ((max((_shared_dir_depth(c, ctx) for ctx in context_paths), default=0), c)
@@ -233,6 +236,20 @@ def _repair_path(path: str, component: str, basename_index: dict, repo: Path,
                     f"resolved ambiguous basename '{basename}' to '{leaders[0]}' "
                     "via sibling evidence paths"
                 )
+
+    # Weakest signal, last resort: prefer the candidate whose directory
+    # contains the component name.
+    component_parts = [p.lower() for p in re.split(r"[/\\._-]", component or "") if p]
+    scored = []
+    for c in candidates:
+        c_lower = c.lower()
+        score = sum(1 for p in component_parts if p and p in c_lower)
+        scored.append((score, c))
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    top_score = scored[0][0]
+    leaders = [c for s, c in scored if s == top_score]
+    if top_score > 0 and len(leaders) == 1:
+        return leaders[0], f"resolved ambiguous basename '{basename}' to '{leaders[0]}'"
 
     # Still ambiguous: a guessed citation is a data-integrity defect, so drop
     # the reference rather than risk citing the wrong file.
@@ -328,6 +345,15 @@ def _resolve_simple(path: str, basename_index: dict, repo: Path) -> str | None:
     candidates = basename_index.get(Path(path).name, [])
     if len(candidates) == 1:
         return candidates[0]
+    # Same partial-path suffix match as _repair_path: a multi-segment
+    # citation's own directory segments disambiguate it, and the resolved
+    # path then anchors context for the rest of the finding.
+    if "/" in path and len(candidates) > 1:
+        p_lower = path.lower()
+        hits = [c for c in candidates
+                if c.lower() == p_lower or c.lower().endswith("/" + p_lower)]
+        if len(hits) == 1:
+            return hits[0]
     return None
 
 
@@ -379,16 +405,46 @@ def _repair_finding(finding: dict, basename_index: dict, repo: Path) -> dict:
         if isinstance(ev, dict) and ev.get("reference")
     ]
 
-    # Repair prose citations.
-    for key in ("title", "description"):
+    # Repair prose citations in every string field that can carry them.
+    for key in ("title", "description", "verification"):
         if isinstance(finding.get(key), str):
             finding[key] = _repair_text(finding[key], component, basename_index, repo, notes, context_paths)
+
+    rationale = finding.get("rationale") or {}
+    if isinstance(rationale, dict):
+        for key in ("likelihood", "impact"):
+            if isinstance(rationale.get(key), str):
+                rationale[key] = _repair_text(
+                    rationale[key], component, basename_index, repo,
+                    notes, context_paths)
+
+    detection = finding.get("detection") or {}
+    if isinstance(detection, dict):
+        for key in ("signal", "justification"):
+            if isinstance(detection.get(key), str):
+                detection[key] = _repair_text(
+                    detection[key], component, basename_index, repo,
+                    notes, context_paths)
 
     mitigation = finding.get("mitigation") or {}
     if isinstance(mitigation, dict) and isinstance(mitigation.get("recommendation"), str):
         mitigation["recommendation"] = _repair_text(
             mitigation["recommendation"], component, basename_index, repo, notes, context_paths
         )
+        # existing_pattern is a declared repo-relative citation, not prose:
+        # repair it as a path. On failure keep it verbatim with a note --
+        # never null it; the citation is information even when unresolvable.
+        ep = mitigation.get("existing_pattern")
+        if isinstance(ep, str) and ("/" in ep or "\\" in ep or Path(ep).suffix):
+            ep_path, ep_suffix = _split_citation(ep)
+            new_ep, note = _repair_path(ep_path if ep_path is not None else ep,
+                                        component, basename_index, repo,
+                                        context_paths)
+            if new_ep:
+                mitigation["existing_pattern"] = (
+                    f"{new_ep}:{ep_suffix}" if ep_suffix else new_ep)
+            if note:
+                notes.append(note)
 
     if notes:
         existing = finding.get("qa_notes") or []

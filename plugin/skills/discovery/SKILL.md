@@ -1,6 +1,6 @@
 ---
 name: discovery
-version: "0.10.1"
+version: "0.10.2"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
