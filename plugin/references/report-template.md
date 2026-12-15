@@ -101,11 +101,15 @@ instance for downstream steps. -->
 ### Secrets and Credentials
 ### Deployment and Configuration Plane
 ### High-level Component and Trust-boundary Diagram
-<!-- One diagram: the supplementary trust-boundary diagram (zones, boundary
-crossings, and the control enforcing each one, or its absence). The
-mechanically rendered structural graph is not embedded here — it carries no
-enforcement detail — so its node/edge and omitted/collapsed counts are folded
-into a sentence of prose instead. See agents/discovery-subagent.md rule 12. -->
+<!-- One diagram: the deterministic trust-boundary diagram, rendered by
+render_dfd.py from the post-merge arch-graph.json (numbered trust zones,
+control-class edge tags [OK|PART|UNVER|ABSENT], finding ids on non-OK edges,
+legend) and spliced mechanically by finalize_report.py between
+arch-graph-diagram markers — no hand-drawn substitute. Discovery authors the
+surrounding prose: node/edge counts and omitted/collapsed counts from the
+preview render, plus what the figure reveals. See
+agents/discovery-subagent.md rule 12 and
+references/dfd/mermaid-conventions.md "Canonical visual grammar". -->
 ### Layered Technology and Dependency Architecture
 <!-- One row per layer (Backend, Frontend, Middleware if present, Data,
 Infrastructure, CI/CD, AI/ML if present). Fixed column order:

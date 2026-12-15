@@ -1989,6 +1989,54 @@ Phase 1 of the diagram-proposal pipeline (schema + data), three parts:
   `remap_pending_ids.py` file set so the `SR-PENDING-*` placeholders on
   edges resolve to stable IDs, and `deployable-units-schema.json` is new.
 
+### 55. Spec #88 Phase 2 — render_dfd canonical visual grammar, projection diagnostics, deterministic report splice (ticket #103)
+
+The `render_dfd.py` half of the grammar work (spec items 6+7), three parts:
+
+- **The grammar lives in a shared module, not in one renderer.** New
+  `mermaid_grammar.py` is the single code source for the contract
+  `references/dfd/mermaid-conventions.md` now documents for humans:
+  `label_text` (the `_ASCII_MAP`/NFKD sanitizer that previously existed
+  only inside `render_attack_paths.py`), control class →
+  `[OK|PART|UNVER|ABSENT]` tag + `linkStyle`, the `kind (protocol) [TAG]
+  SR-…` edge label, numbered `Z<n> - <name>` trust zones, and the verbatim
+  legend line. `render_attack_paths.py` (#104) and the combined attack
+  graph (#105) mirror the same module rather than growing private
+  dialects. Two judgment calls, both documented: `unpinned` maps to PART
+  (a control exists; its guarantee is partial because scope/version is
+  not pinned), and an edge nobody classified defaults to UNVER — an
+  unclassified edge is never silently OK.
+- **Projection is honest about drops.** `filter_graph` now partitions
+  edges unconditionally — an edge naming a node id absent from the graph
+  is dropped instead of letting Mermaid auto-declare an unlabeled
+  implicit node — and `collapse_deployables` counts self-loop/duplicate
+  drops. `edge_diagnostics` in the JSON summary accounts for every
+  dropped edge by reason; stderr warnings fire on dangling endpoints
+  (graph corruption, never a documented exclusion), any dropped
+  runtime-kind edge (`http`/`rpc`/`queue`/`read`/`write`/`invoke`/
+  `prompt`/`deploy` — the flows the diagram exists to show, including a
+  test-marker exclusion quietly eating a service's edges), and the
+  zero-rendered-with-input-edges signature — the "181 edges → 5 nodes,
+  0 drawn" failure class is now impossible without a visible warning.
+- **The shipped trust-boundary diagram is the deterministic render.**
+  `render_dfd.py --report` splices the figure under
+  `### High-level Component and Trust-boundary Diagram` between
+  `arch-graph-diagram` markers, mirroring `render_attack_paths.py`'s
+  contract; `finalize_report.py` invokes it at assembly — after the
+  `merge_dfd_graph_edges`/`merge_threat_graph_annotations` merges — so
+  the shipped figure carries Discovery's `graph_additions` and the
+  threat model's `boundary_class`/`control`/`finding_ids` annotations.
+  Discovery's rule 12 flipped accordingly: the subagent no longer draws
+  a substitute diagram (it preview-rendered before annotation merges and
+  could never carry them); its job is the surrounding prose plus the
+  `graph_additions` that keep the render honest. This is the OUT-10
+  contract change the requirements doc records — "no hand-drawn
+  substitute needed" — over the old "embed a hand-drawn diagram
+  replacing the mechanical rendering" instruction. The Step-0c render
+  stays as Discovery's preview input (prose counts); the DFD `diagrams`
+  manifest count is unaffected because the splice lands in the
+  Architecture Discovery section, not the DFD section.
+
 ## Open Items
 
 None.

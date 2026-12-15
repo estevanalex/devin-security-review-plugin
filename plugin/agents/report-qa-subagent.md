@@ -172,6 +172,12 @@ Work through every item and report against each.
 - Finding IDs unique, and each present in both the Markdown register and `findings.json`.
 - No C0 control characters (`\x07` bell, `\x0b` vertical tab, `\x0c` form feed, or other `\x00`–`\x1f` bytes except tab/newline) appear in prose, paths, or citations. `validate_report.py` now mechanically gates on these; if present, they fail the gate.
 - Mermaid blocks: fences balanced, `subgraph`/`end` balanced, labels with punctuation quoted.
+- `## Architecture Discovery` — `### High-level Component and Trust-boundary
+  Diagram` carries the deterministic render (marked
+  `<!-- arch-graph-diagram -->` … `<!-- /arch-graph-diagram -->`) spliced by
+  `finalize_report.py`; an authored or unmarked Mermaid block under that
+  heading is a defect — the section's diagram is the render, never a
+  hand-drawn substitute.
 - `## Data Flow Diagrams` — every `### * Flows` subsection that documents a
   flow embeds at least one Mermaid diagram covering its documented flows,
   immediately after the annotation block, each followed by a `*Covers: F<n>…*`
