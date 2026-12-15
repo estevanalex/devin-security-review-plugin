@@ -114,7 +114,11 @@ consolidated Threat Model section and findings register.
    confirmed, direct impact only (continuations belong in `description` or an
    attack path, never the rating), and peer consistency across the task file's
    `peer_groups[]` — peers diverging by more than one band need a stated
-   differentiator or reconciled ratings.
+   differentiator or reconciled ratings. `rationale.asset_id` stays `null`
+   when the finding's own analysis declares no modeled data asset is
+   affected — never populate it to satisfy the field's shape; a
+   non-null `asset_id` beside prose declaring no asset is a dangling
+   binding the validator flags.
 6. **Refine mitigations** to be repo-state-aware: cite an existing pattern or flag
    greenfield — and ensure each carries **detection guidance**: a concrete
    detection signal grounded in the repository's actual logging and telemetry
@@ -170,7 +174,8 @@ consolidated Threat Model section and findings register.
     must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
     `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
     `cheapest_break`.
-11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`:
+11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`
+    and seed `<output.manifest_file>`:
     ```
     python "<plugin_root>/scripts/qa_consolidate_findings.py" \
       --findings-aggregated "<findings_aggregated_path>" \
@@ -178,6 +183,7 @@ consolidated Threat Model section and findings register.
       --work-dir "<work_dir>" \
       --qa-decisions "<qa_decisions_path>" \
       --out-findings "<output.findings_file>" \
+      --out-manifest "<output.manifest_file>" \
       --repo "<repo_path>"
     ```
     The script prints a JSON summary to stdout with `findings_total`,
@@ -186,24 +192,29 @@ consolidated Threat Model section and findings register.
     plus `citation_errors` means evidence references do not resolve — repair
     them through `qa-decisions.json` rewrites and re-run, or proceed if a
     reference genuinely cannot be fixed (the downstream citation gate records
-    what remains).
-12. **Write `threat-model-manifest.json`** with the fields listed in
-    `agents/threat-model-qa-subagent.md`, including `attack_paths_candidates`,
-    `attack_paths_confirmed`, `controls_observed_count`, and
-    `blast_radius_shared_components`. Also read every per-group
+    what remains). The seeded manifest already carries the mechanical merge
+    of every group's `flow_checks[]` (union, `flow_id`s canonicalized to
+    `F<n>`), `sweep_disposition[]` (`hits`/`none` outranking
+    `not-swept`/`not-applicable` per family), and `signal_disposition[]`
+    (one row per `{signal_class, signal_key}`, the strongest disposition
+    surviving — `finding`/`candidate` over `cleared` over `deferred`).
+12. **Complete `threat-model-manifest.json`** — update the file the script
+    seeded with the fields listed in `agents/threat-model-qa-subagent.md`,
+    including `attack_paths_candidates`, `attack_paths_confirmed`,
+    `controls_observed_count`, and `blast_radius_shared_components`. Keep
+    every script-merged `flow_checks[]`/`sweep_disposition[]`/
+    `signal_disposition[]` row verbatim —
+    every security-category flow from `flows[]` must keep a row per
+    applicable property (`references/dfd/flow-property-checklist.md`), which
+    `validate_report.py` gates on; dropping or re-aliasing merged rows is a
+    defect, not a rewrite. Also read every per-group
     `threat-model-manifest.json` named in `group_manifest_paths` and write
     `candidates_processed`/`candidates_confirmed`/`candidates_rejected`/
     `candidates_unverified` as the **sum** across groups, `flows_used` as
     the **largest** single per-group value (not summed — a flow can feed
     findings in more than one group), and `rejected_candidates` as the
     bounded merge of every group's rejection records (class rollups kept,
-    `rejected_candidates_total` when trimmed). Merge `flow_checks[]` as the
-    **union** across groups — every security-category flow from `flows[]`
-    must have a row per applicable property
-    (`references/dfd/flow-property-checklist.md`), which
-    `validate_report.py` gates on — and `sweep_disposition[]` as the merge
-    of every group's records with `hits`/`none` winning over
-    `not-swept`/`not-applicable` for the same family. `scripts/validate_report.py`'s Step 6a
+    `rejected_candidates_total` when trimmed). `scripts/validate_report.py`'s Step 6a
     quality gate checks these five fields against this manifest specifically, not
     any per-group one; omitting them causes five spurious "missing count
     field" warnings on every run, recorded verbatim in the Appendix.
@@ -219,9 +230,12 @@ consolidated Threat Model section and findings register.
     it retires — `remap_pending_ids.py` rewrites them at assembly — and the
     section introduces no new evidence: it is a plan over register fields
     and confirmed `attack_paths[]`. Every active (`New`/`Persisting`)
-    Critical/High finding must be named by at least one recommendation —
-    `validate_report.py` errors on an uncovered top finding and on a cited
-    ID that does not resolve. Mirror each entry in the manifest's
+    Critical/High/Medium finding must be named by at least one
+    recommendation or declared in the manifest's `recommendation_gaps[]`
+    (`{"finding_id", "reason"}`) — the declared gap is what distinguishes
+    "no fix worth recommending" from "forgot"; `validate_report.py` errors
+    on an uncovered Critical/High, warns on an uncovered Medium, and errors
+    on a cited ID that does not resolve. Mirror each entry in the manifest's
     `recommendations[]` (`{"kind": "priority"|"systemic"|"acceptance",
     "summary", "finding_ids"}`) and count them in `recommendations_total`.
 

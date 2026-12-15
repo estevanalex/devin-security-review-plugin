@@ -52,6 +52,18 @@ import sys
 from pathlib import Path
 
 
+# signal_disposition[] contract (agents/threat-model-subagent.md rule 6j):
+# one row per scoped repo-facts signal keyed `{signal_class, signal_key}`,
+# `signal_key` being the entry's `file:line`. The four classes map onto the
+# repo-facts categories every group's `repo-facts-scoped.json` carries.
+SIGNAL_CLASS_SOURCES = {
+    "secret-candidate": "secret_candidates",
+    "code-pattern": "high_risk_code_patterns",
+    "iac-key": "iac_exposure_keys",
+    "runtime-setting": "runtime_security_settings",
+}
+SIGNAL_DISPOSITIONS = {"finding", "candidate", "cleared", "deferred"}
+
 CANONICAL_ACTOR_IDS = {
     "anon_internet",
     "tenant_user",
@@ -140,6 +152,103 @@ def verify_aggregation_no_loss(
                         )
             else:
                 errors.append(f"{aggregated_findings_path} has no 'findings' list")
+
+
+def _signal_key(item) -> str | None:
+    """`file:line` key for one scoped repo-facts signal entry (rule 6j's
+    `signal_key`); `file` alone when the entry carries no line."""
+    if not isinstance(item, dict):
+        return None
+    f = str(item.get("file") or item.get("path") or item.get("reference")
+            or "").strip().replace("\\", "/")
+    while f.startswith("./"):
+        f = f[2:]
+    if not f:
+        return None
+    line = item.get("line")
+    if isinstance(line, int) and not isinstance(line, bool) and line > 0:
+        return f"{f}:{line}"
+    return f
+
+
+def check_signal_disposition_coverage(
+    manifest: dict,
+    manifest_path: Path,
+    scoped_facts_path: Path,
+    result: dict,
+) -> None:
+    """Rule-6j coverage audit (warn-level): every signal the group's
+    `repo-facts-scoped.json` carries in the four dispositioned classes has
+    a `signal_disposition[]` row keyed `{signal_class, signal_key}`.
+
+    A missing row means the signal was never triaged -- catching it at
+    group verify names the group that dropped it instead of surfacing an
+    unattributed warning at the consolidated gate downstream."""
+    if not scoped_facts_path.is_file() or not scoped_facts_path.stat().st_size:
+        return
+    try:
+        facts = json.loads(scoped_facts_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError) as exc:
+        result["manifest_warnings"].append(
+            f"cannot parse {scoped_facts_path}: {exc}")
+        return
+    if not isinstance(facts, dict):
+        return
+
+    rows = manifest.get("signal_disposition")
+    if rows is not None and not isinstance(rows, list):
+        result["manifest_errors"].append(
+            f"{manifest_path} signal_disposition is not a list")
+        result["ok"] = False
+        return
+    keyed: set[tuple[str, str]] = set()
+    for i, row in enumerate(rows or []):
+        if not isinstance(row, dict):
+            result["manifest_warnings"].append(
+                f"{manifest_path} signal_disposition[{i}] is not an object")
+            continue
+        cls, key, disp = (row.get("signal_class"), row.get("signal_key"),
+                          row.get("disposition"))
+        if cls not in SIGNAL_CLASS_SOURCES or not key:
+            result["manifest_warnings"].append(
+                f"{manifest_path} signal_disposition[{i}] has "
+                f"invalid/missing signal_class ({cls!r}) or signal_key")
+            continue
+        nkey = str(key).strip().replace("\\", "/")
+        while nkey.startswith("./"):
+            nkey = nkey[2:]
+        if disp not in SIGNAL_DISPOSITIONS:
+            result["manifest_warnings"].append(
+                f"{manifest_path} signal_disposition[{i}] ({cls!r}, "
+                f"{nkey!r}) has invalid disposition {disp!r} -- expected "
+                "finding|candidate|cleared|deferred")
+        elif disp in ("cleared", "deferred") and not row.get("reason"):
+            result["manifest_warnings"].append(
+                f"{manifest_path} signal_disposition[{i}] ({cls!r}, "
+                f"{nkey!r}) is '{disp}' without a reason")
+        elif disp in ("finding", "candidate") and not row.get("ref"):
+            result["manifest_warnings"].append(
+                f"{manifest_path} signal_disposition[{i}] ({cls!r}, "
+                f"{nkey!r}) is '{disp}' without a ref")
+        keyed.add((cls, nkey))
+
+    missing: list[str] = []
+    for cls, facts_key in SIGNAL_CLASS_SOURCES.items():
+        items = facts.get(facts_key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            k = _signal_key(item)
+            if k is not None and (cls, k) not in keyed:
+                missing.append(f"{cls}:{k}")
+    if missing:
+        sample = ", ".join(missing[:10])
+        more = f" and {len(missing) - 10} more" if len(missing) > 10 else ""
+        result["manifest_warnings"].append(
+            f"{manifest_path} has no signal_disposition[] row for "
+            f"{len(missing)} scoped repo-facts signal(s): {sample}{more} "
+            "-- a signal with no row is indistinguishable from never "
+            "triaged (rule 6j)")
 
 
 def _cell(text) -> str:
@@ -399,6 +508,20 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                             result["manifest_warnings"].append(
                                 f"{manifest_path} flow_checks[{i}] has invalid "
                                 f"disposition {row.get('disposition')!r}")
+                        # D11: a violated property with no defect in the
+                        # register or a named candidate is a dropped finding
+                        # -- an error here (the retry-capable gate), not a
+                        # warning that only surfaces post-merge.
+                        if row.get("disposition") == "violated" and not (
+                                row.get("finding_id") or row.get("evidence")):
+                            result["ok"] = False
+                            result["manifest_errors"].append(
+                                f"{manifest_path} flow_checks[{i}] "
+                                f"(flow {row.get('flow_id')!r}, property "
+                                f"{row.get('property')!r}) is 'violated' but "
+                                "names no finding_id or evidence -- the "
+                                "defect must land in the register or a "
+                                "candidate, not just the row")
             sweep = manifest.get("sweep_disposition")
             if sweep is not None:
                 if not isinstance(sweep, list):
@@ -415,6 +538,13 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                             result["manifest_warnings"].append(
                                 f"{manifest_path} sweep_disposition[{i}] has "
                                 f"invalid disposition {row.get('disposition')!r}")
+
+            # signal_disposition[] -- per-signal coverage audit against the
+            # group's scoped repo-facts file when it exists (rule 6j);
+            # warn-level here, the consolidated gate re-checks by key.
+            check_signal_disposition_coverage(
+                manifest, manifest_path,
+                group_dir / "repo-facts-scoped.json", result)
 
             findings = None
             if findings_path.is_file() and findings_path.stat().st_size:

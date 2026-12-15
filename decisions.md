@@ -1646,6 +1646,231 @@ record lives in §1's deterministic-spine paragraph where
 `repair_citations.py` is documented, and `plugin/docs/scripts.md` lists
 the precedence order and the repaired-field set.
 
+### 44. Mask boundary moved upstream to `.work` prose; `mask_text` made a fixed point (spec #87 — D1/D18)
+
+Ticket #92. Two defects from run-b768cb84 shared one root area —
+`secret_mask.py`'s `ado_password` pattern and the output-only mask
+boundary.
+
+- **`ado_password` value class narrowed.** `[^;"'\s]{3,}` admitted
+  `` ` `` `|` `<` `>`, so against `` `KEY_PASSWORD=ChangeMe123!` `` the
+  match ate the closing backtick and broke the secrets-table row's pipe
+  count (validator error every run). The class is now
+  `[^;"'\s`|<>]{3,}` — markup delimiters always terminate a value.
+- **`mask_text` is idempotent.** A match overlapping an existing
+  `<redacted:*>` span is skipped (`_REDACTED_SPAN_RE`), so
+  `Password=<redacted:…>` and `password="<redacted:…>"` can never re-arm
+  the assignment patterns — `mask_text(mask_text(x)) == mask_text(x)` for
+  text a previous pass already masked.
+- **Mask at write.** `persist_subagent_output.py` now applies
+  `mask_text` to prose `.md` `<file>` blocks it recovers; `.work/*.md`
+  is not citation-verified, so this is safe for downstream readers and
+  eliminates the D1 class upstream. JSON `<file>` artifacts and
+  `--manifest-out` stay verbatim — `findings*.json` evidence strings are
+  citation-quote-verified and must match source byte-for-byte. The
+  boundary is recorded in OUT-19 of the requirements doc and the
+  `persist_subagent_output.py` row of `plugin/docs/scripts.md`.
+
+### 45. Spec #87 defect remediation — consolidated manifest merge made deterministic (ticket #89)
+
+Run b768cb84 showed the consolidated `threat-model-manifest.json` shipping
+without `flow_checks[]`/`sweep_disposition[]` even though every per-group
+manifest carried them — the merge was an instruction the QA subagent kept
+failing to follow (D2/D10), and the rows it did emit carried group-local
+`flow_id` aliases (`F1-password-login`) that diverged from discovery's
+canonical `F<n>` ids (D3). `qa_consolidate_findings.py --out-manifest` now
+merges the per-group records mechanically: `MERGED_GROUP_LIST_KEYS` is the
+single module constant naming the merged key set (`flow_checks`,
+`sweep_disposition`; `signal_disposition` lands there in a later ticket),
+`_merge_group_list_fields` unions every
+`threat-groups/*/threat-model-manifest.json` in sorted order with
+`flow_id` canonicalized through `report_integrity.normalize_flow_id` and
+identical rows deduplicated, and a per-family precedence keeps a checked
+`hits`/`none` record over `not-swept`/`not-applicable`. The single-group
+`--group-manifest` fast path inherits the same keys canonicalized. The
+`THREAT_QA_PROMPT` invocation now passes `--out-manifest`, so the script
+seeds the consolidated manifest and the subagent completes it — the
+profile's backstop forbids dropping or re-aliasing merged rows.
+
+`finalize_report._assurance_fragments` counts canonicalized flow ids so
+the rendered "N security-category flow(s)" statement agrees with the
+validator's normalized set, and two new mechanical fragments — the
+inferred-findings count (from the register's `inferred` flags, manifest
+`inferred_findings` as fallback) and the
+`citations_verified`/`citations_unsupported` counts — close D15's
+authored-count drift class under the same ticket-#71 refresh-anchor
+discipline.
+
+### 46. Discovery contracts canonicalized at the post-discovery gate — spec #87 (ticket #91)
+
+Run `b768cb84` showed three discovery-contract defect classes surfacing only
+at the final `validate_report.py` gate — after the whole pipeline ran, with
+no retry left (D7/D8/D9/D14/D6-inventory). Ticket #91 moved them to the
+nearest retry-capable gate, `verify_manifest.py` (the post-discovery
+verification `sec_review.py` already runs), and canonicalized the two table
+contracts the validator was already demanding:
+
+- **Canonical columns.** Inventory is
+  `| Component | Surface | Type and Technology | Evidence |` and the tenancy
+  negative test is `| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
+  (renamed from `Tenant Isolation Result` to match the validator's demanded
+  cell). Updated everywhere the contract is stated: `discovery-subagent.md`
+  rules 3/13, `report-template.md`, `tenancy-isolation-patterns.md`,
+  `skills/discovery/SKILL.md`, and `link_tenancy_findings.py`'s `TABLE_HEADER`
+  (it regex-matches the header verbatim, so the rename had to land there too).
+  The validator's own stale error strings are a separate ticket's scope.
+- **Candidate schema at intake.** `security_finding_candidates[].confidence`
+  is pinned to the taxonomy enum (`confirmed`/`inferred`/`needs_verification` —
+  a serialized `'None'` or a repo-facts signal label such as `'candidate'` is
+  rejected; the two vocabularies are documented as distinct) and every
+  unpromoted candidate must carry `question_to_verify` — both are errors at
+  this gate, not report-time warnings.
+- **Section shape + mechanical repair.** `verify_manifest.py` checks required
+  headings and contract table headers in `discovery-summary.md` and its
+  companion `dfd-summary.md` (located by convention next to `--section`),
+  repairs non-ASCII inside ```mermaid fences in place (`render_attack_paths`'s
+  `_ASCII_MAP` + NFKD fold), and inserts a `### Micro-Frontend / Shared Runtime
+  Flows` contract stub at the canonical position when `repo-facts.json` carries
+  MFE/shared-runtime signals. Every failure lands in `errors` (exit 1) and sets
+  `contract_failure: true`; the redrive wiring (one discovery re-drive, then
+  Outstanding QA Defects) is the driver's ticket.
+- **Public publishing surfaces are assets (D6).** A `component`/`deployable`
+  node that is the target of a `deploy`/`write` edge carrying public-class
+  data gets a fallback public-content asset in `identify_assets.py`, and a
+  declared asset's `stored_in` may now anchor to `component`/`deployable`
+  nodes — so a confirmed chain terminating on a Pages/docs/SaaS-hosted
+  surface has a `terminal_asset_id` to bind. Discovery rule 3a instructs
+  proposing the asset explicitly regardless; the script fallback is the
+  safety net.
+
+### 47. Spec #87 defect remediation — signal dispositions merged, flow ids pinned at the task file (ticket #93)
+
+Three contract unifications from the same run-b768cb84 defect set:
+
+- **`signal_disposition[]` joins `MERGED_GROUP_LIST_KEYS`.** D13's fix is
+  a new per-signal manifest array — one row per scoped repo-facts signal
+  keyed `{signal_class, signal_key}` (`secret-candidate`, `code-pattern`,
+  `iac-key`, `runtime-setting`), dispositioned
+  `finding`/`candidate`/`cleared`/`deferred` — emitted by each group and
+  carried upward by the ticket-#89 merge machinery rather than by authored
+  merge. The unpartitioned categories (IaC keys, runtime settings) reach
+  every group's scoped file, so the same signal can be dispositioned more
+  than once: `_merge_signal_rows` collapses to one row per key keeping the
+  strongest claim (`finding`/`candidate` over `cleared` over `deferred`) —
+  a defect one group confirmed is not 'cleared' because another dismissed
+  it, and a 'deferred' never masks an adjudication. Per-family
+  `sweep_disposition[]` deliberately keeps its own grain.
+- **D3 pinned prompt-side.** `prepare_threat_tasks.py` now writes the
+  discovery manifest's `flows[].flow_id` list into every group task as
+  `canonical_flow_ids`, and the group profile requires
+  `flow_checks[].flow_id` verbatim from it — descriptive aliases are a
+  contract violation at authoring time, not just normalized at merge.
+- **`recommendation_gaps[]` and the `asset_id` rule.** QA now declares
+  `{finding_id, reason}` for every active Critical/High/Medium finding no
+  recommendation names (D12 — 'no fix worth recommending' vs 'forgot'),
+  and `rationale.asset_id` stays `null` whenever the analysis itself
+  declares no modeled asset (D5's prompt half; the validator cross-check
+  is the other ticket's).
+
+### 48. Spec #87 defect remediation — validator and group-verify gates (ticket #94)
+
+The gate-side half of the same defect set; all of it lives in
+`validate_report.py` and `verify_threat_groups.py`:
+
+- **D11 promoted to a group-verify error.** A `flow_checks[]` row with
+  `disposition: "violated"` and no `finding_id`/`evidence` now lands in
+  `verify_threat_groups.py`'s `manifest_errors` (exit 1) — a dropped
+  finding caught at the retry-capable gate rather than as a post-merge
+  warning. The driver ticket wires the one-retry-then-record mechanism to
+  the error class.
+- **Coverage checks run by key, not by text.** `validate_report.py` reads
+  `signal_disposition[]` rows as `{signal_class, signal_key}` pairs
+  (normalizing `./` prefixes and path separators on both sides) and warns
+  once per repo-facts signal with no row; when the array exists, the
+  legacy text-level reconciliation in `check_repo_facts` steps aside for
+  the four classes it owns (`unpinned_dependency_manifests` and
+  `api_contracts` keep the text scan — they have no keyed ledger). The
+  group-level mirror in `verify_threat_groups.py` audits each group's
+  `repo-facts-scoped.json` the same way at warn level, naming the group
+  that dropped a row. Recommendation coverage counts a finding as named
+  when the section cites it *or* a `recommendations[].finding_ids` lists
+  it, and a declared `recommendation_gaps[]` entry satisfies coverage —
+  gap finding_ids get the same resolution check as citations, and a gap
+  without `reason` warns (the reason is what audits "no fix worth
+  recommending").
+- **D15: authored counts reconciled like the delta bullet.** Authored
+  "N finding(s) left Inferred" and "N citation(s)
+  verified/unsupported" claims error when they contradict the register's
+  `inferred` flags or the manifest's `inferred_findings` /
+  `citations_verified` / `citations_unsupported`; lines led by the
+  mechanical fragment anchors (`**Inferred findings.**`, `**Citation
+  verification.**`, `**Flow property checklist.**`, `**Control
+  assurance.**`, `**Defect-family sweep.**`) are skipped because those
+  statements are rendered, not authored.
+- **D17: `acknowledged-warnings.json` consumed.** Warnings now carry an
+  optional class + stable key (`Report.warn(msg, cls=..., key=...)`);
+  `<repo>/.devin/sec-review/acknowledged-warnings.json` (overridable via
+  `--acknowledged-warnings`) holds `{class, fingerprint, reason}` entries
+  — fingerprint is the check's key, a `sha256:<16-hex>` text digest for
+  unkeyed warnings, or `*` for a whole class. A match downgrades warn →
+  note so residual warnings stop occupying the budget while new ones stay
+  visible; the file is report-warnings-only and `baseline.json` is
+  untouched. Missing file is a no-op; a malformed file warns rather than
+  silently waiving.
+- **D6/D7/D5 alignment.** `terminal_asset_id: null` is legal when
+  `terminal_data_class` carries the destination (the prompt and renderer
+  already sanctioned it — the validator was the outlier) and errors only
+  when null *and* the data class is absent; the inventory/tenancy table
+  error strings now quote the same canonical columns they enforce
+  (`Surface`, `Negative Test Result`); and a non-null `rationale.asset_id`
+  whose own impact prose declares no modeled asset warns.
+
+### 49. Spec #87 defect remediation — supersedes hints stripped from the emitted field (ticket #90)
+
+D4's locus was precise: `findings_state.py`'s contradictory-hint guard
+already refused `supersedes` hints naming an id still active in the
+current register (the pending→stable remap collapsing an edge into a
+self-loop, or one half of a mutual pair into a 2-cycle) or absent from
+the previous register — but only for *disposition*. The finding's emitted
+`supersedes[]` field kept the dropped hints, so the shipped register
+carried `SR-x → SR-x` edges and a mutual `SR-a ↔ SR-b` pair. The guard now
+strips dropped hints from the field itself; honored hints — prior ids
+genuinely absent from the current register — survive and still
+disposition the absent prior as `superseded`. One rule kills both defect
+shapes, and no reconcile script is needed because the field can never
+ship the contradiction. The OUT-3 supersedes paragraph now states the
+invariant; `plugin/docs/findings-baseline-and-quality.md` and the
+findings schema description carry the same wording.
+
+### 50. Spec #87 defect remediation — driver wiring: generalized retries, discovery redrive, remediate contract (ticket #95)
+
+The driver-side half of the spec's "shift checks left to retry-capable
+gates" item, all in `sec_review.py`:
+
+- **Group-defect retries generalized.** `starved-retry:<name>` — which
+  only re-drove a group that processed zero candidates — is now
+  `group-retry:<name>`: any `verify_threat_groups.py` `manifest_errors`
+  entry naming a group's manifest re-drives that group once,
+  `verify_groups_recheck` re-verifies it once, and a still-failing group
+  degrades to an Outstanding QA Defects note instead of looping (the
+  D11 error class's wiring; the error itself is ticket #94).
+- **Discovery contract redrive.** A `verify_manifest.py`
+  `contract_failure` result re-drives the discovery subagent once with
+  the gate's error list injected into the task file as `feedback`
+  (`discovery_redrive` + `verify_redrive`), then degrades the same way —
+  the D7/D8/D9/D14 early-detection wiring for ticket #91's gate.
+- **Remediate authority table and notes channel.** The `remediate` action
+  now carries `authoritative_sources` — a per-field map naming the one
+  file the pipeline actually reads (`findings-delta.json` for the output
+  register, `.work/findings.json` for the flow_checks-adjacent checks,
+  `arch-graph.json` for asset/edge data — D16's three-copies footgun),
+  documented for humans in `docs/output-and-artifacts.md`. Its result
+  schema gains `notes_for_appendix[]`: structured defect notes the driver
+  folds into the same notes feed `write_sections` renders into the
+  appendix, so the Outstanding QA Defects subsection is generated, not
+  hand-written (D17's write half; the read half —
+  `acknowledged-warnings.json` — is ticket #94).
+
 ## Open Items
 
 None.

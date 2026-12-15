@@ -446,10 +446,13 @@ def test_full_composes_with_since() -> None:
 # 6. prepare_threat_tasks --coverage passthrough
 # ---------------------------------------------------------------------------
 def _run_prepare_tasks(work: Path, repo: Path, out: Path,
-                       extra: list[str]) -> dict:
-    for name in ("arch-graph.json", "discovery-manifest.json",
-                 "repo-index.json", "repo-facts.json"):
+                       extra: list[str],
+                       discovery_manifest: dict | None = None) -> dict:
+    for name in ("arch-graph.json", "repo-index.json",
+                 "repo-facts.json"):
         (work / name).write_text("{}", encoding="utf-8")
+    (work / "discovery-manifest.json").write_text(
+        json.dumps(discovery_manifest or {}), encoding="utf-8")
     (work / "component-groups.json").write_text(
         json.dumps({"svc": ["comp-a"]}), encoding="utf-8")
     proc = subprocess.run(
@@ -488,6 +491,46 @@ def test_prepare_tasks_coverage_defaults_bounded() -> None:
             d.mkdir()
         task = _run_prepare_tasks(work, repo, out, [])
         assert task["coverage"] == "bounded", task
+
+
+def test_prepare_tasks_canonical_flow_ids() -> None:
+    """D3 prompt-side pin: every task file carries the discovery
+    manifest's canonical flows[] id list so the group's
+    flow_checks[].flow_id values are drawn verbatim from it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        work, repo, out = root / "work", root / "repo", root / "out"
+        for d in (work, repo, out):
+            d.mkdir()
+        manifest = {
+            "flows": [
+                {"flow_id": "F1", "category": "Authentication"},
+                {"flow_id": "F2", "category": "CRUD"},
+                {"flow_id": "F10", "category": "Webhooks (inbound)"},
+                # Duplicate id -- deduped once, order preserved.
+                {"flow_id": "F2", "category": "CRUD"},
+                # Legacy 'id' alias is normalized by verify_manifest;
+                # tolerate it here too.
+                {"id": "F3", "category": "CRUD"},
+                # A flow with no id at all contributes nothing.
+                {"category": "CRUD"},
+            ],
+        }
+        task = _run_prepare_tasks(work, repo, out, [],
+                                  discovery_manifest=manifest)
+        assert task["canonical_flow_ids"] == ["F1", "F2", "F10", "F3"], task
+
+
+def test_prepare_tasks_canonical_flow_ids_empty() -> None:
+    """A discovery manifest with no flows[] still emits the field — the
+    pin is vacuous, never absent."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        work, repo, out = root / "work", root / "repo", root / "out"
+        for d in (work, repo, out):
+            d.mkdir()
+        task = _run_prepare_tasks(work, repo, out, [])
+        assert task["canonical_flow_ids"] == [], task
 
 
 # ---------------------------------------------------------------------------

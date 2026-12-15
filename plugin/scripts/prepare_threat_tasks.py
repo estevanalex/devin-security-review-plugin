@@ -27,6 +27,14 @@ group and, if requested, verifies that the scoped graph file exists.
 is given (the default). The orchestrator must run `scope_graph.py` first to
 produce those files.
 
+Every task file also carries `canonical_flow_ids` — the `flows[].flow_id`
+list from `--discovery-manifest`, verbatim and de-duplicated in authored
+order. The threat-model profile pins `flow_checks[].flow_id` to this list
+so group-emitted rows cannot drift into descriptive aliases
+(`F1-password-login`) that diverge from discovery's canonical `F<n>` ids
+(defect D3, prompt-side half; `qa_consolidate_findings.py` canonicalizes
+at merge as the mechanical half).
+
 Exit codes
 ----------
 0   success
@@ -171,6 +179,23 @@ def main(argv: list[str] | None = None) -> int:
         diff_scope = _load_json(
             Path(args.diff_scope).expanduser(), "diff-scope", required=False)
 
+    # The canonical flow-id list every group's flow_checks[].flow_id must be
+    # drawn from verbatim (defect D3). Read `flow_id`, tolerating the legacy
+    # `id` alias verify_manifest.py normalizes; de-duplicate preserving the
+    # manifest's authored order. An absent flows[] yields [] — the pin is
+    # vacuous, never missing.
+    canonical_flow_ids: list[str] = []
+    disc_manifest_data = _load_json(
+        Path(args.discovery_manifest).expanduser(),
+        "discovery manifest", required=False)
+    if isinstance(disc_manifest_data, dict):
+        for flow in disc_manifest_data.get("flows") or []:
+            if not isinstance(flow, dict):
+                continue
+            fid = flow.get("flow_id") or flow.get("id")
+            if fid and str(fid) not in canonical_flow_ids:
+                canonical_flow_ids.append(str(fid))
+
     previous_findings_path = output_dir / "findings.json"
     previous_findings = str(previous_findings_path) if previous_findings_path.is_file() else None
 
@@ -218,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
             "component_group": components,
             "applicable_frameworks": frameworks,
             "pending_id_suffix": name,
+            "canonical_flow_ids": canonical_flow_ids,
         }
 
         if isinstance(diff_scope, dict):

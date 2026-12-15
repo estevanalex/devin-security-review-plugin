@@ -1,14 +1,87 @@
 # Changelog
 
-## v0.10.2 — citation resolution prefers structure over names
+## v0.10.2 — run-b768cb84 defect remediation and citation hardening
 
-A live 0.10.1 run resolved a partial-path citation (`routes/auth.ts`) to
-the wrong same-basename file: component-name substring scoring outranked
-the citation's own directory segments, and the downstream citation gate
-failed closed on the misresolution. This patch puts literal structure
-ahead of name heuristics and closes the repaired-field coverage gaps it
-surfaced — no contract or schema changes.
+Two bodies of work ship together. The headline is a defect-remediation
+spec (#87) closing the 18 mechanical defects a live 0.10.1 run on a
+2,293-file repository left behind — the run shipped after one remediation
+round, but the report recorded the defects the pipeline itself made. The
+governing rule was *fix by construction, not by instruction*: merge,
+derive, or render deterministically wherever the data already existed in
+work-dir artifacts; reserve prompt contracts for what needs judgment;
+and verify every agent-authored contract at the nearest retry-capable
+gate. Alongside it, a citation-resolution hardening (#83) puts literal
+structure ahead of name heuristics — a partial-path citation
+(`routes/auth.ts`) had resolved to the wrong same-basename file and the
+downstream citation gate failed closed on the misresolution.
 
+- **Secrets masking hardened and moved upstream (D1/D18).**
+  `secret_mask.py`'s `ado_password` value class no longer admits
+  `` ` `` `|` `<` `>`, so a `` `KEY_PASSWORD=…` `` table cell keeps its
+  closing backtick and the row's pipe count; `mask_text` skips matches
+  overlapping an existing `<redacted:*>` span, making masking a fixed
+  point (`Password=<redacted:…>` can never re-arm). The mask boundary
+  moved upstream: `persist_subagent_output.py` masks prose `.md` blocks
+  at write time, so `.work` prose never carries a raw secret span — JSON
+  artifacts stay verbatim for citation-quote fidelity.
+- **Consolidated manifest merge is mechanical (D2/D3/D10/D13).**
+  `qa_consolidate_findings.py --out-manifest` unions every
+  `threat-groups/*/threat-model-manifest.json`'s `flow_checks[]`,
+  `sweep_disposition[]`, and the new `signal_disposition[]` rows into the
+  consolidated manifest — `flow_id`s canonicalized to `F<n>` via
+  `report_integrity.normalize_flow_id`, identical rows deduplicated, a
+  checked family outcome outranking `not-swept`, and the strongest
+  per-signal disposition surviving. `prepare_threat_tasks.py` pins the
+  canonical ids prompt-side as `canonical_flow_ids`, and
+  `finalize_report._assurance_fragments` counts canonicalized ids so the
+  rendered N-flows statement agrees with the validator's normalized set.
+- **Supersedes field hygiene (D4).** `findings_state.py`'s
+  contradictory-hint guard now strips dropped hints (self-loops, 2-cycle
+  halves, unknown ids) from the emitted `supersedes[]` field, not just
+  from disposition — honored hints survive and still supersede the absent
+  prior finding.
+- **Validator gates aligned to the contracts (D5–D7, D11–D13, D15, D17).**
+  `validate_report.py`: `terminal_asset_id: null` is legal when
+  `terminal_data_class` carries the destination; contract-table checks
+  enforce *and quote* the canonical columns; a non-null
+  `rationale.asset_id` contradicting no-asset impact prose warns;
+  recommendation coverage is checked by key with declared
+  `recommendation_gaps[]` satisfying it; every repo-facts signal in the
+  four dispositioned classes needs a `signal_disposition[]` row; authored
+  inferred-findings/citation counts are cross-checked against the
+  register and manifest. `verify_threat_groups.py`: a `violated`
+  `flow_checks[]` row with no `finding_id`/`evidence` is now an error,
+  not a warning. Residual warnings are acknowledgeable:
+  `acknowledged-warnings.json` (`{class, fingerprint, reason}` entries)
+  downgrades matched warnings to notes so new warnings stay visible —
+  `baseline.json` is untouched.
+- **Driver wiring (D11/D14/D16/D17).** `starved-retry` generalized to
+  `group-retry:<name>` — a group whose manifest fails verify is re-driven
+  once, re-verified once, then degrades to Outstanding QA Defects; a
+  discovery `contract_failure` re-drives the discovery subagent once with
+  the error list as feedback, degrading the same way. The `remediate`
+  action carries an `authoritative_sources` table naming the one file
+  the pipeline reads per register/graph field and accepts
+  `notes_for_appendix[]`, which renders the Outstanding QA Defects
+  subsection from structured entries rather than hand-written prose.
+- **Discovery contracts canonicalized and gated early (spec #87, ticket
+  #91).** The component-inventory and tenancy tables are pinned to
+  `| Component | Surface | Type and Technology | Evidence |` and
+  `| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
+  across the discovery profile, skill, references, and
+  `link_tenancy_findings.py`. `verify_manifest.py` now validates section
+  headings, contract table headers, and `security_finding_candidates`
+  schema at the post-discovery gate (rejecting serialized `'None'`
+  confidence and requiring `question_to_verify` on unpromoted candidates),
+  mechanically repairs non-ASCII inside ```mermaid fences, and inserts a
+  `### Micro-Frontend / Shared Runtime Flows` stub when repo-facts signals
+  require the heading — a `contract_failure` result drives one discovery
+  re-drive before degrading to Outstanding QA Defects.
+  `identify_assets.py` covers public publishing surfaces: declared assets
+  may anchor `stored_in` to component/deployable nodes, and a
+  component/deployable that is the target of a `deploy`/`write` edge
+  carrying public-class data gets a fallback public-content asset so an
+  attack path ending there can bind `terminal_asset_id`.
 - **`repair_citations.py` resolution order is structure-first.**
   Multi-candidate resolution is now: partial-path suffix match (the
   citation's own directory segments, case-insensitive compare, multiple

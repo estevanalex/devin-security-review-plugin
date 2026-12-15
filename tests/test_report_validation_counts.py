@@ -8,9 +8,10 @@ Asserts:
    utf-8-misread-as-cp1252 mojibake (``â€``-family sequences) in place while
    leaving legitimate non-ASCII prose — accented Latin, typographic
    punctuation, CJK — byte-for-byte unchanged.
-2. ``persist_subagent_output`` repairs mojibake when persisting recovered
-   ``<file>`` blocks and manifest values — the subagent-output persistence
-   boundary.
+2. ``persist_subagent_output`` repairs mojibake and masks secret-shaped
+   spans when persisting recovered prose ``<file>`` blocks (``.md``) —
+   the subagent-output persistence boundary — while JSON ``<file>``
+   artifacts stay verbatim for citation-quote fidelity.
 3. ``assemble_report.normalise`` repairs mojibake at report assembly and
    ``finalize_report._repair_workdir_prose`` repairs .work prose files and
    manifest string fields before coverage fragments render — while
@@ -57,6 +58,41 @@ def _run(script: str, args: list[str]) -> subprocess.CompletedProcess:
         [sys.executable, str(SCRIPTS / script), *args],
         capture_output=True, text=True,
     )
+
+
+# ---------------------------------------------------------------------------
+# Contract-conformant discovery section pair — verify_manifest.py's
+# post-discovery contract checks (spec #87) require these headings/tables.
+# ---------------------------------------------------------------------------
+
+_DISCOVERY_SECTION = """## Architecture Discovery
+
+### Component and Technology Inventory
+
+| Component | Surface | Type and Technology | Evidence |
+|---|---|---|---|
+| API | public HTTP API | FastAPI | `src/main.py:1` |
+
+### Secrets and Credentials
+### Deployment and Configuration Plane
+### High-level Component and Trust-boundary Diagram
+### Layered Technology and Dependency Architecture
+### Tenancy Model
+
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+|---|---|---|---|
+| db | tenant_id | none found | — |
+
+### Data Classification and Handling
+### Evidence Log — Architecture Discovery
+"""
+
+_DFD_SECTION = """## Data Flow Diagrams
+
+### Flow Inventory by Category
+### Trust-boundary Assessment
+### Evidence Log — Data Flow Diagrams
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +206,62 @@ def test_persist_repairs_mojibake(tmp: Path) -> list[str]:
     return failures
 
 
+def test_persist_masks_md_secrets(tmp: Path) -> list[str]:
+    """D18/D1: secret-shaped spans are masked at the prose `.md` write
+    boundary; JSON artifacts stay verbatim for citation-quote fidelity."""
+    failures = []
+    work = tmp / "work"
+    work.mkdir()
+    section = work / "discovery-summary.md"
+    sidecar = work / "evidence.json"
+    source = tmp / "raw.txt"
+    secret_row = ("| 4 | `.env.example:57` | `BOOTSTRAP_ADMIN_PASSWORD="
+                  "ChangeMe123!` | live |")
+    source.write_text(
+        '<file path="' + str(section) + '">\n'
+        "## Secrets\n\n"
+        "| # | Location | Value | Note |\n|---|---|---|---|\n"
+        + secret_row + "\n"
+        "</file>\n"
+        '<file path="' + str(sidecar) + '">\n'
+        '{"quote": "BOOTSTRAP_ADMIN_PASSWORD=ChangeMe123!"}\n'
+        "</file>\n",
+        encoding="utf-8")
+    rc = pso.main(["--work-dir", str(work), "--source", str(source)])
+    if rc != 0:
+        failures.append(f"persist_subagent_output rc={rc}")
+        return failures
+
+    text = section.read_text(encoding="utf-8")
+    if "ChangeMe123!" in text:
+        failures.append(f"persisted .md still carries the raw secret: {text!r}")
+    if "<redacted:ado_password>" not in text:
+        failures.append(f"persisted .md not masked: {text!r}")
+    masked_row = next(l for l in text.splitlines()
+                      if l.startswith("| 4 |"))
+    if masked_row.count("|") != secret_row.count("|"):
+        failures.append(
+            f"masking broke the table row: {masked_row!r} "
+            f"(want {secret_row.count('|')} pipes)")
+
+    # JSON is citation-verified — its strings must stay byte-for-byte.
+    json_text = sidecar.read_text(encoding="utf-8")
+    if "ChangeMe123!" not in json_text:
+        failures.append(f"persisted JSON was masked: {json_text!r}")
+
+    # Re-persisting already-masked prose is a no-op (mask_text idempotence).
+    source2 = tmp / "raw2.txt"
+    source2.write_text(
+        '<file path="' + str(section) + '">\n' + text + "\n</file>\n",
+        encoding="utf-8")
+    rc = pso.main(["--work-dir", str(work), "--source", str(source2)])
+    if rc != 0:
+        failures.append(f"persist_subagent_output rc={rc} (second pass)")
+    elif section.read_text(encoding="utf-8") != text:
+        failures.append("re-persisting masked prose changed the file")
+    return failures
+
+
 # ---------------------------------------------------------------------------
 # 3. assemble + finalize boundaries; findings-state untouched
 # ---------------------------------------------------------------------------
@@ -230,7 +322,8 @@ def test_assembly_and_workdir_repair(tmp: Path) -> list[str]:
 def test_verify_manifest_shared_repair(tmp: Path) -> list[str]:
     failures = []
     section = tmp / "discovery-summary.md"
-    section.write_text("## Architecture Discovery\n", encoding="utf-8")
+    section.write_text(_DISCOVERY_SECTION, encoding="utf-8")
+    (tmp / "dfd-summary.md").write_text(_DFD_SECTION, encoding="utf-8")
     manifest_path = tmp / "discovery-manifest.json"
     manifest_path.write_text(json.dumps({
         "section_file": str(section),
@@ -597,6 +690,8 @@ def main() -> int:
         failures += test_mojibake_repair_roundtrip(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_persist_repairs_mojibake(Path(td))
+    with tempfile.TemporaryDirectory() as td:
+        failures += test_persist_masks_md_secrets(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_assembly_and_workdir_repair(Path(td))
     with tempfile.TemporaryDirectory() as td:

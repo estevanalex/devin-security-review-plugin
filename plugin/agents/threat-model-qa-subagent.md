@@ -420,6 +420,14 @@ For each finding, ensure:
   never substitutes for a classified data class, and an asset with no declared
   criticality scores exactly as before.
 - The rationale does **not** restate the score (e.g. "Impact is High because the impact is large").
+- `rationale.asset_id` stays **omitted (`null`) when the finding's own analysis
+  declares no modeled data asset is affected** — never populate it to satisfy
+  the field's shape. An `impact` prose stating "no modeled data asset is
+  affected" or "asset_id is null" alongside a non-null `rationale.asset_id`
+  is a dangling binding the validator flags; when the analysis declares no
+  asset, drop the field to `null` (via a `qa-decisions.json` rewrite or
+  `asset_id_overrides`), and only populate it when an `arch-graph.json`
+  `assets[]` entry genuinely anchors the impact.
 
 If a per-group rating is inconsistent with the merged scope, correct it. A group
 rating applied silently to members whose sensitivity does not support it is a defect.
@@ -602,6 +610,7 @@ python "<plugin_root>/scripts/qa_consolidate_findings.py" \
   --work-dir "<work_dir>" \
   --qa-decisions "<qa_decisions_path>" \
   --out-findings "<output.findings_file>" \
+  --out-manifest "<output.manifest_file>" \
   --repo "<repo_path>"
 ```
 
@@ -609,6 +618,22 @@ The script reads the aggregated/anchored findings, applies the decisions,
 normalizes IDs, remaps attack-path `finding_id` references, and writes
 `<output.findings_file>` conforming to `references/findings-schema.json`.
 You do not write `<output.findings_file>` yourself.
+
+It also seeds `<output.manifest_file>` with the mechanical merge of every
+per-group `threat-groups/*/threat-model-manifest.json`'s
+`flow_checks[]`/`sweep_disposition[]`/`signal_disposition[]` records
+(`flow_id`s canonicalized to
+`F<n>`, checked `hits`/`none` records outranking `not-swept`/
+`not-applicable` for the same family, and one `signal_disposition` row per
+`{signal_class, signal_key}` keeping the strongest disposition —
+`finding`/`candidate` outrank `cleared`, which outranks `deferred`). When
+you write the manifest's
+remaining fields in step 10, **keep every merged row verbatim** — never
+drop, shrink, re-alias, or re-disposition them. If you rewrite the file
+from scratch instead of updating it, you must reproduce the merged rows
+exactly; the validator's flow-checklist and signal-coverage gates and the
+appendix's coverage
+fragments read those rows, not your prose.
 
 With `--repo` the script citation-checks the register it just wrote. An exit
 of 1 with `citation_errors` in the summary means evidence references do not
@@ -637,6 +662,17 @@ file). Read every per-group `threat-model-manifest.json` named in
 - `flows_used`: the **largest** single per-group value, not the sum — a DFD
   flow can legitimately feed findings in more than one group, and summing
   would over-count it against `discovery-manifest.json`'s `flows_total` bound.
+- `flow_checks[]`, `sweep_disposition[]`, and `signal_disposition[]`:
+  **do not merge these by hand** —
+  `qa_consolidate_findings.py --out-manifest` already wrote the mechanical
+  merge into `<output.manifest_file>` (union across groups, `flow_id`s
+  canonicalized to `F<n>`; per family, a checked `hits`/`none` record
+  outranks `not-swept`/`not-applicable`; per `{signal_class, signal_key}`,
+  the strongest disposition survives). Preserve those rows verbatim when
+  you add your fields; every security-category flow's property rows and
+  every scoped repo-facts signal's disposition are what
+  `validate_report.py` gates on. A merged row dropped from the consolidated
+  manifest is a defect — the script wrote it because a group recorded it.
 - `rejected_candidates`: the **concatenation** of every group's
   `rejected_candidates[]` records. The merged list is bounded (~50 entries):
   if it would exceed the cap, keep the class-level rollup records, drop
@@ -650,11 +686,13 @@ on the per-group contract, not on yours), and Step 6's Appendix records
 every QA-gate warning verbatim in "Outstanding QA Defects" — so a clean run
 would read as having five defects it does not have.
 
-### 10. Write `threat-model-summary.md` and `threat-model-manifest.json`
+### 10. Write `threat-model-summary.md` and complete `threat-model-manifest.json`
 
 Write `<output.section_file>` with the Threat Model section and the Findings
-Register, then write `<output.manifest_file>` as a JSON object with at least
-these fields:
+Register, then complete `<output.manifest_file>` — the step-9 script run
+already seeded it with the merged `flow_checks[]`/`sweep_disposition[]`
+rows and the deterministic counts. Update that file in place (add your
+fields, keep its rows) so it is a JSON object with at least these fields:
 
 Use the counts from `qa_consolidate_findings.py`'s stdout for
 `findings_total`, `rejected_findings`, and `attack_paths_confirmed`.
@@ -683,12 +721,16 @@ Use the counts from `qa_consolidate_findings.py`'s stdout for
 | `citations_verified` | Number of Critical/High citations opened |
 | `citations_unsupported` | Number of citations that did not support their claim |
 | `rejected_findings` | Per-group findings dropped during QA, with reason |
+| `flow_checks` | Script-merged union of every group's `flow_checks[]` rows (`flow_id`s canonicalized to `F<n>`) — written by `qa_consolidate_findings.py`; keep verbatim (step 9a) |
+| `sweep_disposition` | Script-merged per-family sweep records — `hits`/`none` outrank `not-swept`/`not-applicable` per family; keep verbatim (step 9a) |
+| `signal_disposition` | Script-merged per-signal repo-facts disposition records — one row per `{signal_class, signal_key}`, strongest disposition surviving; keep verbatim (step 9a) |
 | `inferred_findings` | Count of `Inferred, not confirmed` findings |
 | `greenfield_mitigations` | Count |
 | `coverage_gaps` | Components or flows that could not be assessed |
 | `rejected_candidates` | Merged per-group candidate-rejection records (bounded ~50; class rollups permitted); `rejected_candidates_total` when trimmed |
 | `recommendations` | Array of `{"kind": "priority"|"systemic"|"acceptance", "summary": "...", "finding_ids": ["SR-PENDING-*", ...]}` — one entry per recommendation written to `recommendations.md` (step 10a) |
 | `recommendations_total` | `len(recommendations)` — `validate_report.py` reconciles it |
+| `recommendation_gaps` | Array of `{"finding_id": "SR-PENDING-*", "reason": "..."}` — one entry per active Critical/High/Medium finding no recommendation names (step 10a) |
 | `ids_pending` | Equal to `findings_total` |
 | `attack_paths_candidates` | Number of chains you considered while correlating (step 4) |
 | `attack_paths_confirmed` | Number confirmed and written to `attack_paths[]` |
@@ -741,11 +783,19 @@ introduces **no new evidence**: leverage derives from register fields
 (`risk_rating`, `risk_after_mitigation`, `effort`, `defect_class`) and the
 confirmed `attack_paths[]`; it is a plan over evidence, not a fourth section
 of findings. Coverage is the contract: every active (`New`/`Persisting`)
-Critical/High finding in `findings[]` must be named by at least one
-recommendation — `validate_report.py` errors on an uncovered top finding and
-on a cited ID that does not resolve. Mirror each entry in the manifest's
+Critical/High/Medium finding in `findings[]` is either named by at least one
+recommendation **or declared in the manifest's `recommendation_gaps[]`** as
+`{"finding_id": "SR-PENDING-*", "reason": "..."}` — the gap entry is how "no
+fix worth recommending" is distinguished from "forgot" (a bare miss is what
+the validator flags; a declared gap is an audited decision — e.g. a Medium
+whose `mitigation.recommendation` is already the complete answer, or one
+accepted as-is). `validate_report.py` errors on an uncovered Critical/High
+finding, warns on an uncovered Medium, and errors on a cited ID that does
+not resolve — `recommendation_gaps[]` finding_ids get the same resolution
+check. Mirror each entry in the manifest's
 `recommendations[]` (`{"kind", "summary", "finding_ids"}`) and count them in
-`recommendations_total`.
+`recommendations_total`; each `recommendation_gaps[]` entry is manifest-only
+— the section itself names findings, not gaps.
 
 ### 11. Final self-check
 
@@ -753,10 +803,15 @@ Before returning, verify:
 
 - `<output.section_file>`, `<output.findings_file>`, `<output.manifest_file>`,
   and `<output.recommendations_file>` exist and are non-empty.
-- Every `SR-PENDING-*` ID cited in `recommendations.md` and in
-  `recommendations[].finding_ids` names a real `findings[]` entry, and every
-  active (`New`/`Persisting`) Critical/High finding is named by at least one
-  recommendation — the validator gates both.
+- Every `SR-PENDING-*` ID cited in `recommendations.md`, in
+  `recommendations[].finding_ids`, and in `recommendation_gaps[].finding_id`
+  names a real `findings[]` entry, and every
+  active (`New`/`Persisting`) Critical/High/Medium finding is named by at
+  least one recommendation or declared in `recommendation_gaps[]` with a
+  reason — the validator gates both sides.
+- No finding's `rationale.asset_id` contradicts its own analysis prose — the
+  field is `null` whenever the impact declares no modeled data asset
+  affected (step 6).
 - Every finding's `components[]` names are exact matches against `component_groups`
   — the orchestrator's Step 5 coverage computation (`scripts/list_assessed_without_findings.py`)
   depends on this, not on a Markdown heading.
