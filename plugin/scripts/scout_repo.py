@@ -374,6 +374,48 @@ HIGH_RISK_CODE_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("sql_concat", re.compile(r"(?i)(\$\s*['\"].*SELECT|\.format\(.*SELECT|sql\s*\+\s*[^\n]{0,80}request|\+\s*['\"].*FROM)")),
 ]
 
+# Container build-stage parsing for extract_dockerfiles_missing_user().
+# Dockerfile instructions are case-insensitive; stage boundaries and USER
+# directives are line-anchored so `# USER app` comments never count.
+_DOCKERFILE_STAGE_BOUNDARY_RE = re.compile(r"^\s*FROM\s+\S", re.M | re.I)
+_DOCKERFILE_USER_RE = re.compile(r"^\s*USER\s+\S", re.M | re.I)
+
+# Proxy-header / proxy-trust presence signals for extract_proxy_headers().
+# `forwarded` deliberately requires 'Forwarded' NOT preceded by '-' or a word
+# char so `X-Forwarded-For` does not double-count under two keys; it still
+# catches the RFC 7239 `Forwarded:` header and Traefik's forwardedHeaders /
+# forwardedAllowIps camelCase options.
+PROXY_HEADER_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("x_forwarded_for", re.compile(r"(?i)x[-_]forwarded[-_]for|\bforwardfor\b")),
+    ("x_real_ip", re.compile(r"(?i)x[-_]real[-_]ip")),
+    ("forwarded", re.compile(r"(?i)(?<![-\w])forwarded")),
+    ("trusted_proxies", re.compile(r"(?i)trusted[_-]?prox(y|ies)\b|trusted[_-]?ips?\b")),
+    ("proxy_protocol", re.compile(r"(?i)proxy[\s_-]*protocol|send[-_]?proxy\b|accept[-_]?proxy\b")),
+]
+
+# Bounded file set for extract_proxy_headers(): config-shaped categories
+# plus the code categories where proxy-header trust is typically wired
+# (auth/middleware, route handlers). Everything else is reached through the
+# filename hint below -- the extractor never does an all-file content scan.
+PROXY_HEADER_SCAN_CATEGORIES: tuple[str, ...] = (
+    "runtime_config_files", "app_config_files", "config_directories",
+    "container_files", "compose_files", "iac_files", "ci_cd_files",
+    "auth_and_middleware_files", "route_and_handler_files",
+)
+
+# Filename hints for files that carry proxy-header/proxy-trust config but
+# land in no category: proxy-server configs (nginx conf.d snippets,
+# haproxy/envoy/traefik/apache configs) and the common application entry
+# points where forwarded-header trust is set (settings.py, config/*,
+# server/app/main/startup/program/wsgi/asgi).
+_PROXY_HEADER_NAME_HINT_RE = re.compile(
+    r"(?i)(^|/)[^/]+\.(conf|cfg|cnf|inc|vcl)$"
+    r"|(^|/)[^/]*(nginx|haproxy|envoy|traefik|httpd|apache|caddy|varnish)[^/]*$"
+    r"|(^|/)(local_)?settings\.py$"
+    r"|(^|/)config/[^/]+\.(py|js|jsx|ts|tsx|cs|go|java|kt|rb|php|rs)$"
+    r"|(^|/)(server|app|main|startup|program|wsgi|asgi)\.(py|js|jsx|ts|tsx|cs|go|java|kt|rb|php|rs)$"
+)
+
 UNPINNED_LOCKFILE_MAP: dict[str, list[str]] = {
     "package.json": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"],
     "requirements.txt": ["uv.lock", "poetry.lock", "Pipfile.lock"],
@@ -1181,6 +1223,91 @@ def extract_runtime_security_settings(repo: Path, files: list[str], categories: 
                         "line": i,
                         "setting": key,
                         "value_preview": line.strip()[:200],
+                    })
+    return findings
+
+
+def extract_dockerfiles_missing_user(repo: Path, files: list[str], categories: dict[str, list[str]]) -> list[dict]:
+    """Signal container files whose FINAL build stage has no USER directive.
+
+    One entry per Dockerfile*/Containerfile* (the `container_files`
+    category) whose last `FROM` stage carries no `USER` line -- the image
+    then runs as the base image's default user, which is root for most
+    bases. Only the final stage counts: Docker treats `USER` as
+    per-stage state, so a `USER` in a builder stage does not set the
+    runtime user (`user_in_non_final_stage` records exactly that shape,
+    which a naive whole-file grep would miss). Explicit `USER root` is a
+    different, observed signal owned by scan_hygiene.py's
+    `container-user-root` fact and is deliberately not duplicated here --
+    this category reports *absence* only, keyed by `file`.
+    """
+    missing: list[dict] = []
+    for rel in categories.get("container_files", []):
+        lines = read_text_lines(repo / rel, max_bytes=200_000)
+        if lines is None:
+            continue
+        text = "\n".join(lines)
+        stage_starts = [m.start() for m in _DOCKERFILE_STAGE_BOUNDARY_RE.finditer(text)]
+        final_stage = text[stage_starts[-1]:] if stage_starts else text
+        if _DOCKERFILE_USER_RE.search(final_stage):
+            continue
+        missing.append({
+            "file": rel,
+            "stage_count": len(stage_starts),
+            "user_in_non_final_stage": bool(
+                len(stage_starts) > 1
+                and _DOCKERFILE_USER_RE.search(text[:stage_starts[-1]])
+            ),
+            "final_from_line": (
+                text[:stage_starts[-1]].count("\n") + 1 if stage_starts else 0
+            ),
+        })
+    return missing
+
+
+def extract_proxy_headers(repo: Path, files: list[str], categories: dict[str, list[str]], category_map: dict[str, str]) -> list[dict]:
+    """Detect proxy-header / proxy-trust signals in config and code files.
+
+    One entry per (file, line, matched marker) for the five marker
+    families in PROXY_HEADER_PATTERNS: `x_forwarded_for` (incl. HAProxy
+    `option forwardfor`), `x_real_ip`, `forwarded` (RFC 7239 `Forwarded`
+    plus Traefik forwardedHeaders/forwardedAllowIps), `trusted_proxies`
+    (trustedProxies/trustedIPs-style declarations) and `proxy_protocol`
+    (incl. haproxy `accept-proxy`/`send-proxy`).
+
+    The scanned file set is bounded, never an all-file scan: the
+    PROXY_HEADER_SCAN_CATEGORIES categories plus a filename hint
+    (_PROXY_HEADER_NAME_HINT_RE) for uncategorized proxy configs and
+    common app entry points. Presence is a positive signal only --
+    absence means "not observed in the scanned set", not proof of
+    non-use; a repo could declare proxy trust in an oddly named file.
+    """
+    findings: list[dict] = []
+    targets: list[str] = []
+    seen: set[str] = set()
+    for cat in PROXY_HEADER_SCAN_CATEGORIES:
+        for rel in categories.get(cat, []):
+            if rel not in seen:
+                seen.add(rel)
+                targets.append(rel)
+    for rel in files:
+        if rel not in seen and _PROXY_HEADER_NAME_HINT_RE.search(rel):
+            seen.add(rel)
+            targets.append(rel)
+    for rel in targets:
+        if should_skip_content_scan(rel, category_map.get(rel)):
+            continue
+        lines = read_text_lines(repo / rel, max_bytes=300_000)
+        if lines is None:
+            continue
+        for i, line in enumerate(lines, start=1):
+            for key, pattern in PROXY_HEADER_PATTERNS:
+                if pattern.search(line):
+                    findings.append({
+                        "file": rel,
+                        "line": i,
+                        "signal": key,
+                        "context": line.strip()[:200],
                     })
     return findings
 
@@ -3282,6 +3409,8 @@ def build_index(
         "iac_exposure_keys": extract_iac_exposure_keys(repo, files, categories),
         "mfe_boundaries": extract_mfe_boundaries(repo, files, categories),
         "runtime_security_settings": extract_runtime_security_settings(repo, files, categories),
+        "dockerfiles_missing_user": extract_dockerfiles_missing_user(repo, files, categories),
+        "proxy_header_signals": extract_proxy_headers(repo, files, categories, category_map),
         "api_contracts": extract_api_contracts(repo, categories),
         "high_risk_code_patterns": extract_high_risk_code_patterns(repo, scan_files, category_map),
         "large_or_binary_files": extract_large_and_binary_files(repo, files),

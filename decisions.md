@@ -1871,6 +1871,41 @@ gates" item, all in `sec_review.py`:
   hand-written (D17's write half; the read half —
   `acknowledged-warnings.json` — is ticket #94).
 
+### 51. Spec #88 — keyed repo-facts signals: Dockerfile missing-`USER` + proxy headers (ticket #101)
+
+The spec's "cheap repo-facts extractors" (item 5, inputs for the P7 claim
+gates) land in `scout_repo.py` as two unranked `repo-facts.json`
+categories, following the existing signal shape (`file`/`line` anchors, no
+prose verdicts):
+
+- **`dockerfiles_missing_user`** — one entry per `container_files` member
+  whose FINAL `FROM` stage lacks a `USER` directive, keyed by `file` (an
+  absence has no line anchor). Final-stage-only is deliberate: Docker
+  treats `USER` as per-stage, so the common multi-stage shape a whole-file
+  grep misjudges is captured as `user_in_non_final_stage`, and
+  `final_from_line` anchors the stage that lacks the directive. Explicit
+  `USER root` is NOT emitted here — that is an observed fact already owned
+  by `scan_hygiene.py`'s `container-user-root`; duplicating it would give
+  two artifacts disagreeing versions of one claim.
+- **`proxy_header_signals`** — `file:line` anchors for five marker
+  families (`x_forwarded_for` incl. HAProxy `option forwardfor`,
+  `x_real_ip`, `forwarded` with a lookbehind that keeps `X-Forwarded-*`
+  from double-counting, `trusted_proxies`, `proxy_protocol` incl. haproxy
+  `accept-proxy`/`send-proxy`). The scanned set stays cheap: nine bounded
+  file categories plus a filename hint for uncategorized proxy configs
+  (`*.conf`, nginx/haproxy/envoy/traefik-named files) and common entry
+  points (`settings.py`, `config/*`, `server/app/main/...`); it is never
+  an all-file content scan, so `content_scan_coverage`'s two-scan bound
+  contract is unchanged. Presence is a positive signal only — absence is
+  "not observed in the scanned set", disclosed as such in the schema.
+
+Both keys are passthrough (not partitioned) in
+`scope_group_facts.py` — repo-wide/cross-cutting signals like
+`iac_exposure_keys`, copied to every group's `repo-facts-scoped.json` —
+and neither joins `RANKED_CANDIDATE_CATEGORIES`: like
+`ai_agentic_signals` they are technology/trust signals for gates, not
+adjudication candidates.
+
 ## Open Items
 
 None.
