@@ -20,6 +20,13 @@ Asserts:
 4. ``validate_report`` fails the report on any leftover ``SR-PENDING-*`` /
    ``AP-PENDING-*`` reference — the whole-report check, not just the
    register's ID column.
+5. ``finalize_report._assurance_fragments`` counts canonicalized flow ids
+   (``F1-password-login`` -> ``F1``) so the N-flows statement agrees with
+   the validator's normalized set, and renders the inferred-findings count
+   (from the register, falling back to the manifest's
+   ``inferred_findings``) and ``citations_verified``/
+   ``citations_unsupported`` as mechanical fragments that re-assembly
+   refreshes rather than duplicates (defects D3/D15).
 
 Usage
 -----
@@ -287,6 +294,95 @@ def test_report_pending_closure(tmp: Path) -> list[str]:
     return failures
 
 
+def test_assurance_fragments_mechanical_counts(tmp: Path) -> list[str]:
+    """D3/D15: the flow-checklist fragment counts canonicalized flow ids
+    (matching the validator's normalized set), and the inferred-findings /
+    citations-unsupported counts render as mechanical fragments rather than
+    authored prose."""
+    failures = []
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        (work / "threat-model-manifest.json").write_text(json.dumps({
+            "flow_checks": [
+                {"flow_id": "F1-password-login", "property": "secret-in-url",
+                 "disposition": "violated", "finding_id": "SR-aaaa111111"},
+                {"flow_id": "F1", "property": "server-side-expiry",
+                 "disposition": "verified"},
+                {"flow_id": "F-10", "property": "cors-preflight",
+                 "disposition": "not-checked", "reason": "no route"},
+            ],
+            "citations_verified": 9,
+            "citations_unsupported": 2,
+            # An authored count that drifted from the register -- the
+            # register's inferred flags win.
+            "inferred_findings": 5,
+        }), encoding="utf-8")
+        findings = work / "findings.json"
+        findings.write_text(json.dumps({"findings": [
+            {"id": "SR-aaaa111111", "inferred": True},
+            {"id": "SR-bbbb222222", "inferred": True},
+            {"id": "SR-cccc333333"},
+        ]}), encoding="utf-8")
+
+        fragments = fr._assurance_fragments(work, findings_path=findings)
+        rendered = "\n".join(fragments)
+
+        # Canonicalized distinct flow count: F1 + F10 -> 2, not 3 raw ids.
+        if "2 security-category flow(s) dispositioned (3 property rows)" \
+                not in rendered:
+            failures.append(
+                f"flow checklist did not count canonicalized ids: {rendered}")
+        # The violated row displays the canonicalized id too.
+        if "`F1` `secret-in-url`" not in rendered:
+            failures.append(
+                f"violated row did not render canonical flow id: {rendered}")
+
+        # Inferred count comes from the register (2), not the authored
+        # manifest count (5).
+        if "**Inferred findings.** 2 finding" not in rendered:
+            failures.append(
+                f"inferred count missing or wrong: {rendered}")
+        if "`SR-aaaa111111`" not in rendered or \
+                "`SR-bbbb222222`" not in rendered:
+            failures.append(f"inferred ids not listed: {rendered}")
+        if "5 finding" in rendered:
+            failures.append(
+                f"drifted authored inferred count leaked: {rendered}")
+
+        if "**Citation verification.**" not in rendered \
+                or "9" not in rendered or "2" not in rendered:
+            failures.append(
+                f"citation verification fragment missing: {rendered}")
+
+        # Re-assembly refreshes the new fragments rather than duplicating.
+        appendix = _seed_appendix(work, None)
+        for _ in range(2):
+            fr._insert_assurance_accounting(appendix, work, findings)
+        text = appendix.read_text(encoding="utf-8")
+        for anchor in ("**Inferred findings.**", "**Citation verification.**",
+                       "**Flow property checklist.**"):
+            n = sum(1 for ln in text.splitlines()
+                    if ln.lstrip().startswith(anchor))
+            if n != 1:
+                failures.append(
+                    f"{anchor} rendered {n} times after re-assembly")
+
+    # Register unreadable: the manifest's own inferred_findings list is the
+    # fallback source.
+    with tempfile.TemporaryDirectory() as td:
+        work = Path(td)
+        (work / "threat-model-manifest.json").write_text(json.dumps({
+            "inferred_findings": ["SR-aaaa111111", "SR-bbbb222222"],
+        }), encoding="utf-8")
+        rendered = "\n".join(fr._assurance_fragments(
+            work, findings_path=work / "missing.json"))
+        if "**Inferred findings.** 2 finding" not in rendered:
+            failures.append(
+                f"manifest-list fallback failed: {rendered}")
+
+    return failures
+
+
 def test_validator_whole_report_pending_check(tmp: Path) -> list[str]:
     failures = []
     if not hasattr(vr.Report, "check_pending_ids"):
@@ -328,6 +424,8 @@ def main() -> int:
         failures += test_late_merged_pending_ids(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_report_pending_closure(Path(td))
+    with tempfile.TemporaryDirectory() as td:
+        failures += test_assurance_fragments_mechanical_counts(Path(td))
     with tempfile.TemporaryDirectory() as td:
         failures += test_validator_whole_report_pending_check(Path(td))
 

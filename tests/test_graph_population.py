@@ -388,6 +388,158 @@ class TestQAConsolidate(unittest.TestCase):
             out_doc = json.loads(out_findings.read_text(encoding="utf-8"))
             self.assertEqual(len(out_doc["findings"]), 1)
 
+    def _write_minimal_consolidate_inputs(self, work: Path) -> tuple:
+        """Write the smallest arch-graph/aggregated-findings pair
+        qa_consolidate_findings.main accepts; returns (graph_path,
+        in_findings)."""
+        graph = {"nodes": [{"id": "app/A", "evidence": ["app/A"]}],
+                 "assets": []}
+        findings = {
+            "findings": [
+                {
+                    "source_group": "group-a",
+                    "finding": {
+                        "id": "SR-PENDING-1",
+                        "title": "No auth check",
+                        "component": "app/A",
+                        "components": ["app/A"],
+                        "defect_class": "unauthenticated-entry-point",
+                        "categories": [],
+                        "description": "x",
+                        "evidence": [{"reference": "app/A/Controller.cs:1-10"}],
+                        "reachable_by": ["anon_internet"],
+                        "likelihood": "High",
+                        "impact": "High",
+                        "risk_rating": "Critical",
+                        "rationale": {"likelihood": "x", "impact": "x",
+                                      "asset_id": None},
+                        "mitigation": {"recommendation": "y"},
+                        "effort": "M",
+                        "status": "New",
+                    },
+                }
+            ]
+        }
+        graph_path = work / "arch-graph.json"
+        in_findings = work / "findings-aggregated.json"
+        graph_path.write_text(json.dumps(graph), encoding="utf-8")
+        in_findings.write_text(json.dumps(findings), encoding="utf-8")
+        return graph_path, in_findings
+
+    def test_multi_group_manifest_merge(self):
+        """Multi-group runs merge flow_checks[]/sweep_disposition[] from
+        threat-groups/*/threat-model-manifest.json into the consolidated
+        manifest, canonicalizing flow_id (defects D2/D3/D10)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / ".work"
+            groups = work / "threat-groups"
+            ga = groups / "group-a"
+            gb = groups / "group-b"
+            ga.mkdir(parents=True)
+            gb.mkdir(parents=True)
+            (ga / "threat-model-manifest.json").write_text(json.dumps({
+                "flow_checks": [
+                    {"flow_id": "F1-password-login",
+                     "property": "secret-in-url",
+                     "disposition": "violated",
+                     "finding_id": "SR-PENDING-1"},
+                    {"flow_id": "F1",
+                     "property": "server-side-expiry",
+                     "disposition": "verified"},
+                ],
+                "sweep_disposition": [
+                    {"family": "toctou", "disposition": "hits",
+                     "finding_ids": ["SR-PENDING-1"]},
+                    {"family": "idor", "disposition": "not-swept",
+                     "reason": "no scoped endpoints"},
+                ],
+            }), encoding="utf-8")
+            (gb / "threat-model-manifest.json").write_text(json.dumps({
+                "flow_checks": [
+                    {"flow_id": "F-2",
+                     "property": "secret-in-url",
+                     "disposition": "not-checked",
+                     "reason": "no route found"},
+                    # Exact duplicate of group-a's second row -- deduped.
+                    {"flow_id": "F1",
+                     "property": "server-side-expiry",
+                     "disposition": "verified"},
+                ],
+                "sweep_disposition": [
+                    # group-b swept idor clean: the checked outcome outranks
+                    # group-a's 'not-swept' for the same family.
+                    {"family": "idor", "disposition": "none"},
+                    {"family": "ssrf", "disposition": "not-applicable"},
+                ],
+            }), encoding="utf-8")
+
+            graph_path, in_findings = self._write_minimal_consolidate_inputs(work)
+            out_findings = work / "findings.json"
+            out_manifest = work / "threat-model-manifest.json"
+            ret = qa_consolidate_findings.main([
+                "--findings-aggregated", str(in_findings),
+                "--arch-graph", str(graph_path),
+                "--work-dir", str(work),
+                "--out-findings", str(out_findings),
+                "--out-manifest", str(out_manifest),
+            ])
+            self.assertEqual(ret, 0)
+            manifest = json.loads(out_manifest.read_text(encoding="utf-8"))
+
+            checks = manifest["flow_checks"]
+            self.assertEqual(len(checks), 3)
+            # Aliased ids canonicalize to the rendered-inventory F<n> form.
+            self.assertEqual(
+                {(r["flow_id"], r["property"]) for r in checks},
+                {("F1", "secret-in-url"), ("F1", "server-side-expiry"),
+                 ("F2", "secret-in-url")})
+
+            sweep = manifest["sweep_disposition"]
+            idor = [r for r in sweep if r["family"] == "idor"]
+            self.assertEqual([r["disposition"] for r in idor], ["none"])
+            fams = {r["family"] for r in sweep}
+            self.assertEqual(fams, {"toctou", "idor", "ssrf"})
+
+    def test_single_group_manifest_inherits_canonicalized(self):
+        """The --group-manifest fast path inherits flow_checks[]/
+        sweep_disposition[] with flow_id canonicalized the same way."""
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / ".work"
+            gdir = work / "threat-groups" / "group-a"
+            gdir.mkdir(parents=True)
+            group_manifest = gdir / "threat-model-manifest.json"
+            group_manifest.write_text(json.dumps({
+                "candidates_processed": 4,
+                "flow_checks": [
+                    {"flow_id": "F3-agent-enrollment",
+                     "property": "sibling-revocation",
+                     "disposition": "violated",
+                     "finding_id": "SR-PENDING-1"},
+                ],
+                "sweep_disposition": [
+                    {"family": "weak-crypto", "disposition": "none"},
+                ],
+            }), encoding="utf-8")
+
+            graph_path, in_findings = self._write_minimal_consolidate_inputs(work)
+            out_findings = work / "findings.json"
+            out_manifest = work / "threat-model-manifest.json"
+            ret = qa_consolidate_findings.main([
+                "--findings-aggregated", str(in_findings),
+                "--arch-graph", str(graph_path),
+                "--work-dir", str(work),
+                "--group-manifest", str(group_manifest),
+                "--out-findings", str(out_findings),
+                "--out-manifest", str(out_manifest),
+            ])
+            self.assertEqual(ret, 0)
+            manifest = json.loads(out_manifest.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["candidates_processed"], 4)
+            self.assertEqual(manifest["flow_checks"][0]["flow_id"], "F3")
+            self.assertEqual(manifest["sweep_disposition"],
+                             [{"family": "weak-crypto",
+                               "disposition": "none"}])
+
 
 class TestVerifyGraph(unittest.TestCase):
     def test_pass(self):

@@ -1646,7 +1646,62 @@ record lives in §1's deterministic-spine paragraph where
 `repair_citations.py` is documented, and `plugin/docs/scripts.md` lists
 the precedence order and the repaired-field set.
 
-### 44. Discovery contracts canonicalized at the post-discovery gate — spec #87 (ticket #91)
+### 44. Mask boundary moved upstream to `.work` prose; `mask_text` made a fixed point (spec #87 — D1/D18)
+
+Ticket #92. Two defects from run-b768cb84 shared one root area —
+`secret_mask.py`'s `ado_password` pattern and the output-only mask
+boundary.
+
+- **`ado_password` value class narrowed.** `[^;"'\s]{3,}` admitted
+  `` ` `` `|` `<` `>`, so against `` `KEY_PASSWORD=ChangeMe123!` `` the
+  match ate the closing backtick and broke the secrets-table row's pipe
+  count (validator error every run). The class is now
+  `[^;"'\s`|<>]{3,}` — markup delimiters always terminate a value.
+- **`mask_text` is idempotent.** A match overlapping an existing
+  `<redacted:*>` span is skipped (`_REDACTED_SPAN_RE`), so
+  `Password=<redacted:…>` and `password="<redacted:…>"` can never re-arm
+  the assignment patterns — `mask_text(mask_text(x)) == mask_text(x)` for
+  text a previous pass already masked.
+- **Mask at write.** `persist_subagent_output.py` now applies
+  `mask_text` to prose `.md` `<file>` blocks it recovers; `.work/*.md`
+  is not citation-verified, so this is safe for downstream readers and
+  eliminates the D1 class upstream. JSON `<file>` artifacts and
+  `--manifest-out` stay verbatim — `findings*.json` evidence strings are
+  citation-quote-verified and must match source byte-for-byte. The
+  boundary is recorded in OUT-19 of the requirements doc and the
+  `persist_subagent_output.py` row of `plugin/docs/scripts.md`.
+
+### 45. Spec #87 defect remediation — consolidated manifest merge made deterministic (ticket #89)
+
+Run b768cb84 showed the consolidated `threat-model-manifest.json` shipping
+without `flow_checks[]`/`sweep_disposition[]` even though every per-group
+manifest carried them — the merge was an instruction the QA subagent kept
+failing to follow (D2/D10), and the rows it did emit carried group-local
+`flow_id` aliases (`F1-password-login`) that diverged from discovery's
+canonical `F<n>` ids (D3). `qa_consolidate_findings.py --out-manifest` now
+merges the per-group records mechanically: `MERGED_GROUP_LIST_KEYS` is the
+single module constant naming the merged key set (`flow_checks`,
+`sweep_disposition`; `signal_disposition` lands there in a later ticket),
+`_merge_group_list_fields` unions every
+`threat-groups/*/threat-model-manifest.json` in sorted order with
+`flow_id` canonicalized through `report_integrity.normalize_flow_id` and
+identical rows deduplicated, and a per-family precedence keeps a checked
+`hits`/`none` record over `not-swept`/`not-applicable`. The single-group
+`--group-manifest` fast path inherits the same keys canonicalized. The
+`THREAT_QA_PROMPT` invocation now passes `--out-manifest`, so the script
+seeds the consolidated manifest and the subagent completes it — the
+profile's backstop forbids dropping or re-aliasing merged rows.
+
+`finalize_report._assurance_fragments` counts canonicalized flow ids so
+the rendered "N security-category flow(s)" statement agrees with the
+validator's normalized set, and two new mechanical fragments — the
+inferred-findings count (from the register's `inferred` flags, manifest
+`inferred_findings` as fallback) and the
+`citations_verified`/`citations_unsupported` counts — close D15's
+authored-count drift class under the same ticket-#71 refresh-anchor
+discipline.
+
+### 46. Discovery contracts canonicalized at the post-discovery gate — spec #87 (ticket #91)
 
 Run `b768cb84` showed three discovery-contract defect classes surfacing only
 at the final `validate_report.py` gate — after the whole pipeline ran, with

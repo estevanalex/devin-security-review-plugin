@@ -308,7 +308,7 @@
           "supersedes": {
             "type": "array",
             "items": { "type": "string" },
-            "description": "Stable IDs of prior-run findings this finding supersedes (renamed/re-derived successor links). Optional -- written from qa-decisions `supersessions[]` by qa_consolidate_findings.py, or by findings_state.py's deterministic successor matching; read by findings_state.py to mark the prior entry's `resolution_kind` as 'superseded' with `superseded_by` pointing back here."
+            "description": "Stable IDs of prior-run findings this finding supersedes (renamed/re-derived successor links). Optional -- written from qa-decisions `supersessions[]` by qa_consolidate_findings.py, or by findings_state.py's deterministic successor matching; read by findings_state.py to mark the prior entry's `resolution_kind` as 'superseded' with `superseded_by` pointing back here. At delta time findings_state.py strips any hint naming an id still active in the current register (self-loops, 2-cycles) or absent from the previous register, so the emitted field carries only honored links."
           }
         }
       }
