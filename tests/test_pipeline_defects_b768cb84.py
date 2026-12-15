@@ -3,7 +3,9 @@ r"""Aggregate regression suite for the run-b768cb84 defect report (spec #87).
 
 Each spec-87 ticket landed its fix with focused unit tests; this file
 re-composes those fixtures so a single run exercises every D-item the
-spec closed (research/plugin-defect-report-b768cb84.md):
+spec closed (defect list: research report
+plugin-defect-report-b768cb84.md — a local research artifact; spec #87
+is the durable reference):
 
 - D1  -- ``secret_mask.mask_text``: the ``ado_password`` value class
   cannot eat a closing backtick/pipe (secrets-table rows keep their pipe

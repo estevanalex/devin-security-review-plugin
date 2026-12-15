@@ -96,38 +96,6 @@ downstream citation gate failed closed on the misresolution.
   `mitigation.existing_pattern` (path repair — left verbatim with a note
   when unresolvable, never nulled).
 
-- **`repair_citations.py` resolution order is structure-first.**
-  Multi-candidate resolution is now: partial-path suffix match (the
-  citation's own directory segments, case-insensitive compare, multiple
-  hits narrow the candidate set), then deepest shared directory with
-  resolved sibling evidence, then component-name scoring, then
-  drop-with-note. `_resolve_simple` gains the same suffix match so
-  partial-path sibling evidence contributes disambiguation context.
-- **Every citation-bearing finding field is repaired.** Previously
-  untouched fields now get the same repair: `verification`,
-  `rationale.likelihood`, `rationale.impact`, `detection.signal`,
-  `detection.justification` (prose repair), and
-  `mitigation.existing_pattern` (path repair — left verbatim with a note
-  when unresolvable, never nulled).
-- **Discovery contracts canonicalized and gated early (spec #87, ticket
-  #91).** The component-inventory and tenancy tables are pinned to
-  `| Component | Surface | Type and Technology | Evidence |` and
-  `| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
-  across the discovery profile, skill, references, and
-  `link_tenancy_findings.py`. `verify_manifest.py` now validates section
-  headings, contract table headers, and `security_finding_candidates`
-  schema at the post-discovery gate (rejecting serialized `'None'`
-  confidence and requiring `question_to_verify` on unpromoted candidates),
-  mechanically repairs non-ASCII inside ```mermaid fences, and inserts a
-  `### Micro-Frontend / Shared Runtime Flows` stub when repo-facts signals
-  require the heading — a `contract_failure` result drives one discovery
-  re-drive before degrading to Outstanding QA Defects.
-  `identify_assets.py` covers public publishing surfaces: declared assets
-  may anchor `stored_in` to component/deployable nodes, and a
-  component/deployable that is the target of a `deploy`/`write` edge
-  carrying public-class data gets a fallback public-content asset so an
-  attack path ending there can bind `terminal_asset_id`.
-
 ## v0.10.1 — finalize crash fix and run-anomaly hotfix
 
 A live 0.10.0 run crashed at the `assemble` step and surfaced three
