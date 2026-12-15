@@ -389,7 +389,7 @@ def _write_hooks(path: Path, matchers: list[str]) -> None:
 
 
 def test_coverage_ok_for_shipped_hooks_json() -> None:
-    """The plugin's own hooks.json must cover all three write tools —
+    """The plugin's own hooks.json must cover all four write tools —
     this is the static pre-filter the runtime probe relies on."""
     problems = preflight.check_write_tool_coverage(
         REPO_ROOT / "plugin" / "hooks.json")
@@ -399,11 +399,13 @@ def test_coverage_ok_for_shipped_hooks_json() -> None:
 def test_coverage_flags_missing_write_tool() -> None:
     with tempfile.TemporaryDirectory() as td:
         hooks = Path(td) / "hooks.json"
-        # covers write only — edit and notebook_edit would bypass the guard
+        # covers write only — edit, apply_patch and notebook_edit would
+        # bypass the guard
         _write_hooks(hooks, ["^(write)$"])
         problems = preflight.check_write_tool_coverage(hooks)
-        assert len(problems) == 2, problems
+        assert len(problems) == 3, problems
         assert any("'edit'" in p for p in problems), problems
+        assert any("'apply_patch'" in p for p in problems), problems
         assert any("'notebook_edit'" in p for p in problems), problems
 
 

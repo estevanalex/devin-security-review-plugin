@@ -106,6 +106,7 @@ this guard cannot write to it to disable the guard.
 
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -224,6 +225,38 @@ def _is_within(child: str, parent: str) -> bool:
 # scripts (exec), never through the write tools. See the module docstring.
 USER_OWNED_FILES = ("baseline.json", "context.json", "dfd-corrections.md")
 
+# apply_patch grammar — each file a patch touches is named by one of these
+# headers; a Move operation additionally carries a "*** Move to:" target.
+_PATCH_PATH_RX = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$",
+    re.MULTILINE,
+)
+
+
+def _write_paths(tool_input: dict) -> list[str]:
+    """Return every file path a write-tool call targets.
+
+    ``write``/``edit``/``notebook_edit`` carry a single path under
+    ``file_path``/``path``/``notebook_path``. ``apply_patch`` carries the
+    whole patch body instead — every touched file is named by an
+    ``*** Add File:``/``Update File:``/``Delete File:``/``Move to:``
+    header, and each one must pass containment independently.
+    """
+    if not isinstance(tool_input, dict):
+        tool_input = {"input": tool_input} if isinstance(tool_input, str) else {}
+    single = (
+        tool_input.get("file_path")
+        or tool_input.get("path")
+        or tool_input.get("notebook_path")
+    )
+    if isinstance(single, str):
+        return [single]
+    for key in ("input", "patch", "content", "command"):
+        body = tool_input.get(key)
+        if isinstance(body, str) and "*** Begin Patch" in body:
+            return _PATCH_PATH_RX.findall(body)
+    return []
+
 
 def _user_owned_target(path: str, sentinel: dict) -> str | None:
     """Return the protected filename when `path` resolves to a user-owned
@@ -263,10 +296,10 @@ def _record_receipt(sentinel: dict, payload: dict, tool_name: str,
         session_token = sentinel.get("session_id") or "unknown"
         receipts_dir = SENTINEL.parent / "sec-review" / "receipts"
         receipts_dir.mkdir(parents=True, exist_ok=True)
+        paths = _write_paths(tool_input)
         path = (
-            tool_input.get("file_path")
-            or tool_input.get("path")
-            or tool_input.get("notebook_path")
+            paths[0] + f" (+{len(paths) - 1} more)" if len(paths) > 1
+            else paths[0] if paths else None
         )
         line = json.dumps({
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -300,13 +333,9 @@ def check_write(tool_input: dict, sentinel: dict) -> int:
             "writes; remove the symlink and re-run preflight."
         )
 
-    path = (
-        tool_input.get("file_path")
-        or tool_input.get("path")
-        or tool_input.get("notebook_path")
-    )
-    if not path or not isinstance(path, str):
-        return _block("write/edit called with no parsable file path")
+    paths = _write_paths(tool_input)
+    if not paths:
+        return _block("write/edit/apply_patch called with no parsable file path")
 
     roots = [
         sentinel[k]
@@ -318,26 +347,28 @@ def check_write(tool_input: dict, sentinel: dict) -> int:
     if not roots:
         return _block("sentinel names no allowed write roots")
 
-    for root in roots:
-        if _is_within(path, root):
-            owned = _user_owned_target(path, sentinel)
-            if owned:
-                return _block(
-                    f"write to '{path}' targets user-owned review state "
-                    f"({owned}). These files are mutated only by their "
-                    "owning scripts (record_decision.py, context_state.py, "
-                    "the review driver) — correct them by hand outside the "
-                    "review or via the owning tool, never through the write "
-                    "tool."
-                )
-            return ALLOW
-
-    return _block(
-        f"write to '{path}' is outside the review directories "
-        f"({', '.join(roots)}). This plugin performs static analysis only and must "
-        f"never modify anything outside its own namespace -- record it as a finding "
-        f"with a citation instead of editing."
-    )
+    for path in paths:
+        for root in roots:
+            if _is_within(path, root):
+                owned = _user_owned_target(path, sentinel)
+                if owned:
+                    return _block(
+                        f"write to '{path}' targets user-owned review state "
+                        f"({owned}). These files are mutated only by their "
+                        "owning scripts (record_decision.py, context_state.py, "
+                        "the review driver) — correct them by hand outside the "
+                        "review or via the owning tool, never through the write "
+                        "tool."
+                    )
+                break
+        else:
+            return _block(
+                f"write to '{path}' is outside the review directories "
+                f"({', '.join(roots)}). This plugin performs static analysis only and must "
+                f"never modify anything outside its own namespace -- record it as a finding "
+                f"with a citation instead of editing."
+            )
+    return ALLOW
 
 
 def selftest() -> int:
@@ -408,6 +439,38 @@ def selftest() -> int:
                 # A baseline.json-shaped name outside ns_dir is unaffected.
                 ("allow work-dir baseline.json", check_write,
                  ({"file_path": os.path.join(allowed, "baseline.json")}, full), ALLOW),
+                # apply_patch: the payload carries the patch body, not a
+                # file_path — every named path is enforced independently.
+                ("allow apply_patch inside work root", check_write,
+                 ({"input": "*** Begin Patch\n*** Add File: "
+                   + os.path.join(allowed, "x.md") + "\n+hi\n*** End Patch"},
+                  full), ALLOW),
+                ("block apply_patch outside roots", check_write,
+                 ({"input": "*** Begin Patch\n*** Add File: "
+                   + os.path.join(tmp, "evil.txt") + "\n+x\n*** End Patch"},
+                  full), BLOCK),
+                ("block apply_patch one bad path of two", check_write,
+                 ({"input": "*** Begin Patch\n*** Add File: "
+                   + os.path.join(allowed, "ok.md")
+                   + "\n+x\n*** Update File: "
+                   + os.path.join(tmp, "evil.txt")
+                   + "\n@@ ctx\n-old\n+new\n*** End Patch"},
+                  full), BLOCK),
+                ("block apply_patch move outside roots", check_write,
+                 ({"input": "*** Begin Patch\n*** Update File: "
+                   + os.path.join(allowed, "x.md")
+                   + "\n*** Move to: " + os.path.join(tmp, "moved.txt")
+                   + "\n*** End Patch"}, full), BLOCK),
+                ("block apply_patch delete outside roots", check_write,
+                 ({"input": "*** Begin Patch\n*** Delete File: "
+                   + os.path.join(tmp, "victim.txt") + "\n*** End Patch"},
+                  full), BLOCK),
+                ("block apply_patch with no parsable path", check_write,
+                 ({"input": "*** Begin Patch\n*** End Patch"}, full), BLOCK),
+                ("block apply_patch on user-owned file", check_write,
+                 ({"input": "*** Begin Patch\n*** Update File: "
+                   + os.path.join(ns, "baseline.json")
+                   + "\n@@\n*** End Patch"}, full), BLOCK),
                 # Namespace integrity: ns_dir resolving outside repo_path
                 # (e.g. a committed symlink) fails closed for every write.
                 ("block ns_dir outside repo_path", check_write,
@@ -476,7 +539,11 @@ def main(argv) -> int:
 
     tool_input = payload.get("tool_input") or {}
     if not isinstance(tool_input, dict):
-        return _block("tool_input is not a JSON object")
+        # apply_patch may deliver the patch body as a bare string.
+        if tool_name == "apply_patch" and isinstance(tool_input, str):
+            tool_input = {"input": tool_input}
+        else:
+            return _block("tool_input is not a JSON object")
 
     sentinel = _load_sentinel()
     if sentinel is None:
@@ -485,7 +552,7 @@ def main(argv) -> int:
 
     _touch_activity(sentinel)
 
-    if tool_name in ("write", "edit", "notebook_edit"):
+    if tool_name in ("write", "edit", "apply_patch", "notebook_edit"):
         code = check_write(tool_input, sentinel)
     else:
         # This guard only restricts writes. All other tool names are allowed.

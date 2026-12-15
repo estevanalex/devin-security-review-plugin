@@ -11,7 +11,7 @@ is strongly recommended.
 
 **What it enforces**
 
-Every `write`, `edit`, and `notebook_edit` tool call is intercepted by a
+Every `write`, `edit`, `apply_patch`, and `notebook_edit` tool call is intercepted by a
 `PreToolUse` hook. While a review is in progress (sentinel present at
 `~/.devin/sec-review-active.json`), writes are allowed only inside the review's
 own namespace:
@@ -33,7 +33,7 @@ Two narrower rules apply inside the roots:
   corrections that suppress or shape findings downstream. They are mutated
   only by their owning scripts (`record_decision.py`, `context_state.py`,
   the review driver) running under `exec`, so the guard refuses
-  `write`/`edit`/`notebook_edit` calls targeting them. This closes the
+  `write`/`edit`/`apply_patch`/`notebook_edit` calls targeting them. This closes the
   path where a subagent could rewrite recorded decisions and silently
   suppress findings at the CI gate.
 - **The namespace must stay inside the repository.** When the sentinel
@@ -102,7 +102,7 @@ The plugin therefore refuses to run unverified:
 1. **Static checks at preflight.** `preflight.py` confirms `hooks.json`
    carries a `PreToolUse` hook command that runs, installs a verified copy of
    `hook_guard.py` under `~/.devin/sec-review/`, checks the matcher covers
-   all three write tools (`write`, `edit`, `notebook_edit`), writes the
+   all four write tools (`write`, `edit`, `apply_patch`, `notebook_edit`), writes the
    sentinel, and exercises the hook command directly with allow/block probe
    payloads. These payloads deliberately omit `session_id`.
 2. **Runtime probe in the driver.** While a review is armed, `hook_guard.py`
