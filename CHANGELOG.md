@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.11.1 — write-guard coverage for `apply_patch` (codex tool set)
+
+Sessions whose orchestrator uses the Codex tool set (`agent.codex_tools`,
+e.g. `gpt-6-luna-high`) write files via `apply_patch`, not `write`/`edit`.
+The PreToolUse matcher `^(write|edit|notebook_edit)$` never matched it, so
+`hook_guard.py` was never invoked on those writes — the guard-probe saw an
+armed sentinel with zero receipts and aborted `inconclusive`, making the
+review unstartable on such sessions (fail-closed working, but the guard
+unverifiable) and, worse, leaving `apply_patch` writes uncontained on any
+session that got past the probe another way.
+
+- `plugin/hooks.json`: PreToolUse matcher now covers `apply_patch`
+  (`^(write|edit|apply_patch|notebook_edit)$`).
+- `hook_guard.py`: `check_write` parses `*** Begin Patch` grammar and
+  enforces every `Add File:`/`Update File:`/`Delete File:`/`Move to:` path
+  against the allowed roots and the user-owned set independently — a patch
+  touching N files is allowed only if all N paths pass; a patch with no
+  parsable path blocks (fail-closed). Bare-string `tool_input` payloads
+  are normalized for `apply_patch`. Receipts summarize multi-path calls.
+- `preflight.py`: `WRITE_TOOL_NAMES` (static coverage pre-filter) now
+  includes `apply_patch`.
+- `plugin/docs/guardrails.md`, `plugin/docs/scripts.md`: write-tool
+  enumerations updated.
+
 ## v0.11.0 — diagram and accuracy enhancements (spec #88)
 
 Deterministic rendering for the architecture graph, attack-path cards and a

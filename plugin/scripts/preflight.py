@@ -544,7 +544,7 @@ def probe_interpreter(name: str) -> dict:
 # The write tools the guard must cover. hooks.json's PreToolUse matcher is
 # checked against each of these at preflight; the runtime guard probe then
 # proves the platform actually dispatches the hook during the session.
-WRITE_TOOL_NAMES = ("write", "edit", "notebook_edit")
+WRITE_TOOL_NAMES = ("write", "edit", "apply_patch", "notebook_edit")
 
 
 def extract_hook_command(hooks_path: Path,

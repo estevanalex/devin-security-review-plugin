@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.11.0`.
+- **Current version:** `0.11.1`.
 
 ## Decisions Taken
 
@@ -2281,6 +2281,31 @@ ships the spec as v0.11.0:
   covering all spec-88 work, `README.md`, every SKILL.md `version`,
   requirements-doc status). OUT-2 records the mechanical `derived_units[]`
   register contract; OUT-20 records the deployable-unit coverage gate.
+
+### 61. Write-guard coverage for `apply_patch` — codex tool set (issue #109)
+
+Devin exposes different file-edit tool names per model/tool set: the
+default set writes via `write`/`edit`/`notebook_edit`, but sessions with
+`agent.codex_tools` (e.g. `gpt-6-luna-high`) write via `apply_patch` —
+observed in `tool_call_state` as `*** Begin Patch` / `*** Add File:`
+payloads. The PreToolUse matcher only named the default three, so
+`hook_guard.py` never ran on `apply_patch` calls: the guard-probe saw an
+armed sentinel with zero receipts and aborted `inconclusive` —
+the review unstartable, and any `apply_patch` write uncontained.
+
+- `hooks.json` matcher extended to `^(write|edit|apply_patch|notebook_edit)$`;
+  `preflight.WRITE_TOOL_NAMES` extended to match so the static coverage
+  pre-filter enforces the same set.
+- `check_write` extracts paths from `*** Begin Patch` grammar
+  (`Add File:`/`Update File:`/`Delete File:`/`Move to:`) and enforces
+  each independently — a multi-file patch is allowed only when every
+  named path passes roots + user-owned checks; no parsable path → block.
+  Bare-string `tool_input` (patch body without a wrapper dict) is
+  normalized for `apply_patch` only.
+- Diagnosis evidence: `sessions.db` `tool_call_state` `rawInput` for the
+  failed sessions, platform logs showing 3 plugin hooks loaded, and a
+  live dispatch test proving `write`/`edit`/`exec` receipts work on the
+  same machine — isolating `apply_patch` as the sole gap.
 
 ## Open Items
 
