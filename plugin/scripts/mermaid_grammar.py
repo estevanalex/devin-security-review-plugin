@@ -206,3 +206,76 @@ def legend_lines() -> list[str]:
         "solid red ABSENT; ==> crosses a trust boundary. Trust zones are "
         "numbered Z<n>; SR-* ids on an edge cite findings on that flow.*",
     ]
+
+
+# ---------------------------------------------------------------------------
+# Marked-figure splicing (report injection)
+# ---------------------------------------------------------------------------
+# The deterministic renderers (render_dfd.py, render_attack_paths.py,
+# render_attack_graph.py) splice their figure between marker comments so
+# re-runs -- assembly, remediation passes -- replace rather than duplicate.
+# Each carries its own marker pair and heading; the strip-and-splice
+# machinery is identical, so it lives here once.
+
+
+def strip_marked(
+    lines: list[str],
+    open_re: "re.Pattern[str]",
+    close_marker: str,
+) -> list[str]:
+    """Remove every marked diagram block from ``lines``.
+
+    Drops each line from an ``open_re`` match through the matching
+    ``close_marker`` line inclusive (an unclosed block drops to EOF), so a
+    renderer's splice is idempotent.
+    """
+    out: list[str] = []
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if open_re.match(line):
+            skipping = True
+            continue
+        if skipping:
+            if stripped == close_marker:
+                skipping = False
+            continue
+        out.append(line)
+    return out
+
+
+def splice_under_heading(
+    lines: list[str],
+    heading_match,
+    block: list[str],
+) -> tuple[list[str], bool]:
+    """Insert ``block`` directly under the first line ``heading_match``
+    accepts; returns ``(lines, found)`` -- a missing heading leaves the
+    report untouched for the caller to report, not hidden."""
+    for idx, line in enumerate(lines):
+        if heading_match(line):
+            return lines[: idx + 1] + block + lines[idx + 1 :], True
+    return lines, False
+
+
+def splice_marked_figure(
+    lines: list[str],
+    open_re: "re.Pattern[str]",
+    heading_re: "re.Pattern[str]",
+    open_marker: str,
+    close_marker: str,
+    figure: list[str] | None,
+) -> tuple[list[str], bool]:
+    """Strip stale marked blocks, then splice ``figure`` between fresh
+    markers under the first ``heading_re`` line. A falsy ``figure`` strips
+    without injecting. Returns ``(lines, found)`` -- a missing heading
+    leaves the report untouched."""
+    stripped = strip_marked(lines, open_re, close_marker)
+    for idx, line in enumerate(stripped):
+        if not heading_re.match(line):
+            continue
+        if not figure:
+            return stripped, True
+        block = ["", open_marker, *figure, close_marker, ""]
+        return stripped[: idx + 1] + block + stripped[idx + 1 :], True
+    return stripped, False

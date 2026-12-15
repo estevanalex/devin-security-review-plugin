@@ -216,6 +216,16 @@ _FLOWCHART_ARROW_RE = re.compile(
 )
 _SEQ_ARROW_RE = re.compile(r"<<--?>>|--?>>|--?x|--?\)|->")
 
+# Finding id on every non-OK edge (the mermaid_grammar.edge_label contract):
+# a [PART]/[ABSENT] tag on a deterministic marked figure must name the
+# SR-*/AP-* finding whose defect the classification evidences. UNVER edges
+# are exempt -- an uncited traversal is *what makes* the edge unverified --
+# and [OK] edges need no cite. Warn-level: an uncited non-OK edge is a
+# linkage gap to fix, not a render failure.
+_EDGE_LABEL_PIPE_RE = re.compile(r"\|([^|\n]*)\|")
+_NONOK_TAG_RE = re.compile(r"\[(PART|ABSENT)\]")
+_EDGE_FINDING_ID_RE = re.compile(r"\b(?:SR|AP)-[0-9a-zA-Z][0-9a-zA-Z-]*")
+
 
 def _strip_markdown(cell: str) -> str:
     """Normalize a table cell for a content-equality comparison.
@@ -542,6 +552,22 @@ class Report:
                         edge_arrows += len(_FLOWCHART_ARROW_RE.findall(dequoted))
                 if any(ord(c) > 127 for c in s):
                     nonascii_lines += 1
+                # Finding id on every non-OK edge -- deterministic figures
+                # only. A [PART]/[ABSENT] tag must name the SR-*/AP-* finding
+                # it evidences; UNVER legitimately carries no id (uncited is
+                # what makes it UNVER). Warn-level, per the grammar contract.
+                if block_generated:
+                    for edge_text in _EDGE_LABEL_PIPE_RE.findall(s):
+                        tag_m = _NONOK_TAG_RE.search(edge_text)
+                        if tag_m and not _EDGE_FINDING_ID_RE.search(edge_text):
+                            self.warn(
+                                f"line {i}: [{tag_m.group(1)}] edge in a "
+                                "generated figure names no SR-*/AP-* "
+                                "finding id -- the grammar requires a "
+                                "finding id on every non-OK edge so the "
+                                "drawing carries the register linkage "
+                                "(references/dfd/mermaid-conventions.md)"
+                            )
                 # Unquoted punctuation in labels is the most common render failure
                 for label in re.findall(r"\[([^\]\n]*)\]", s):
                     if label and not label.startswith(('"', "(", "/", "\\", "[")):

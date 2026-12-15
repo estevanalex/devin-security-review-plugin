@@ -80,17 +80,14 @@ _HEADING = re.compile(r"^###\s+Attack\s+Paths\b", re.IGNORECASE)
 
 # Rank of each boundary_class value for "the weakest class the finding is
 # cited on": the chain walks the least-controlled surface, so the union
-# edge tags the worst class, not the best. `unpinned` ranks with `partial`
-# (a control whose scope/version is unpinned is a partial guarantee, the
-# same projection mermaid_grammar.CONTROL_TAG makes); `disabled` ranks
-# with `absent` (no effective control).
+# edge tags the worst class, not the best. The per-class rank is derived
+# from mermaid_grammar.CONTROL_TAG so the two maps cannot drift --
+# `unpinned` ranks with `partial` (PART: a control whose scope/version is
+# unpinned is a partial guarantee) and `disabled` with `absent` (ABSENT:
+# no effective control) because the grammar's projection already says so.
+_TAG_RANK = {"OK": 0, "PART": 1, "UNVER": 2, "ABSENT": 3}
 _CLASS_RANK = {
-    "enforced": 0,
-    "partial": 1,
-    "unpinned": 1,
-    "unverified": 2,
-    "disabled": 3,
-    "absent": 3,
+    _bcls: _TAG_RANK[_btag] for _bcls, _btag in grammar.CONTROL_TAG.items()
 }
 
 
@@ -313,23 +310,6 @@ def render_figure(
     return figure, stats
 
 
-def _strip_marked(lines: list[str]) -> list[str]:
-    """Remove every injected diagram block (idempotent re-runs)."""
-    out: list[str] = []
-    skipping = False
-    for line in lines:
-        stripped = line.strip()
-        if _MARK_ANY.match(line):
-            skipping = True
-            continue
-        if skipping:
-            if stripped == MARK_CLOSE:
-                skipping = False
-            continue
-        out.append(line)
-    return out
-
-
 def splice_report(
     report_lines: list[str], figure: list[str] | None
 ) -> tuple[list[str], bool]:
@@ -337,22 +317,12 @@ def splice_report(
     the first `### Attack Paths` heading between markers. `figure=None`
     (no confirmed paths) strips without injecting. Returns the new lines
     plus whether the heading was found -- a missing heading leaves the
-    report untouched and is reported to the caller, not hidden."""
-    lines = _strip_marked(report_lines)
-    for idx, line in enumerate(lines):
-        if not _HEADING.match(line):
-            continue
-        if not figure:
-            return lines, True
-        block = [
-            "",
-            MARK_OPEN,
-            *figure,
-            MARK_CLOSE,
-            "",
-        ]
-        return lines[: idx + 1] + block + lines[idx + 1 :], True
-    return lines, False
+    report untouched and is reported to the caller, not hidden. The
+    strip-and-splice machinery is shared with the other deterministic
+    renderers via `mermaid_grammar`."""
+    return grammar.splice_marked_figure(
+        report_lines, _MARK_ANY, _HEADING, MARK_OPEN, MARK_CLOSE, figure
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -408,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         entry for entry in (findings.get("attack_paths") or [])
         if isinstance(entry, dict)
     ]
+    # build_union() re-checks `confirmed is not False` internally (direct
+    # callers rely on it), so pass the filtered list rather than filtering
+    # twice -- `confirmed` is also the count the summary line reports.
     confirmed = [e for e in attack_paths if e.get("confirmed") is not False]
     titles = {
         f["id"]: f.get("title")
@@ -415,7 +388,7 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(f, dict) and f.get("id")
     }
 
-    figure, stats = render_figure(attack_paths, titles, assets, edge_ctx)
+    figure, stats = render_figure(confirmed, titles, assets, edge_ctx)
 
     text = report_path.read_text(encoding="utf-8")
     lines, spliced = splice_report(text.split("\n"), figure or None)

@@ -306,44 +306,27 @@ def _block_extras(ap: dict) -> list[str]:
     return []
 
 
-def _strip_marked(lines: list[str]) -> list[str]:
-    """Remove every injected diagram block (idempotent re-runs)."""
-    out: list[str] = []
-    skipping = False
-    for line in lines:
-        stripped = line.strip()
-        if _MARK_ANY.match(line):
-            skipping = True
-            continue
-        if skipping:
-            if stripped == MARK_CLOSE:
-                skipping = False
-            continue
-        out.append(line)
-    return out
-
-
 def _inject(lines: list[str], apid: str, diagram: list[str], extras: list[str]) -> tuple[list[str], bool]:
     """Insert the marked diagram block directly under `#### AP-<id>`."""
-    for idx, line in enumerate(lines):
+
+    def heading(line: str) -> bool:
         m = _HEADING.match(line)
-        if not m or m.group(1) != apid:
-            continue
-        block = [
-            "",
-            MARK_OPEN.format(apid=apid),
-            "```mermaid",
-            *diagram,
-            "```",
-            "",
-            *_legend_lines(),
-            f"*Covers: {apid}*",
-            *extras,
-            MARK_CLOSE,
-            "",
-        ]
-        return lines[: idx + 1] + block + lines[idx + 1 :], True
-    return lines, False
+        return m is not None and m.group(1) == apid
+
+    block = [
+        "",
+        MARK_OPEN.format(apid=apid),
+        "```mermaid",
+        *diagram,
+        "```",
+        "",
+        *_legend_lines(),
+        f"*Covers: {apid}*",
+        *extras,
+        MARK_CLOSE,
+        "",
+    ]
+    return grammar.splice_under_heading(lines, heading, block)
 
 
 def splice_report(
@@ -356,7 +339,7 @@ def splice_report(
     confirmed path's `#### AP-<id>` heading. Returns the new lines plus the
     ids of confirmed paths whose heading was not found (nothing was drawn
     for them -- the QA gate reports that as a contract error)."""
-    lines = _strip_marked(report_lines)
+    lines = grammar.strip_marked(report_lines, _MARK_ANY, MARK_CLOSE)
     missing: list[str] = []
     for ap in attack_paths:
         if ap.get("confirmed") is False:

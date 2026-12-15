@@ -520,42 +520,16 @@ def render_mermaid(
 # ---------------------------------------------------------------------------
 
 
-def _strip_marked(lines: list[str]) -> list[str]:
-    """Remove every injected diagram block (idempotent re-runs)."""
-    out: list[str] = []
-    skipping = False
-    for line in lines:
-        stripped = line.strip()
-        if _MARK_ANY.match(line):
-            skipping = True
-            continue
-        if skipping:
-            if stripped == MARK_CLOSE:
-                skipping = False
-            continue
-        out.append(line)
-    return out
-
-
 def splice_report(report_lines: list[str], figure: list[str]) -> tuple[list[str], bool]:
     """Strip a stale injected block, then splice `figure` under the
     `### High-level Component and Trust-boundary Diagram` heading between
     markers. Returns the new lines plus whether the heading was found --
     a missing heading leaves the report untouched and is reported to the
-    caller, not hidden."""
-    lines = _strip_marked(report_lines)
-    for idx, line in enumerate(lines):
-        if not _HEADING.match(line):
-            continue
-        block = [
-            "",
-            MARK_OPEN,
-            *figure,
-            MARK_CLOSE,
-            "",
-        ]
-        return lines[: idx + 1] + block + lines[idx + 1 :], True
-    return lines, False
+    caller, not hidden. The strip-and-splice machinery is shared with the
+    other deterministic renderers via `mermaid_grammar`."""
+    return grammar.splice_marked_figure(
+        report_lines, _MARK_ANY, _HEADING, MARK_OPEN, MARK_CLOSE, figure
+    )
 
 
 def projection_diagnostics(
