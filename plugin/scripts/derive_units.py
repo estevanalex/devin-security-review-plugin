@@ -15,10 +15,13 @@ as zero services by the old heuristic.
 
 This script performs a broader, still-deterministic sweep of `git ls-files`
 and writes `<work_dir>/deployable-units.json`: one entry per independently
-deployable unit, each citing the file(s) that triggered its detection. It is
-the seed for the `kind: "deployable"` node type in
-`references/arch-graph-schema.json` (a later phase wires this into
-arch-graph.json; this script does not do that wiring).
+deployable unit, each citing the file(s) that triggered its detection. Each
+unit carries the compose default-deployment signals (`replicas`, `profiles`,
+`default_deployed`) so renderers can flag optional/off-by-default services.
+`scout_repo.py` wires each unit into `arch-graph.json` as a
+`kind: "deployable"` node when this file exists in the work directory
+(deployable nodes plus compose-projected runtime edges); this script does
+not do that wiring itself. Output shape: `references/deployable-units-schema.json`.
 
 Exit codes
 ----------
@@ -329,9 +332,12 @@ def parse_compose_services(text: str) -> dict[str, str]:
 WELL_KNOWN_PORTS = {"80", "443", "8080", "3000", "5000", "8000", "8443"}
 PORT_MAPPING_RE = re.compile(r'["\']?(?:0\.0\.0\.0:)?(\d{2,5}):\d{2,5}["\']?')
 
-BUILD_SCALAR_RE = re.compile(r'^\s*build:\s*(\S.*)$', re.MULTILINE)
+# NOTE: the post-colon gap must be [ \t]* -- \s* would consume the newline
+# and capture the first key of a block-form `build:`/`context:` as a path
+# (`build:\n  context: ./x` -> "context: ./x").
+BUILD_SCALAR_RE = re.compile(r'^\s*build:[ \t]*(\S.*)$', re.MULTILINE)
 BUILD_BLOCK_RE = re.compile(r'^\s*build:\s*$', re.MULTILINE)
-BUILD_CONTEXT_RE = re.compile(r'^\s*context:\s*(\S.*)$', re.MULTILINE)
+BUILD_CONTEXT_RE = re.compile(r'^\s*context:[ \t]*(\S.*)$', re.MULTILINE)
 
 
 def compose_service_internet_facing(block_text: str) -> bool | None:
@@ -341,6 +347,53 @@ def compose_service_internet_facing(block_text: str) -> bool | None:
         if m.group(1) in WELL_KNOWN_PORTS:
             return True
     return None
+
+
+REPLICAS_RE = re.compile(r"^\s*replicas:\s*(\d+)\s*$", re.MULTILINE)
+SCALE_RE = re.compile(r"^\s*scale:\s*(\d+)\s*$", re.MULTILINE)
+PROFILES_LINE_RE = re.compile(r"^(\s*)profiles:\s*(.*)$")
+PROFILE_ITEM_RE = re.compile(r"^\s*-\s*([A-Za-z0-9_.\-]+)\s*$")
+
+
+def compose_service_deployment_signals(block_text: str) -> dict:
+    """Capture the compose signals that say a service is not deployed by default.
+
+    `replicas` is the integer from `deploy.replicas:` (or the short-form
+    `scale:` service attribute); None when undeclared, since Compose runs one
+    replica by default. `profiles` is the service's `profiles:` list -- a
+    service that declares profiles only starts when a profile is enabled, so
+    it is not deployed by default either.
+    """
+    replicas = None
+    m = REPLICAS_RE.search(block_text) or SCALE_RE.search(block_text)
+    if m is not None:
+        replicas = int(m.group(1))
+
+    profiles: list[str] = []
+    lines = block_text.splitlines()
+    for i, line in enumerate(lines):
+        pm = PROFILES_LINE_RE.match(line)
+        if not pm:
+            continue
+        indent = len(pm.group(1))
+        inline = pm.group(2).strip()
+        if inline:
+            # `profiles: [a, b]` or the scalar form `profiles: a`.
+            inner = inline.strip("[]")
+            profiles = [p.strip().strip("'\"") for p in inner.split(",") if p.strip()]
+        else:
+            for follow in lines[i + 1:]:
+                if not follow.strip() or follow.strip().startswith("#"):
+                    continue
+                f_indent = len(follow) - len(follow.lstrip(" "))
+                if f_indent <= indent:
+                    break
+                im = PROFILE_ITEM_RE.match(follow)
+                if not im:
+                    break
+                profiles.append(im.group(1))
+        break
+    return {"replicas": replicas, "profiles": profiles}
 
 
 def compose_service_build_path(block_text: str) -> str | None:
@@ -384,10 +437,23 @@ def derive_units(repo: Path, files: list[str]) -> dict:
             candidates[uid] = unit
             candidate_priority[uid] = prio
         elif existing_prio == prio and uid in candidates:
-            # Merge evidence for same-priority hits on the same id (e.g. two
-            # ECS-related files in the same directory).
-            merged = list(dict.fromkeys(candidates[uid]["entry_point_evidence"] + unit["entry_point_evidence"]))
-            candidates[uid]["entry_point_evidence"] = merged
+            # Merge for same-priority hits on the same id (e.g. two
+            # ECS-related files in the same directory, or a Dockerfile and a
+            # compose service both pointing at the same source root). The
+            # optional signals merge too so a bare Dockerfile hit does not
+            # shadow a compose-service hit's deployment metadata just
+            # because of git ls-files ordering.
+            existing = candidates[uid]
+            merged = list(dict.fromkeys(existing["entry_point_evidence"] + unit["entry_point_evidence"]))
+            existing["entry_point_evidence"] = merged
+            if unit.get("_internet_facing_hint"):
+                existing["_internet_facing_hint"] = True
+            new_dep = unit.get("_deployment")
+            if new_dep:
+                old_dep = existing.setdefault("_deployment", {"replicas": None, "profiles": []})
+                if old_dep.get("replicas") is None:
+                    old_dep["replicas"] = new_dep.get("replicas")
+                old_dep["profiles"] = list(dict.fromkeys((old_dep.get("profiles") or []) + (new_dep.get("profiles") or [])))
 
     project_dirs: set[str] = set()
 
@@ -450,6 +516,7 @@ def derive_units(repo: Path, files: list[str]) -> dict:
                         "kind": "compose-service",
                         "source_roots": [source_root],
                         "entry_point_evidence": [f],
+                        "_deployment": compose_service_deployment_signals(block),
                     }
                     facing = compose_service_internet_facing(block)
                     if facing:
@@ -707,6 +774,9 @@ def derive_units(repo: Path, files: list[str]) -> dict:
         internet_facing = unit.pop("_internet_facing_hint", None)
         internet_facing_hint = True if internet_facing else None
         trust_zone_hint = "public" if internet_facing_hint else "unknown"
+        deployment = unit.pop("_deployment", None) or {}
+        replicas = deployment.get("replicas")
+        profiles = deployment.get("profiles") or []
         units.append({
             "id": unit["id"],
             "name": unit["name"],
@@ -716,6 +786,9 @@ def derive_units(repo: Path, files: list[str]) -> dict:
             "trust_zone_hint": trust_zone_hint,
             "owner": match_owner(unit["id"], codeowners),
             "internet_facing_hint": internet_facing_hint,
+            "replicas": replicas,
+            "profiles": profiles,
+            "default_deployed": not (replicas == 0 or profiles),
         })
 
     return {

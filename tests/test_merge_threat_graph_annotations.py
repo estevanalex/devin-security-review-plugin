@@ -25,15 +25,20 @@ def _arch_graph() -> dict:
         "nodes": [
             {"id": "public", "kind": "trust_zone", "name": "Public internet", "evidence": ["context.json"], "confidence": "confirmed", "trust_zone": "public"},
             {"id": "api", "kind": "component", "name": "API", "evidence": ["src/api.py"], "confidence": "confirmed", "trust_zone": "public", "internet_facing": True},
+            {"id": "datastore:db", "kind": "data_store", "name": "DB", "evidence": ["docker-compose.yml"], "confidence": "inferred", "trust_zone": "data"},
         ],
         "edges": [
-            {"from": "public", "to": "api", "kind": "https", "evidence": ["src/api.py"], "crosses_boundary": True, "boundary_class": "enforced"},
+            {"from": "public", "to": "api", "kind": "http", "evidence": ["src/api.py"], "crosses_boundary": True, "boundary_class": "enforced"},
+            {"from": "api", "to": "datastore:db", "kind": "write", "evidence": ["src/api.py:40"]},
         ],
     }
 
 
-def _sidecar(controls: list[dict], actors: list[dict]) -> dict:
-    return {"controls": controls, "actors": actors}
+def _sidecar(controls: list[dict], actors: list[dict], edges: list[dict] | None = None) -> dict:
+    sidecar = {"controls": controls, "actors": actors}
+    if edges is not None:
+        sidecar["edges"] = edges
+    return sidecar
 
 
 def _run(arch_graph: dict, sidecars: list[tuple[Path, dict]], tmp_path: Path) -> tuple[int, dict]:
@@ -79,7 +84,7 @@ def main() -> int:
                     "evidence": ["src/auth.py:14"],
                 },
                 "evidence": ["src/auth.py:10"],
-                "enforces_edges": ["public->api:https"],
+                "enforces_edges": ["public->api:http"],
             }],
             actors=[{
                 "id": "anon_internet",
@@ -93,7 +98,7 @@ def main() -> int:
                 "kind": "authn",
                 "status": "unpinned",
                 "evidence": ["src/auth.py:20"],
-                "enforces_edges": ["public->api:https"],
+                "enforces_edges": ["public->api:http"],
             }],
             actors=[{
                 "id": "anon_internet",
@@ -131,7 +136,7 @@ def main() -> int:
                 "kind": "rate-limit",
                 "status": "enforced",
                 "evidence": ["src/limit.py:5"],
-                "enforces_edges": ["public->api:https"],
+                "enforces_edges": ["public->api:http"],
             }],
             actors=[],
         )
@@ -157,7 +162,7 @@ def main() -> int:
                 "kind": "authn",
                 "status": "enforced",
                 "evidence": ["src/auth.py:10"],
-                "enforces_edges": ["public->api:https"],
+                "enforces_edges": ["public->api:http"],
             }],
             actors=[],
         )
@@ -185,7 +190,7 @@ def main() -> int:
                     "evidence": ["src/auth.py:14"],
                 },
                 "evidence": ["src/auth.py:10"],
-                "enforces_edges": ["public->api:https"],
+                "enforces_edges": ["public->api:http"],
             }],
             actors=[],
         )
@@ -209,6 +214,101 @@ def main() -> int:
         )
         if proc.returncode != 2:
             failures.append(f"case 3: expected exit 2 for missing arch-graph, got {proc.returncode}")
+
+        # 4. Edge annotations: finding_ids/evidence merge onto a matching edge,
+        # a resolvable new edge is added, an evidence-less edge and an unknown
+        # boundary_class are rejected, and a dangling annotation is dropped.
+        s_edges = _sidecar(
+            controls=[],
+            actors=[],
+            edges=[
+                # Annotates the fixture's unclassified api->datastore:db:write edge.
+                {
+                    "from": "api", "to": "datastore:db", "kind": "write",
+                    "finding_ids": ["SR-PENDING-1", "SR-PENDING-2"],
+                    "evidence": ["src/api.py:41"],
+                    "boundary_class": "partial",
+                },
+                # A new edge whose endpoints resolve: added outright.
+                {
+                    "from": "public", "to": "datastore:db", "kind": "read",
+                    "finding_ids": ["SR-PENDING-9"],
+                    "evidence": ["src/api.py:99"],
+                },
+                # Rejected: evidence is the grounding contract -- an
+                # evidence-less edge annotation is an assertion.
+                {
+                    "from": "api", "to": "public", "kind": "read",
+                    "finding_ids": ["SR-PENDING-3"],
+                    "evidence": [],
+                },
+                # Rejected: boundary_class outside the schema enum is an
+                # unknown control class.
+                {
+                    "from": "api", "to": "public", "kind": "invoke",
+                    "evidence": ["src/api.py:50"],
+                    "boundary_class": "strong",
+                },
+                # Dangling: 'ghost' is not a node.
+                {
+                    "from": "api", "to": "ghost", "kind": "invoke",
+                    "evidence": ["src/api.py:77"],
+                },
+            ],
+        )
+        rc4, merged4 = _run(_arch_graph(), [
+            (tmp_path / "e1" / "graph-annotations.json", s_edges),
+        ], tmp_path)
+        if rc4 != 0:
+            failures.append(f"case 4: expected exit 0, got {rc4}")
+        edges4 = {(e["from"], e["to"], e["kind"]): e for e in merged4.get("edges", [])}
+        ann = edges4.get(("api", "datastore:db", "write"))
+        if ann is None:
+            failures.append("case 4: fixture edge missing after merge")
+        else:
+            if set(ann.get("finding_ids") or []) != {"SR-PENDING-1", "SR-PENDING-2"}:
+                failures.append(f"case 4: finding_ids not merged: {ann}")
+            if "src/api.py:41" not in (ann.get("evidence") or []):
+                failures.append(f"case 4: evidence not merged: {ann}")
+            if ann.get("boundary_class") != "partial":
+                failures.append(f"case 4: boundary_class not applied: {ann}")
+        added = edges4.get(("public", "datastore:db", "read"))
+        if added is None:
+            failures.append("case 4: resolvable new edge was not added")
+        elif added.get("finding_ids") != ["SR-PENDING-9"]:
+            failures.append(f"case 4: new edge missing finding_ids: {added}")
+        if ("api", "public", "read") in edges4:
+            failures.append("case 4: evidence-less edge annotation was merged")
+        if ("api", "public", "invoke") in edges4:
+            failures.append("case 4: unknown-boundary_class edge was merged")
+        if ("api", "ghost", "invoke") in edges4:
+            failures.append("case 4: dangling edge annotation was merged")
+
+        # 5. An existing boundary_class is not overwritten by a later
+        # annotation -- the merge refines, it does not clobber.
+        s_conflict = _sidecar(
+            controls=[], actors=[],
+            edges=[{
+                "from": "public", "to": "api", "kind": "http",
+                "finding_ids": ["SR-PENDING-7"],
+                "evidence": ["src/api.py:11"],
+                "boundary_class": "absent",
+            }],
+        )
+        rc5, merged5 = _run(_arch_graph(), [
+            (tmp_path / "e2" / "graph-annotations.json", s_conflict),
+        ], tmp_path)
+        if rc5 != 0:
+            failures.append(f"case 5: expected exit 0, got {rc5}")
+        edge5 = next(
+            (e for e in merged5.get("edges", [])
+             if (e["from"], e["to"], e["kind"]) == ("public", "api", "http")),
+            None)
+        if edge5 is None:
+            failures.append("case 5: fixture edge missing after merge")
+        elif edge5.get("boundary_class") != "enforced":
+            failures.append(
+                f"case 5: existing boundary_class overwritten: {edge5}")
 
     if failures:
         print("FAILURES:")
