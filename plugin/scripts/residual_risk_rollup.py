@@ -16,8 +16,10 @@ by construction.
 
 `risk_after_mitigation` is the schema 3.0 field carrying the expected rating
 once a finding's mitigation lands. A finding whose field is missing or empty
-counts at its current `risk_rating`, so the roll-up is correct on today's
-schema and accurate the day the field starts being populated.
+is reported in a visible "Not assessed" column keyed by its current
+`risk_rating` -- it never folds into an expected post-mitigation rating, so
+an unassessed finding can never inflate the residual-risk count (a missing
+value is never residual High).
 
 Findings whose delta status is `Resolved` or `Accepted` are excluded: they
 are listed in their own register subsections, and counting them would break
@@ -51,7 +53,7 @@ def load_json(path: Path, what: str) -> dict:
 def compute(findings: list) -> dict:
     current: dict[str, int] = {}
     expected: dict[str, int] = {}
-    fallback_count = 0
+    not_assessed: dict[str, int] = {}
     active = 0
     for finding in findings:
         if not isinstance(finding, dict):
@@ -61,23 +63,30 @@ def compute(findings: list) -> dict:
         active += 1
         rating = str(finding.get("risk_rating") or "Unrated")
         after = finding.get("risk_after_mitigation")
-        if not after:
-            fallback_count += 1
-            after = rating
         current[rating] = current.get(rating, 0) + 1
-        expected[str(after)] = expected.get(str(after), 0) + 1
+        if not after:
+            # Missing/empty risk_after_mitigation must never fold into an
+            # expected rating -- an unassessed finding is not residual High.
+            not_assessed[rating] = not_assessed.get(rating, 0) + 1
+        else:
+            expected[str(after)] = expected.get(str(after), 0) + 1
     return {
         "active_total": active,
         "current": current,
         "expected": expected,
-        "fallback_count": fallback_count,
+        "not_assessed": not_assessed,
+        "fallback_count": sum(not_assessed.values()),
     }
 
 
-def _ratings(current: dict, expected: dict) -> list[str]:
+def _ratings(current: dict, expected: dict, not_assessed: dict) -> list[str]:
     seen = list(RATING_ORDER)
     extras = sorted(
-        {r for r in list(current) + list(expected) if r not in RATING_ORDER}
+        {
+            r
+            for r in list(current) + list(expected) + list(not_assessed)
+            if r not in RATING_ORDER
+        }
     )
     return seen + extras
 
@@ -87,7 +96,8 @@ def render_markdown(result: dict) -> str:
         "**Residual risk roll-up** — active findings counted by current "
         "`risk_rating` vs the rating expected if every mitigation lands "
         "(`risk_after_mitigation`). Computed from `findings.json`; a finding "
-        "with no `risk_after_mitigation` counts at its current rating.",
+        "with no `risk_after_mitigation` is reported in the `Not assessed` "
+        "column and never counts toward a post-mitigation rating.",
         "",
     ]
     if result["active_total"] == 0:
@@ -97,14 +107,15 @@ def render_markdown(result: dict) -> str:
             "register subsections."
         )
         return "\n".join(lines).rstrip() + "\n"
-    lines.append("| Rating | Current | Expected post-mitigation |")
-    lines.append("|---|---|---|")
-    for rating in _ratings(result["current"], result["expected"]):
+    lines.append("| Rating | Current | Expected post-mitigation | Not assessed |")
+    lines.append("|---|---|---|---|")
+    for rating in _ratings(result["current"], result["expected"], result["not_assessed"]):
         cur = result["current"].get(rating)
         exp = result["expected"].get(rating)
-        if not cur and not exp:
+        na = result["not_assessed"].get(rating)
+        if not cur and not exp and not na:
             continue
-        lines.append(f"| {rating} | {cur or 0} | {exp or 0} |")
+        lines.append(f"| {rating} | {cur or 0} | {exp or 0} | {na or 0} |")
     return "\n".join(lines).rstrip() + "\n"
 
 

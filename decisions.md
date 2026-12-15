@@ -1871,7 +1871,19 @@ gates" item, all in `sec_review.py`:
   hand-written (D17's write half; the read half —
   `acknowledged-warnings.json` — is ticket #94).
 
-### 51. Spec #88 — keyed repo-facts signals: Dockerfile missing-`USER` + proxy headers (ticket #101)
+### 51. Spec #88 — residual-risk roll-up surfaces `not assessed` instead of folding (ticket #99)
+
+`residual_risk_rollup.py` previously degraded a missing/empty
+`risk_after_mitigation` to the finding's current `risk_rating`, silently
+counting an unassessed finding at residual High. `compute()` now buckets
+those findings into `not_assessed` keyed by current rating and excludes
+them from `expected` entirely; `render_markdown` emits a visible
+`Not assessed` column so the gap is disclosed rather than absorbed.
+`fallback_count` remains in the stdout JSON summary (now the sum of the
+bucket) for continuity. The OUT-10 contract paragraph was updated to
+match — a missing value never counts as residual High.
+
+### 52. Spec #88 — keyed repo-facts signals: Dockerfile missing-`USER` + proxy headers (ticket #101)
 
 The spec's "cheap repo-facts extractors" (item 5, inputs for the P7 claim
 gates) land in `scout_repo.py` as two unranked `repo-facts.json`
@@ -1905,6 +1917,7 @@ Both keys are passthrough (not partitioned) in
 and neither joins `RANKED_CANDIDATE_CATEGORIES`: like
 `ai_agentic_signals` they are technology/trust signals for gates, not
 adjudication candidates.
+
 
 ## Open Items
 
