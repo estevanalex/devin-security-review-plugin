@@ -1646,7 +1646,32 @@ record lives in §1's deterministic-spine paragraph where
 `repair_citations.py` is documented, and `plugin/docs/scripts.md` lists
 the precedence order and the repaired-field set.
 
-### 44. Spec #87 defect remediation — consolidated manifest merge made deterministic (ticket #89)
+### 44. Mask boundary moved upstream to `.work` prose; `mask_text` made a fixed point (spec #87 — D1/D18)
+
+Ticket #92. Two defects from run-b768cb84 shared one root area —
+`secret_mask.py`'s `ado_password` pattern and the output-only mask
+boundary.
+
+- **`ado_password` value class narrowed.** `[^;"'\s]{3,}` admitted
+  `` ` `` `|` `<` `>`, so against `` `KEY_PASSWORD=ChangeMe123!` `` the
+  match ate the closing backtick and broke the secrets-table row's pipe
+  count (validator error every run). The class is now
+  `[^;"'\s`|<>]{3,}` — markup delimiters always terminate a value.
+- **`mask_text` is idempotent.** A match overlapping an existing
+  `<redacted:*>` span is skipped (`_REDACTED_SPAN_RE`), so
+  `Password=<redacted:…>` and `password="<redacted:…>"` can never re-arm
+  the assignment patterns — `mask_text(mask_text(x)) == mask_text(x)` for
+  text a previous pass already masked.
+- **Mask at write.** `persist_subagent_output.py` now applies
+  `mask_text` to prose `.md` `<file>` blocks it recovers; `.work/*.md`
+  is not citation-verified, so this is safe for downstream readers and
+  eliminates the D1 class upstream. JSON `<file>` artifacts and
+  `--manifest-out` stay verbatim — `findings*.json` evidence strings are
+  citation-quote-verified and must match source byte-for-byte. The
+  boundary is recorded in OUT-19 of the requirements doc and the
+  `persist_subagent_output.py` row of `plugin/docs/scripts.md`.
+
+### 45. Spec #87 defect remediation — consolidated manifest merge made deterministic (ticket #89)
 
 Run b768cb84 showed the consolidated `threat-model-manifest.json` shipping
 without `flow_checks[]`/`sweep_disposition[]` even though every per-group

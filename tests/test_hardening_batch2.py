@@ -82,6 +82,42 @@ def test_mask_text_redacts():
     assert "key = " in out  # surrounding prose preserved
 
 
+def test_mask_text_ado_password_table_row():
+    # D1: the value class must not eat a closing code-span backtick or a
+    # table delimiter — a secrets-table row keeps its column count.
+    row = ("| 4 | `.env.example:57` | `BOOTSTRAP_ADMIN_PASSWORD=ChangeMe123!` "
+           "| Live-if-copied |")
+    masked = secret_mask.mask_text(row)
+    assert masked.count("|") == row.count("|"), masked
+    assert "ChangeMe123!" not in masked
+    assert "BOOTSTRAP_ADMIN_<redacted:ado_password>`" in masked
+
+    # `|`, `<`, `>` and `` ` `` all terminate the value, so prose markup
+    # around an assignment survives masking.
+    assert secret_mask.mask_text("Password=abc123|next") == \
+        "<redacted:ado_password>|next"
+    assert secret_mask.mask_text("Pwd=abc123<b>x") == \
+        "<redacted:ado_password><b>x"
+
+
+def test_mask_text_idempotent():
+    # D1 secondary defect: `Password=<redacted:*>` must not re-arm — masking
+    # is a fixed point over its own output.
+    once = secret_mask.mask_text(
+        "Password=ChangeMe123! and key = \"AKIAIOSFODNN7EXAMPLE\"")
+    assert "ChangeMe123!" not in once
+    assert "AKIAIOSFODNN7EXAMPLE" not in once
+    assert secret_mask.mask_text(once) == once
+
+    # Matches overlapping an existing <redacted:*> span are skipped — even
+    # the quoted-assignment pattern, which would otherwise consume the span
+    # inside its quoted value.
+    assert secret_mask.mask_text("Password=<redacted:ado_password>") == \
+        "Password=<redacted:ado_password>"
+    assert secret_mask.mask_text('password="<redacted:ado_password>"') == \
+        'password="<redacted:ado_password>"'
+
+
 def test_mask_jsonable_preserves_keys_and_ids():
     doc = {
         "id": "SR-abc123",
