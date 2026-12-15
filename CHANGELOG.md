@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.10.2 — citation resolution prefers structure over names
+
+A live 0.10.1 run resolved a partial-path citation (`routes/auth.ts`) to
+the wrong same-basename file: component-name substring scoring outranked
+the citation's own directory segments, and the downstream citation gate
+failed closed on the misresolution. This patch puts literal structure
+ahead of name heuristics and closes the repaired-field coverage gaps it
+surfaced — no contract or schema changes.
+
+- **`repair_citations.py` resolution order is structure-first.**
+  Multi-candidate resolution is now: partial-path suffix match (the
+  citation's own directory segments, case-insensitive compare, multiple
+  hits narrow the candidate set), then deepest shared directory with
+  resolved sibling evidence, then component-name scoring, then
+  drop-with-note. `_resolve_simple` gains the same suffix match so
+  partial-path sibling evidence contributes disambiguation context.
+- **Every citation-bearing finding field is repaired.** Previously
+  untouched fields now get the same repair: `verification`,
+  `rationale.likelihood`, `rationale.impact`, `detection.signal`,
+  `detection.justification` (prose repair), and
+  `mitigation.existing_pattern` (path repair — left verbatim with a note
+  when unresolvable, never nulled).
+
 ## v0.10.1 — finalize crash fix and run-anomaly hotfix
 
 A live 0.10.0 run crashed at the `assemble` step and surfaced three

@@ -31,6 +31,17 @@ evidence citations, likelihood/impact rating, mitigation, delta status.
 _Avoid_: issue, vulnerability, result — a finding is a defect class
 instance, not necessarily an exploitable CVE
 
+**Citation**:
+A `path[:line[-line]]` (or `path#key`) reference into the reviewed
+repository appearing in finding fields — title, description, evidence
+references, verification, rationale, detection, mitigation. Three
+shapes, in decreasing structural strength: *root-relative* (resolves
+from the repository root), *partial-path* (basename plus one or more
+directory segments — resolves by suffix match), *bare basename*
+(filename only — resolves only when unambiguous or anchored by
+sibling-evidence directory context).
+_Avoid_: reference, link, file mention
+
 **Attack path**:
 A confirmed multi-hop chain of findings/components reported distinctly from
 single-step findings; produced by QA confirmation, never mechanically
