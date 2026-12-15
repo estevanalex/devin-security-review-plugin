@@ -163,7 +163,7 @@ The assembled report passes deterministic structural validation (sections, order
 
 ### OUT-19 — Consumers
 
-Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register or the run's `.work/` artifacts; none is a pipeline stage, none adds fields to `findings.json`, and none performs network access (OUT-14):
+Humans consume the Markdown report including the embedded DFDs. Machines consume `findings.json` — see OUT-2's compatibility contract. Bundled downstream consumers read the register or the run's `.work/` artifacts; none is a pipeline stage, none adds fields to `findings.json`, and none performs network access (OUT-14). The masking boundary is `secret_mask.mask_text`: `.work/*.md` prose is secret-masked (`<redacted:kind>` spans) when persisted through `persist_subagent_output.py`, `.work` JSON keeps evidence strings verbatim so citation quotes match source text, and the shipped report, `findings.json` and exports are masked at assembly — masking is idempotent, so a pass over already-masked prose never re-mangles a `<redacted:*>` span:
 
 - `plugin/scripts/export_sarif.py` — read-only transform of `findings.json` to SARIF 2.1.0 for code-scanning consumers (stable IDs as fingerprints, evidence anchors as locations, delta status as `baselineState`). `attack_paths[]` stays report-only — no clean SARIF representation exists.
 - `plugin/scripts/ci_gate.py` — the deterministic CI hard gate over a completed run: exits non-zero when the report-QA verdict is `FAIL` or any `New` finding rates Critical/High; `Persisting`, `Resolved`, `Accepted` and `previous_missing` warn, never fail; exit 2 on unreadable inputs.

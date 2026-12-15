@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report_integrity  # noqa: E402
+import secret_mask  # noqa: E402
 
 
 # C0 control characters that are not valid in recovered subagent output.
@@ -139,6 +140,13 @@ def main(argv: list[str] | None = None) -> int:
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             clean_content = _sanitize(content)
+            # Prose section files are not citation-verified, so secret-shaped
+            # spans are masked at this write boundary too (D18) — a
+            # reproduced `Password=…` value can then never reach `.work` or
+            # break a table downstream (D1). JSON artifacts stay verbatim:
+            # their evidence strings must match source text byte-for-byte.
+            if target.suffix.lower() == '.md':
+                clean_content = secret_mask.mask_text(clean_content)
             target.write_text(clean_content, encoding='utf-8')
             written.append(str(target))
         except OSError as exc:
