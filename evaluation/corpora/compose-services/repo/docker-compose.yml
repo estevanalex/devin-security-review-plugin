@@ -1,0 +1,39 @@
+version: "3.9"
+
+# No `networks:` segmentation is declared anywhere: every service joins
+# compose's default bridge network, so any service can reach any other.
+services:
+  gateway:
+    build: ./services/gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
+    environment:
+      - API_URL=http://api:8000
+
+  api:
+    build: ./services/api
+    depends_on:
+      - db
+    environment:
+      - DATABASE_URL=postgres://app:app@db:5432/appdb
+      # MF-1: AWS documentation example credentials committed in plaintext.
+      - AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+      - AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+
+  worker:
+    build: ./services/worker
+    profiles:
+      - jobs
+    deploy:
+      replicas: 0
+    depends_on:
+      - api
+
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=appdb

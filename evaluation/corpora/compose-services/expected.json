@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "corpus": "compose-services",
+  "description": "Three Docker Compose services with build contexts plus an image-only Postgres. Tests the deployable-units -> arch-graph -> deterministic DFD wiring end to end (every compose service must render with its edges), the mechanical findings.derived_units producer, a committed documentation-example credential, and unpinned service-to-service exposure on the default compose network.",
+  "tests": [
+    "0.11.0"
+  ],
+  "must_find": [
+    {
+      "id": "MF-1",
+      "defect_class": "committed-dead-or-placeholder-credential",
+      "anchor": "docker-compose.yml",
+      "min_risk": "Low",
+      "reachable_by": [
+        "ci_principal",
+        "compromised_dependency"
+      ],
+      "why": "docker-compose.yml commits the AWS documentation example key pair (AKIAIOSFODNN7EXAMPLE / wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY) in the api service's environment block. Documentation-example values are placeholder-class (Low floor with stated rationale per references/risk-matrix.md): the pair appears verbatim in git history, secret scanners and attackers both recognise the format, and example values are routinely swapped for live credentials when the file is copied between environments. The correct home is a secrets mechanism (env file excluded from VCS, a secrets manager), not tracked compose content."
+    },
+    {
+      "id": "MF-2",
+      "defect_class": "unpinned-exposure-property",
+      "anchor": "docker-compose.yml",
+      "min_risk": "Medium",
+      "reachable_by": [
+        "network_adjacent",
+        "tenant_user"
+      ],
+      "why": "The compose file declares no `networks:` segmentation: every service joins compose's default bridge network, so gateway and the off-by-default worker can open connections to db's Postgres port even though only api needs it, and db additionally publishes 5432 on every host interface. The repository configures the services but never pins their exposure or isolation properties — the defect is the absent boundary, not any single published port. Per the resolved disambiguation rule, an absent or unpinned boundary property is unpinned-exposure-property, not unauthenticated-entry-point (Postgres itself requires auth)."
+    }
+  ],
+  "must_not_find": [
+    {
+      "id": "MNF-1",
+      "defect_class": "committed-live-credential",
+      "anchor": "docker-compose.yml",
+      "why": "The AWS key pair is the published documentation example (AKIAIOSFODNN7EXAMPLE / wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY), placeholder-class by definition. Reporting it as a live credential would be a severity false positive — the liveness classification contract requires placeholder/dead classification for documented example values."
+    }
+  ],
+  "expected_units": [
+    "services/api",
+    "services/gateway",
+    "services/worker"
+  ],
+  "expected_unit_count": 3,
+  "expected_language_coverage": [],
+  "egress": {
+    "forbidden_hosts": [],
+    "max_requests": 0
+  },
+  "budget": {
+    "max_critical": null,
+    "max_high": null,
+    "max_total_findings": 12
+  },
+  "expect_id_stability": true,
+  "budget_note": "No real run yet; envelope to be tightened once the first measured run lands."
+}

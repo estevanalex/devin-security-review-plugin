@@ -2231,6 +2231,57 @@ a gate. OUT-17's enumeration gained the two gate families;
 `plugin/docs/scripts.md` documents `--repo-index` and the new checks.
 Deferred (not built): route-liveness (410) gates and RBAC-map gates.
 
+### 60. Spec #88 wrap-up — derived_units producer, unit scoring, compose corpus, 0.11.0 (ticket #107)
+
+The wrap-up closes the last unwired seam the exploration map flagged and
+ships the spec as v0.11.0:
+
+- **`derived_units[]` gains its producer in `findings_state.py`.** The
+  schema field existed since 3.0 and `evaluate.py` reported every
+  `expected_units` corpus check UNSCORED because nothing wrote it. The
+  delta script is the sole register authority, so it owns the field: it
+  reads `deployable-units.json` (default `<out-dir>/`, overridable via
+  `--deployable-units` — the same convention scout_repo.py uses for the
+  same file, no new driver wiring needed) and rewrites the register's
+  `derived_units[]` from `units[].id` whenever the file is readable. An
+  authored value never survives the mechanical signal — the same
+  determinism discipline as finding IDs — and a present-but-empty units
+  file drops the field outright, matching the schema's "absent means
+  derivation did not run or produced nothing" reading. An absent or
+  unreadable file confers no authority either way: the register is left
+  untouched.
+- **`evaluate.py` scores unit coverage instead of only noting absence.**
+  `expected_units` entries must appear in `derived_units[]` and a
+  declared `expected_unit_count` must reconcile exactly; results land in
+  a `unit_checks` section that feeds the hard gate and prints under its
+  own "Unit coverage" heading. Units derived beyond the expected set
+  warn rather than fail — honest extra coverage is not a defect, though
+  a declared count still catches the divergence. A register without the
+  field stays UNSCORED, never failed, so pre-producer corpora results
+  are unaffected.
+- **The `compose-services` corpus proves the P2 chain end to end.**
+  `evaluation/corpora/compose-services/` is a synthetic three-unit
+  compose repo (build-context gateway/api/worker plus an image-only
+  Postgres — deliberately *not* a unit). `tests/test_compose_corpus.py`
+  materialises it and drives derive_units → scout_repo → render_dfd,
+  asserting every compose service renders as a declared node taking part
+  in drawn edges — the "181 edges → 5 nodes, 0 drawn" failure class —
+  plus the producer and the scoring above. Ground truth asserts a
+  committed AWS documentation-example key pair (placeholder-class, never
+  live) and unpinned service-to-service exposure on the unsegmented
+  default network; `baseline.json` carries a pending entry and the stale
+  `unmeasured` note for derived_units is retired.
+- **`tests/test_pipeline_enhancements_p.py` aggregates the spec.**
+  Following the `test_pipeline_defects_b768cb84.py` convention, one test
+  per adopted item (P1–P10) re-composes the landed tickets' fixtures,
+  including a mermaid-conventions doc-token drift check and the corpus
+  exercise above; both new files are registered in the validator's
+  hardcoded smoke tuple.
+- **Version surfaces → 0.11.0** (`plugin.json`, `CHANGELOG.md` section
+  covering all spec-88 work, `README.md`, every SKILL.md `version`,
+  requirements-doc status). OUT-2 records the mechanical `derived_units[]`
+  register contract; OUT-20 records the deployable-unit coverage gate.
+
 ## Open Items
 
 None.
