@@ -1825,6 +1825,52 @@ The gate-side half of the same defect set; all of it lives in
   (`Surface`, `Negative Test Result`); and a non-null `rationale.asset_id`
   whose own impact prose declares no modeled asset warns.
 
+### 49. Spec #87 defect remediation — supersedes hints stripped from the emitted field (ticket #90)
+
+D4's locus was precise: `findings_state.py`'s contradictory-hint guard
+already refused `supersedes` hints naming an id still active in the
+current register (the pending→stable remap collapsing an edge into a
+self-loop, or one half of a mutual pair into a 2-cycle) or absent from
+the previous register — but only for *disposition*. The finding's emitted
+`supersedes[]` field kept the dropped hints, so the shipped register
+carried `SR-x → SR-x` edges and a mutual `SR-a ↔ SR-b` pair. The guard now
+strips dropped hints from the field itself; honored hints — prior ids
+genuinely absent from the current register — survive and still
+disposition the absent prior as `superseded`. One rule kills both defect
+shapes, and no reconcile script is needed because the field can never
+ship the contradiction. The OUT-3 supersedes paragraph now states the
+invariant; `plugin/docs/findings-baseline-and-quality.md` and the
+findings schema description carry the same wording.
+
+### 50. Spec #87 defect remediation — driver wiring: generalized retries, discovery redrive, remediate contract (ticket #95)
+
+The driver-side half of the spec's "shift checks left to retry-capable
+gates" item, all in `sec_review.py`:
+
+- **Group-defect retries generalized.** `starved-retry:<name>` — which
+  only re-drove a group that processed zero candidates — is now
+  `group-retry:<name>`: any `verify_threat_groups.py` `manifest_errors`
+  entry naming a group's manifest re-drives that group once,
+  `verify_groups_recheck` re-verifies it once, and a still-failing group
+  degrades to an Outstanding QA Defects note instead of looping (the
+  D11 error class's wiring; the error itself is ticket #94).
+- **Discovery contract redrive.** A `verify_manifest.py`
+  `contract_failure` result re-drives the discovery subagent once with
+  the gate's error list injected into the task file as `feedback`
+  (`discovery_redrive` + `verify_redrive`), then degrades the same way —
+  the D7/D8/D9/D14 early-detection wiring for ticket #91's gate.
+- **Remediate authority table and notes channel.** The `remediate` action
+  now carries `authoritative_sources` — a per-field map naming the one
+  file the pipeline actually reads (`findings-delta.json` for the output
+  register, `.work/findings.json` for the flow_checks-adjacent checks,
+  `arch-graph.json` for asset/edge data — D16's three-copies footgun),
+  documented for humans in `docs/output-and-artifacts.md`. Its result
+  schema gains `notes_for_appendix[]`: structured defect notes the driver
+  folds into the same notes feed `write_sections` renders into the
+  appendix, so the Outstanding QA Defects subsection is generated, not
+  hand-written (D17's write half; the read half —
+  `acknowledged-warnings.json` — is ticket #94).
+
 ## Open Items
 
 None.
