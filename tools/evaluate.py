@@ -67,7 +67,9 @@ Limitations (v1 harness)
   - Attack path scoring requires "attack_paths" in the findings. Otherwise UNSCORED.
   - Blast radius scoring requires "blast_radius" in the findings. Otherwise UNSCORED.
   - Egress conformance requires "egress_log" in the findings. Otherwise UNSCORED.
-  - Unit count requires "derived_units" in the findings. Otherwise UNSCORED.
+  - Unit coverage is scored against expected_units / expected_unit_count when the
+    findings carry "derived_units" (findings_state.py populates it mechanically
+    from deployable-units.json). Without the field it stays UNSCORED.
   - ID stability requires two findings files. Pass --baseline to compare.
 
 Stdlib only — no third-party dependencies.
@@ -112,6 +114,7 @@ class ScoreResult:
         self.budget_ok = True
         self.budget_notes: list[str] = []
         self.mode_checks: list[dict] = []
+        self.unit_checks: list[dict] = []
         self.unscored_sections: list[str] = []
         self.warnings: list[str] = []
 
@@ -133,6 +136,7 @@ class ScoreResult:
             and self.budget_ok
             and len(self.fp_hits) == 0
             and all(c["ok"] for c in self.mode_checks)
+            and all(c["ok"] for c in self.unit_checks)
         )
 
 
@@ -679,6 +683,68 @@ def check_mode_assertions(
         _check_sampled_disclosure(result, report_text)
 
 
+def check_expected_units(
+    result: ScoreResult, expected: dict, findings_data: dict
+) -> None:
+    """Score deployable-unit coverage against expected.json.
+
+    `derived_units[]` is a mechanical register field — findings_state.py
+    rewrites it from `deployable-units.json`'s `units[].id` list, so what is
+    scored here is the derive_units → findings.json wiring, never an authored
+    claim. Every declared `expected_units` id must appear (order-insensitive)
+    and a declared `expected_unit_count` must reconcile exactly. Units the run
+    derived beyond the expected set are a warning, not a failure — honest
+    extra coverage is not a defect, though a declared count still catches the
+    divergence. When the register has no `derived_units` the section stays
+    UNSCORED: pre-producer registers legitimately lack the field, and absence
+    is honest ("derivation did not run"), not a failure.
+    """
+    expects_list = bool(expected.get("expected_units"))
+    expects_count = expected.get("expected_unit_count") is not None
+    if not (expects_list or expects_count):
+        return
+    derived = findings_data.get("derived_units")
+    if derived is None:
+        result.unscored_sections.append(
+            "expected_units (findings has no 'derived_units' array)")
+        return
+    derived_list = derived if isinstance(derived, list) else []
+    derived_ids = {str(u) for u in derived_list}
+
+    def _unit_check(name: str, ok: bool, detail: str) -> None:
+        result.unit_checks.append(
+            {"name": name, "ok": bool(ok), "detail": detail})
+
+    if expects_list:
+        expected_ids = list(expected["expected_units"])
+        missing = [u for u in expected_ids if u not in derived_ids]
+        _unit_check(
+            "units.expected_present",
+            not missing,
+            f"all {len(expected_ids)} expected unit(s) present in "
+            "derived_units[]"
+            if not missing
+            else f"expected unit(s) missing from derived_units[]: "
+                 + ", ".join(missing),
+        )
+        extras = sorted(derived_ids - set(expected_ids))
+        if extras:
+            result.warnings.append(
+                "derived_units[] carries unit(s) beyond expected_units: "
+                + ", ".join(extras))
+    if expects_count:
+        expected_count = expected["expected_unit_count"]
+        _unit_check(
+            "units.count",
+            len(derived_list) == expected_count,
+            f"derived_units count {len(derived_list)} == expected_unit_count "
+            f"{expected_count}"
+            if len(derived_list) == expected_count
+            else f"derived_units count {len(derived_list)} != "
+                 f"expected_unit_count {expected_count}",
+        )
+
+
 # ---------------------------------------------------------------------------
 # Scoring
 # ---------------------------------------------------------------------------
@@ -842,10 +908,15 @@ def score(
             print(f"  BUDGET Total: {len(findings)}/{max_total}")
 
     # -----------------------------------------------------------------------
+    # Deployable-unit coverage — scored when the register carries the
+    # mechanical derived_units[]; absent stays UNSCORED rather than failing,
+    # because registers from before the producer existed legitimately lack it.
+    # -----------------------------------------------------------------------
+    check_expected_units(result, expected, findings_data)
+
+    # -----------------------------------------------------------------------
     # Sections that are not yet auto-scored (emit UNSCORED notices)
     # -----------------------------------------------------------------------
-    if expected.get("expected_units") and "derived_units" not in findings_data:
-        result.unscored_sections.append("expected_units (findings has no 'derived_units' array)")
     if expected.get("expected_blast_radius") and "blast_radius" not in findings_data:
         result.unscored_sections.append("expected_blast_radius (findings has no 'blast_radius' array)")
     if expected.get("expected_attack_paths") and "attack_paths" not in findings_data:
@@ -908,6 +979,14 @@ def print_report(result: ScoreResult, verbose: bool = False) -> None:
         mode_label = "PASS" if all(c["ok"] for c in result.mode_checks) else "FAIL"
         print(f"Mode checks ({result.mode}): [{mode_label}]")
         for c in result.mode_checks:
+            mark = "PASS" if c["ok"] else "FAIL"
+            print(f"  {mark}  {c['name']}: {c['detail']}")
+
+    # Deployable-unit coverage
+    if result.unit_checks:
+        unit_label = "PASS" if all(c["ok"] for c in result.unit_checks) else "FAIL"
+        print(f"Unit coverage:   [{unit_label}]")
+        for c in result.unit_checks:
             mark = "PASS" if c["ok"] else "FAIL"
             print(f"  {mark}  {c['name']}: {c['detail']}")
 

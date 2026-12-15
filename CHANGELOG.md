@@ -1,5 +1,73 @@
 # Changelog
 
+## v0.11.0 — diagram and accuracy enhancements (spec #88)
+
+Deterministic rendering for the architecture graph, attack-path cards and a
+new combined attack graph, plus the gates and signals that keep the shipped
+diagrams honest. The governing rule: `arch-graph.json` stays the single
+model — every figure is a renderer's projection over it — with subagent-drawn
+diagrams bound to the same enforced visual grammar. Detection stays organic;
+rendering is deterministic.
+
+- **Deployable units wired into `arch-graph.json`.** `derive_units.py`'s
+  Compose/k8s/Helm/serverless units finally land in the graph as
+  `kind: "deployable"` nodes (`scout_repo.py` reads the work-dir
+  `deployable-units.json`, `--deployable-units` overrides), with compose
+  `depends_on:`/`links:` and env-URI values projected onto them as
+  `depends_on`/`http`/`rpc`/`queue`/`read`/`write` edges and out-of-model
+  hosts as `external_service` egress nodes. Compose `replicas: 0` and
+  `profiles:` are captured as `default_deployed` signals, and a new
+  `references/deployable-units-schema.json` pins the units file's shape.
+- **Edges carry findings.** `merge_threat_graph_annotations.py` merges
+  sidecar `edges[]` — `finding_ids`/`evidence`/`data_classes` union,
+  `boundary_class`/`protocol`/`crosses_boundary`/`control` refine — so the
+  graph knows which finding a boundary edge is cited on; evidence-less or
+  out-of-enum annotations are rejected, and `remap_pending_ids.py` resolves
+  edge `SR-PENDING-*` placeholders like any other.
+- **`attack_paths[]` card fields.** Chains gain `preconditions[]`,
+  `attack_technique` (ATT&CK/ATLAS ids from the bundled corpus),
+  per-step and chain `risk_rating`, `detection`, and `default_deployed` —
+  populated mechanically from the deployable-unit signal wherever the
+  terminal asset resolves to a deployable, with validator rejection of
+  malformed values and signal contradictions.
+- **One canonical visual grammar.** `render_dfd.py` and
+  `render_attack_paths.py` share `mermaid_grammar`: every edge carries a
+  control-class `[OK|PART|UNVER|ABSENT]` tag plus matching linkStyle,
+  finding ids print on non-OK edges, trust zones are numbered `Z<n>`, a
+  legend renders under each figure, and all labels are ASCII-only.
+  `render_dfd` gains projection diagnostics (dangling/runtime-edge drops
+  warn; the "181 edges → 0 drawn" signature cannot ship silently) and a
+  `--report` splice that installs the rendered figure under the report's
+  trust-boundary heading between `arch-graph-diagram` markers — no
+  hand-drawn substitute. `mermaid-conventions.md` carries the same grammar
+  for subagent-drawn flow diagrams, including `sequenceDiagram` +
+  `autonumber` for 3+ ordered messages.
+- **Attack-path cards and the combined attack graph.** Per-path cards
+  render the new fields — `requires:` preconditions, never-truncated
+  titles, per-step `rating:`, detection point, `technique:`/
+  `chain rating:`/`default deployment:` lines, cheapest-break marking —
+  under canonical edge tags. `render_attack_graph.py` adds the combined
+  `attack-graph-diagram` figure: a union of all confirmed chains, nodes
+  deduplicated by finding id, choke points labelled by path count.
+- **Fact gates and linting.** `validate_report.py` gains rendered-edge
+  consistency (every drawn edge in the marked figures replays against the
+  graph/chain projection both directions), claim gates for
+  runs-as-root/no-`USER` and proxy-header assertions backed by
+  `scout_repo.py`'s new keyed repo-facts signals
+  (`dockerfiles_missing_user`, `proxy_header_signals`), and a structural
+  mermaid lint (bad blocks, out-of-range linkStyle indices, missing
+  `autonumber`, non-ASCII counting — errors inside deterministic figures,
+  warnings on authored ones). A dev-only `mermaid-cli` render test lives
+  in `tests/`, skipping cleanly without npx.
+- **Roll-up, publication and evaluation wrap.** The residual-risk roll-up
+  shows a `not assessed` column instead of folding missing
+  `risk_after_mitigation` into residual ratings; the report header carries
+  a mechanical `CONFIDENTIAL` marker and preflight warns on git-tracked or
+  docs-site report paths; `findings_state.py` populates the register's
+  `derived_units[]` mechanically, `evaluate.py` scores `expected_units`
+  against it for the first time, and the `compose-services` corpus proves
+  the derive_units → arch-graph → render_dfd chain end to end.
+
 ## v0.10.2 — run-b768cb84 defect remediation and citation hardening
 
 Two bodies of work ship together. The headline is a defect-remediation

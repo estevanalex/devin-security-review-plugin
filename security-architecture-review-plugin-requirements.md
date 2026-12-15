@@ -2,7 +2,7 @@
 
 **Target platform:** Devin CLI plugin (skills + subagents + hooks bundle)
 **Purpose:** Automated Security Architecture Review and Threat Modeling against a provided repository
-**Status:** v0.10.2. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
+**Status:** v0.11.0. This specification states **what the plugin must produce, what every finding must carry, and what a run must never do** — each requirement names the check that enforces it. How the plugin produces those outcomes (pipeline topology, agent roster, script names, model tiers, file handoffs) is implementation detail recorded in `decisions.md`, not contract. §7 lists quality goals that are measured but deliberately not gated.
 
 ---
 
@@ -16,7 +16,7 @@ One Markdown report per run at `<out>/security-review-<YYYYMMDD>-<session>.md`, 
 
 ### OUT-2 — Machine-readable findings register
 
-`findings.json` is emitted alongside the report at `<out>/findings.json`, conforming to `plugin/references/findings-schema.json` (`schema_version` `"3.0"`). Every finding carries: `defect_class` (closed vocabulary, OUT-6), `reachable_by[]` actors, `evidence[]` citations, Likelihood/Impact/risk rating, mitigation, and `components[]` naming components that exist in the reviewed inventory. The Markdown register and `findings.json` contain the same findings — every row maps to one JSON entry and vice versa, and their contents agree. The schema is a compatibility contract for machine consumers: breaking changes require a `schema_version` bump and migration notes.
+`findings.json` is emitted alongside the report at `<out>/findings.json`, conforming to `plugin/references/findings-schema.json` (`schema_version` `"3.0"`). Every finding carries: `defect_class` (closed vocabulary, OUT-6), `reachable_by[]` actors, `evidence[]` citations, Likelihood/Impact/risk rating, mitigation, and `components[]` naming components that exist in the reviewed inventory. The Markdown register and `findings.json` contain the same findings — every row maps to one JSON entry and vice versa, and their contents agree. The register also carries `derived_units[]` — the deployable-unit ids rewritten mechanically from `deployable-units.json` at delta time so the evaluation harness can score unit coverage (OUT-20); it is never authored, and it is absent when unit derivation did not run or produced nothing. The schema is a compatibility contract for machine consumers: breaking changes require a `schema_version` bump and migration notes.
 
 *Gate: schema validation + `validate_report.py` cross-checks.*
 
@@ -189,6 +189,7 @@ Interactive mode is the supported invocation path; the headless `devin -p` patte
 - **False positives:** zero `must_not_find` hits.
 - **Budget:** findings within the corpus's declared budgets (a regression envelope — see resolved question 1).
 - **ID stability:** unchanged content produces unchanged finding IDs.
+- **Deployable-unit coverage:** when the register carries `derived_units[]`, every declared `expected_units` entry must appear and a declared `expected_unit_count` must reconcile exactly; a register without the field leaves the section UNSCORED rather than failed — pre-producer runs legitimately lack it.
 
 ---
 
