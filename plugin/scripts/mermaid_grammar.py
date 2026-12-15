@@ -4,8 +4,8 @@
 Library module, not a CLI -- the single source for the diagram grammar
 documented for humans in ``references/dfd/mermaid-conventions.md`` so every
 renderer draws the same grammar instead of each carrying a private dialect.
-``render_dfd.py`` is the canonical consumer; ``render_attack_paths.py`` and
-the combined attack-graph renderer mirror it.
+``render_dfd.py`` is the canonical consumer; ``render_attack_paths.py``
+imports it too, and the combined attack-graph renderer should.
 
 The grammar:
 
@@ -50,7 +50,7 @@ ASCII_MAP = {
 }
 
 
-def label_text(value: object, max_len: int = 64) -> str:
+def label_text(value: object, max_len: int | None = 64) -> str:
     """Make arbitrary prose safe inside a quoted Mermaid node/edge label.
 
     Everything the renderers emit is quoted, but quotes do not protect a
@@ -58,6 +58,8 @@ def label_text(value: object, max_len: int = 64) -> str:
     bracket delimiters, or ``;`` (which splits statements in some diagram
     types). Non-ASCII is dropped after mapping common punctuation -- renderer
     support varies and the conventions doc requires ASCII labels.
+    ``max_len=None`` disables truncation -- finding titles and preconditions
+    are never cut (spec #88: renderers never truncate titles).
     """
     s = str(value or "")
     s = (
@@ -73,7 +75,7 @@ def label_text(value: object, max_len: int = 64) -> str:
     s = "".join(c for c in s if not unicodedata.combining(c))
     s = s.encode("ascii", "ignore").decode("ascii")
     s = re.sub(r"\s+", " ", s).strip()
-    if len(s) > max_len:
+    if max_len is not None and len(s) > max_len:
         cut = s[:max_len].rsplit(" ", 1)[0]
         s = (cut or s[:max_len]).rstrip() + "..."
     return s

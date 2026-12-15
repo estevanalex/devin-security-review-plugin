@@ -2081,6 +2081,57 @@ The `render_dfd.py` half of the grammar work (spec items 6+7), three parts:
   manifest count is unaffected because the splice lands in the
   Architecture Discovery section, not the DFD section.
 
+### 57. Spec #88 Phase 2 — attack-path cards render the new fields under the canonical grammar (ticket #104)
+
+`render_attack_paths.py` draws everything the record evidences — spec
+items 8 + the render_attack_paths half of item 7:
+
+- **Every card field renders.** `preconditions[]` become `requires:` lines
+  on the actor node; per-step `risk_rating` a `rating:` line on the step
+  node; `detection.at_step_finding_id` a `detection point` marker plus a
+  `detection` class (blue stroke) on that step node, with
+  `detection.description` rendered as a `*Detection: …*` line inside the
+  marked block (the point belongs on the node, the watch text beside it);
+  `attack_technique`, the chain's own `risk_rating`, and the
+  `default_deployed` flag become `technique:`/`chain rating:`/`default
+  deployment: yes|no|unknown` lines on the terminal — `unknown` when no
+  deployable signal resolved, the same honest-null discipline the field
+  carries. Finding titles are never truncated (`_label_text` grew a
+  `max_len=None` mode); preconditions are rendered whole too — a cut
+  condition would misstate what the chain requires.
+- **The canonical edge grammar applies.** Every edge is labelled
+  `[OK|PART|UNVER|ABSENT] SR-…` and styled by `linkStyle` (solid green /
+  dashed amber / dotted gray / solid red — the same tag→style map
+  `mermaid_grammar.py` settles for `render_dfd.py` under ticket #103). A
+  step edge's tag resolves through the arch-graph edges annotated with
+  that step's `finding_id` (`boundary_class`, else the named `control`'s
+  status, else unverified); least-controlled wins when a finding is
+  annotated on several edges — the attacker takes the weakest classified
+  crossing. The edge into the terminal resolves the annotated edges
+  landing on the asset's `stored_in[]` nodes, falling back to the last
+  step's annotation — it is the traversal that lands at the destination.
+  An unannotated traversal is `UNVER`, never silently OK. The
+  `cheapest_break` mark moved onto the edge *into* that step
+  (`cheapest break` in the label) while the node keeps its
+  `:::cheapest` stroke, satisfying "cheapest break on the edge".
+- **The grammar is delegated, not duplicated.** `mermaid_grammar.py`
+  (ticket #103) landed on the integration tip mid-development, so
+  `render_attack_paths.py` imports it directly — `label_text`,
+  `control_status_map`, `edge_tag`, `edge_link_style` — rather than
+  vendoring the vocabulary. `label_text` gained a `max_len=None` mode
+  (spec's never-truncate rule for titles/preconditions). The only
+  AP-specific additions are `_TAG_SEVERITY` (OK<UNVER<PART<ABSENT —
+  needed to pick one tag across multi-edge annotations),
+  `_finding_edges`, and the card-shaped `_traversal_label`/`_legend_lines`
+  (the legend's first two sentences are verbatim canonical; the third
+  names the cheapest-break/detection marks instead of trust zones, which
+  carry no meaning on a single-chain card). `_ASCII_MAP`/`_label_text`
+  remain as aliases — `verify_manifest.py` imports `_ASCII_MAP`.
+- No new script, schema, or machine-readable output — the change is
+  rendering only; `scripts.md`'s `render_attack_paths.py` row, the
+  attack-path section of `mermaid-conventions.md`, and OUT-10 carry the
+  contract.
+
 ## Open Items
 
 None.

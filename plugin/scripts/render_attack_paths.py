@@ -10,19 +10,46 @@ marker comments so re-runs (assembly, remediation passes) replace rather than
 duplicate.
 
 Determinism is the point. Every node and edge derives from the structured
-attack-path record -- ``actor``, ordered ``steps[].finding_id``, terminal
-asset or data class, ``cheapest_break.step_finding_id`` -- and every step
-label is the cited finding's own title, truncated. Nothing is authored: the
-diagram cannot invent an edge the register does not evidence, and the QA gate
-(``check_attack_path_diagrams`` in ``validate_report.py``) verifies the
-result by contract. Attack-path *detection* stays organic (see decisions.md);
-this is deterministic *rendering* of paths a QA pass already confirmed.
+attack-path record -- ``actor`` (+ ``preconditions[]``), ordered
+``steps[].finding_id`` (+ per-step ``risk_rating``, the ``detection`` point),
+``attack_technique`` and the chain's own ``risk_rating``, the terminal asset
+or data class (+ the mechanically-derived ``default_deployed`` flag), and
+``cheapest_break.step_finding_id``. Every step label is the cited finding's
+own title, never truncated -- a cut title can misstate the defect the card
+names. Nothing is authored: the diagram cannot invent an edge the register
+does not evidence, and the QA gate (``check_attack_path_diagrams`` in
+``validate_report.py``) verifies the result by contract. Attack-path
+*detection* stays organic (see decisions.md); this is deterministic
+*rendering* of paths a QA pass already confirmed.
+
+Edges carry the spec-#88 canonical visual grammar from ``mermaid_grammar.py``
+(the same module ``render_dfd.py`` draws with -- this renderer delegates to
+it rather than growing a second dialect):
+
+- Every edge carries a ``[OK|PART|UNVER|ABSENT]`` tag -- a projection of the
+  schema's six ``boundary_class``/``controls[].status`` values -- plus a
+  matching ``linkStyle`` (solid green OK, dashed amber PART, dotted gray
+  UNVER, solid red ABSENT). A step edge's tag resolves through the
+  arch-graph edges ``merge_threat_graph_annotations.py`` annotated with
+  that step's ``finding_id`` (``boundary_class``, else the named
+  ``control``'s status, else unverified); least-controlled wins across
+  multiple annotations, and an unannotated step is ``UNVER`` -- an edge no
+  one classified is never silently OK. The edge into the terminal resolves
+  the annotated edges landing on the terminal asset's ``stored_in[]`` nodes,
+  falling back to the last step's annotation -- the traversal that lands at
+  the destination.
+- Finding ids print on every edge -- required on non-OK edges so the
+  drawing carries the same linkage the findings register does.
+- The ``cheapest_break`` step's incoming edge says so (``cheapest break``)
+  and the node keeps its heavier ``:::cheapest`` stroke; the ``detection``
+  step carries a ``detection point`` line and a ``detection`` class.
+- A legend line renders under each figure -- a style with no legend is an
+  unlabeled encoding -- and every label is ASCII-only via
+  ``grammar.label_text``.
 
 A chain whose ``terminal_asset_id`` is null draws a "no graph asset"
 terminal node -- the same null-with-stated-reason disclosure the prose
 carries -- rather than silently dropping the destination or inventing one.
-The step named by ``cheapest_break.step_finding_id`` gets a heavier stroke
-via a ``:::cheapest`` class so a reader sees where the chain breaks cheapest.
 
 Usage
 -----
@@ -41,8 +68,9 @@ import argparse
 import json
 import re
 import sys
-import unicodedata
 from pathlib import Path
+
+import mermaid_grammar as grammar
 
 MARK_OPEN = "<!-- attack-path-diagram:{apid} -->"
 MARK_CLOSE = "<!-- /attack-path-diagram -->"
@@ -50,43 +78,82 @@ _MARK_ANY = re.compile(r"^\s*<!--\s*attack-path-diagram:AP-[0-9a-f]{10}\s*-->\s*
 _HEADING = re.compile(r"^####\s+(AP-[0-9a-f]{10})\b")
 _AP_ID = re.compile(r"^AP-[0-9a-f]{10}$")
 
-# Map the characters that survive longest in generated prose to ASCII before
-# the label sanitizer drops the rest -- arrows and dashes carry meaning, so
-# replace rather than discard.
-_ASCII_MAP = {
-    "\u2192": "->", "\u2190": "<-", "\u21d2": "=>", "\u21d0": "<=",
-    "\u2014": "-", "\u2013": "-", "\u2026": "...",
-    "‘": "'", "’": "'", "“": "'", "”": "'",
-}
+# The ASCII fold and label sanitizer are canonical -- mermaid_grammar.py is
+# the single source every deterministic renderer shares. The private aliases
+# stay: verify_manifest.py imports `_ASCII_MAP` for its mermaid repair pass
+# and this module's own labels read better through the local name.
+_ASCII_MAP = grammar.ASCII_MAP
+_label_text = grammar.label_text
 
 
-def _label_text(value: object, max_len: int = 64) -> str:
-    """Make arbitrary prose safe inside a quoted Mermaid node label.
+# Least-controlled wins when a finding is annotated on several graph edges:
+# a demonstrated gap (ABSENT) outranks a partial one, which outranks an
+# unverified surface, which outranks a verified control -- the attacker
+# takes the weakest annotated crossing.
+_TAG_SEVERITY = {"OK": 0, "UNVER": 1, "PART": 2, "ABSENT": 3}
 
-    Everything the generator emits is quoted, but quotes do not protect a
-    label from an embedded ``"``, ``<br/>``-confusable angle brackets,
-    bracket delimiters, or ``;`` (which splits statements in some diagram
-    types). Non-ASCII is dropped after mapping common punctuation --
-    renderer support varies and the conventions doc requires ASCII labels.
+
+def _finding_edges(graph: dict | None) -> dict[str, list[dict]]:
+    """finding_id -> [graph edges] index over the edge ``finding_ids[]``
+    threat-model graph-annotation merges write (spec #88 item 3)."""
+    out: dict[str, list[dict]] = {}
+    for edge in (graph or {}).get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        for fid in edge.get("finding_ids") or []:
+            if isinstance(fid, str) and fid:
+                out.setdefault(fid, []).append(edge)
+    return out
+
+
+def _tag_for_edges(edges: list[dict], control_status: dict[str, str]) -> str:
+    """Least-controlled tag across the matched edges; ``UNVER`` when no
+    annotated edge resolves -- an unclassified traversal is never drawn OK.
     """
-    s = str(value or "")
-    s = (
-        s.replace('"', "'").replace(";", ",")
-        .replace("[", "(").replace("]", ")")
-        .replace("{", "(").replace("}", ")")
-        .replace("<", "(").replace(">", ")")
-        .replace("\\", "/")
-    )
-    for src, dst in _ASCII_MAP.items():
-        s = s.replace(src, dst)
-    s = unicodedata.normalize("NFKD", s)
-    s = "".join(c for c in s if not unicodedata.combining(c))
-    s = s.encode("ascii", "ignore").decode("ascii")
-    s = re.sub(r"\s+", " ", s).strip()
-    if len(s) > max_len:
-        cut = s[:max_len].rsplit(" ", 1)[0]
-        s = (cut or s[:max_len]).rstrip() + "..."
-    return s
+    if not edges:
+        return "UNVER"
+    worst = "OK"
+    for edge in edges:
+        tag = grammar.edge_tag(edge, control_status)
+        if _TAG_SEVERITY[tag] > _TAG_SEVERITY[worst]:
+            worst = tag
+    return worst
+
+
+def _traversal_label(tag: str, fids: list[str], cheapest: bool = False) -> str:
+    """Canonical edge-label shape for a card traversal: ``[TAG] SR-...`` --
+    tag first, then the finding ids whose defects enable that traversal
+    (required on non-OK edges; printed whenever resolvable).
+    ``cheapest break`` marks the edge into the cheapest-break step."""
+    parts = [f"[{tag}]"]
+    parts.extend(_label_text(f, 20) for f in fids if f)
+    if cheapest:
+        parts.append("(cheapest break)")
+    return " ".join(parts)
+
+
+def _legend_lines() -> list[str]:
+    """The figure legend emitted directly below every fenced diagram -- a
+    style with no legend is an unlabeled encoding. First two sentences match
+    the canonical ``grammar.legend_lines()`` verbatim; the third names the
+    card-specific marks (cheapest break, detection point) in place of the
+    trust-zone sentence, which carries no meaning on a single-chain card."""
+    return [
+        "*Legend: edge tags [OK] enforced, [PART] partial or unpinned, "
+        "[UNVER] unverified or unassessed, [ABSENT] absent or disabled. "
+        "Edge style: solid green OK, dashed amber PART, dotted gray UNVER, "
+        "solid red ABSENT. SR-* on an edge cites the finding enabling that "
+        "traversal; the thick amber-outline step is the cheapest break and "
+        "a blue-outline step is the detection point.*",
+    ]
+
+
+def _assets_index(graph: dict | None) -> dict[str, dict]:
+    return {
+        a["id"]: a
+        for a in ((graph or {}).get("assets") or [])
+        if isinstance(a, dict) and a.get("id")
+    }
 
 
 def _short_asset_id(asset_id: str) -> str:
@@ -112,39 +179,131 @@ def _terminal_label(ap: dict, assets: dict) -> str:
     return label + "<br/>no graph asset"
 
 
-def render_diagram(ap: dict, titles: dict[str, str], assets: dict) -> list[str]:
+def render_diagram(ap: dict, titles: dict[str, str], graph: dict | None) -> list[str]:
     """Emit the `flowchart LR` body lines (no fences) for one confirmed path.
 
-    Nodes: actor (rectangle, canonical actor id), one step node per
-    steps[] entry (`SR-<id>` + the finding's own truncated title), and a
-    cylinder terminal (asset name + data class, or data class + "no graph
-    asset"). Edges are plain `-->` in step order -- the enablement relation
-    stays in prose; the diagram claims only sequence, which is what the
-    structured record evidences. The cheapest-break step carries a
-    `:::cheapest` class for a heavier stroke.
+    Nodes: actor (rectangle, canonical actor id + one ``requires:`` line per
+    ``preconditions[]`` entry), one step node per ``steps[]`` entry
+    (``SR-<id>`` + the finding's own never-truncated title + ``rating:`` and
+    ``detection point`` lines where the record carries them), and a cylinder
+    terminal (asset name + data class -- or data class + "no graph asset" --
+    plus ``technique:``, ``chain rating:`` and ``default deployment:`` lines
+    where the record carries them). Edges are labelled ``-->|[TAG] SR-...|``
+    in step order -- the enablement relation stays in prose; the diagram
+    claims only sequence plus each traversal's classified control surface,
+    which is what the structured record and the annotated graph evidence.
+    The cheapest-break step keeps its `:::cheapest` stroke and its incoming
+    edge says "cheapest break"; the detection step carries a
+    ``detection`` class (blue stroke).
     """
+    assets = _assets_index(graph)
+    control_status = grammar.control_status_map(graph)
+    fid_edges = _finding_edges(graph)
+    all_edges = [
+        e for e in ((graph or {}).get("edges") or []) if isinstance(e, dict)
+    ]
+
     steps = [s for s in (ap.get("steps") or []) if isinstance(s, dict)]
-    step_fids = {s.get("finding_id") for s in steps}
+    step_fids = [s.get("finding_id") for s in steps]
+    step_fid_set = {f for f in step_fids if f}
     cheapest = (ap.get("cheapest_break") or {}).get("step_finding_id")
+    detection = ap.get("detection") if isinstance(ap.get("detection"), dict) else {}
+    detect_at = detection.get("at_step_finding_id")
+    terminal_nodes = set(
+        (assets.get(ap.get("terminal_asset_id") or "") or {}).get("stored_in") or []
+    )
 
     lines = ["flowchart LR"]
-    actor = _label_text(ap.get("actor") or "actor", 40)
-    lines.append(f'    actor["{actor}"]')
+
+    actor_label = _label_text(ap.get("actor") or "actor", 40)
+    for cond in ap.get("preconditions") or []:
+        if isinstance(cond, str) and cond.strip():
+            # A precondition is a whole condition -- truncating it mid-word
+            # would misstate what the chain requires, so no max_len.
+            actor_label += "<br/>requires: " + _label_text(cond, None)
+    lines.append(f'    actor["{actor_label}"]')
+
+    detected_nids: list[str] = []
+    edges: list[tuple[str, str, str, str]] = []  # (src, dst, label, tag)
     prev = "actor"
     for i, step in enumerate(steps, 1):
         nid = f"s{i}"
         fid = step.get("finding_id") or "<no finding_id>"
         title = titles.get(fid)
-        detail = _label_text(title) if title else "finding not in register"
+        detail = _label_text(title, None) if title else "finding not in register"
+        label = f"{_label_text(fid, 20)}<br/>{detail}"
+        rating = step.get("risk_rating")
+        if isinstance(rating, str) and rating:
+            label += f"<br/>rating: {_label_text(rating, 12)}"
         cls = ":::cheapest" if fid == cheapest else ""
-        lines.append(f'    {nid}["{_label_text(fid, 20)}<br/>{detail}"]{cls}')
-        lines.append(f"    {prev} --> {nid}")
+        if detect_at and fid == detect_at:
+            label += "<br/>detection point"
+            detected_nids.append(nid)
+        lines.append(f'    {nid}["{label}"]{cls}')
+        tag = _tag_for_edges(fid_edges.get(fid or "", []), control_status)
+        edges.append((prev, nid, _traversal_label(tag, [fid], fid == cheapest), tag))
         prev = nid
-    lines.append(f'    term[("{_terminal_label(ap, assets)}")]')
-    lines.append(f"    {prev} --> term")
-    if cheapest in step_fids:
+
+    term_label = _terminal_label(ap, assets)
+    technique = ap.get("attack_technique")
+    if isinstance(technique, dict) and technique.get("id"):
+        t = f"technique: {_label_text(technique.get('id'), 16)}"
+        if technique.get("name"):
+            t += " " + _label_text(technique["name"], None)
+        term_label += "<br/>" + t
+    chain_rating = ap.get("risk_rating")
+    if isinstance(chain_rating, str) and chain_rating:
+        term_label += f"<br/>chain rating: {_label_text(chain_rating, 12)}"
+    deployed = ap.get("default_deployed")
+    flag = "yes" if deployed is True else "no" if deployed is False else "unknown"
+    term_label += f"<br/>default deployment: {flag}"
+    lines.append(f'    term[("{term_label}")]')
+
+    # The edge into the terminal is the traversal that lands at the
+    # destination: prefer annotated edges landing on the terminal asset's
+    # stored_in[] nodes; fall back to the last step's own annotation.
+    step_fid_list = [f for f in step_fids if f]
+    t_edges = [
+        e for e in all_edges
+        if e.get("to") in terminal_nodes
+        and step_fid_set & set(e.get("finding_ids") or [])
+    ]
+    if t_edges:
+        t_tag = _tag_for_edges(t_edges, control_status)
+        t_fids = sorted(
+            {f for e in t_edges for f in (e.get("finding_ids") or [])
+             if f in step_fid_set}
+        )
+    elif step_fid_list:
+        last = step_fid_list[-1]
+        t_tag = _tag_for_edges(fid_edges.get(last, []), control_status)
+        t_fids = [last]
+    else:
+        t_tag, t_fids = "UNVER", []
+    edges.append((prev, "term", _traversal_label(t_tag, t_fids), t_tag))
+
+    for src, dst, label, _tag in edges:
+        lines.append(f'    {src} -->|"{label}"| {dst}')
+    for idx, (_src, _dst, _label, tag) in enumerate(edges):
+        lines.append(f"    linkStyle {idx} {grammar.edge_link_style(tag)}")
+    for nid in detected_nids:
+        lines.append(f"    class {nid} detection")
+    if cheapest in step_fid_set:
         lines.append("    classDef cheapest stroke:#b45309,stroke-width:3px")
+    if detected_nids:
+        lines.append("    classDef detection stroke:#0969da,stroke-width:2px")
     return lines
+
+
+def _block_extras(ap: dict) -> list[str]:
+    """Markdown lines rendered inside the marked block after the caption --
+    the detection description (the point is marked on its step node; the
+    prose names what to watch) when the record carries it."""
+    detection = ap.get("detection")
+    if isinstance(detection, dict) and isinstance(detection.get("description"), str) \
+            and detection["description"].strip():
+        return [f"*Detection: {detection['description'].strip()}*"]
+    return []
 
 
 def _strip_marked(lines: list[str]) -> list[str]:
@@ -164,7 +323,7 @@ def _strip_marked(lines: list[str]) -> list[str]:
     return out
 
 
-def _inject(lines: list[str], apid: str, diagram: list[str]) -> tuple[list[str], bool]:
+def _inject(lines: list[str], apid: str, diagram: list[str], extras: list[str]) -> tuple[list[str], bool]:
     """Insert the marked diagram block directly under `#### AP-<id>`."""
     for idx, line in enumerate(lines):
         m = _HEADING.match(line)
@@ -177,7 +336,9 @@ def _inject(lines: list[str], apid: str, diagram: list[str]) -> tuple[list[str],
             *diagram,
             "```",
             "",
+            *_legend_lines(),
             f"*Covers: {apid}*",
+            *extras,
             MARK_CLOSE,
             "",
         ]
@@ -189,7 +350,7 @@ def splice_report(
     report_lines: list[str],
     attack_paths: list[dict],
     titles: dict[str, str],
-    assets: dict,
+    graph: dict | None,
 ) -> tuple[list[str], list[str]]:
     """Strip stale injected blocks, then splice a diagram under every
     confirmed path's `#### AP-<id>` heading. Returns the new lines plus the
@@ -203,7 +364,9 @@ def splice_report(
         apid = ap.get("id")
         if not (isinstance(apid, str) and _AP_ID.match(apid)):
             continue
-        lines, ok = _inject(lines, apid, render_diagram(ap, titles, assets))
+        lines, ok = _inject(
+            lines, apid, render_diagram(ap, titles, graph), _block_extras(ap)
+        )
         if not ok:
             missing.append(apid)
     return lines, missing
@@ -213,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--report", required=True, help="assembled report to rewrite in place")
     ap.add_argument("--findings", required=True, help="findings.json holding attack_paths[]")
-    ap.add_argument("--arch-graph", default=None, help="arch-graph.json for terminal asset names")
+    ap.add_argument("--arch-graph", default=None, help="arch-graph.json for asset names and edge annotations")
     args = ap.parse_args(argv)
 
     report_path = Path(args.report).expanduser().resolve()
@@ -231,20 +394,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[render_attack_paths] findings.json unreadable: {exc}", file=sys.stderr)
         return 2
 
-    assets: dict = {}
+    graph: dict = {}
     if args.arch_graph:
         ag_path = Path(args.arch_graph).expanduser().resolve()
         if ag_path.is_file():
             try:
-                graph = json.loads(ag_path.read_text(encoding="utf-8"))
+                loaded = json.loads(ag_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 print(f"[render_attack_paths] arch-graph unreadable: {exc}", file=sys.stderr)
             else:
-                assets = {
-                    a["id"]: a
-                    for a in (graph.get("assets") or [])
-                    if isinstance(a, dict) and a.get("id")
-                }
+                if isinstance(loaded, dict):
+                    graph = loaded
 
     attack_paths = [
         entry for entry in (findings.get("attack_paths") or [])
@@ -258,7 +418,7 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     text = report_path.read_text(encoding="utf-8")
-    lines, missing = splice_report(text.split("\n"), attack_paths, titles, assets)
+    lines, missing = splice_report(text.split("\n"), attack_paths, titles, graph)
     report_path.write_text("\n".join(lines), encoding="utf-8")
 
     if missing:
