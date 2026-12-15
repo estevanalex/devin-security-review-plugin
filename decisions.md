@@ -1701,7 +1701,49 @@ inferred-findings count (from the register's `inferred` flags, manifest
 authored-count drift class under the same ticket-#71 refresh-anchor
 discipline.
 
-### 46. Spec #87 defect remediation — signal dispositions merged, flow ids pinned at the task file (ticket #93)
+### 46. Discovery contracts canonicalized at the post-discovery gate — spec #87 (ticket #91)
+
+Run `b768cb84` showed three discovery-contract defect classes surfacing only
+at the final `validate_report.py` gate — after the whole pipeline ran, with
+no retry left (D7/D8/D9/D14/D6-inventory). Ticket #91 moved them to the
+nearest retry-capable gate, `verify_manifest.py` (the post-discovery
+verification `sec_review.py` already runs), and canonicalized the two table
+contracts the validator was already demanding:
+
+- **Canonical columns.** Inventory is
+  `| Component | Surface | Type and Technology | Evidence |` and the tenancy
+  negative test is `| Data Store | Isolation Mechanism | Negative Test Result | Finding |`
+  (renamed from `Tenant Isolation Result` to match the validator's demanded
+  cell). Updated everywhere the contract is stated: `discovery-subagent.md`
+  rules 3/13, `report-template.md`, `tenancy-isolation-patterns.md`,
+  `skills/discovery/SKILL.md`, and `link_tenancy_findings.py`'s `TABLE_HEADER`
+  (it regex-matches the header verbatim, so the rename had to land there too).
+  The validator's own stale error strings are a separate ticket's scope.
+- **Candidate schema at intake.** `security_finding_candidates[].confidence`
+  is pinned to the taxonomy enum (`confirmed`/`inferred`/`needs_verification` —
+  a serialized `'None'` or a repo-facts signal label such as `'candidate'` is
+  rejected; the two vocabularies are documented as distinct) and every
+  unpromoted candidate must carry `question_to_verify` — both are errors at
+  this gate, not report-time warnings.
+- **Section shape + mechanical repair.** `verify_manifest.py` checks required
+  headings and contract table headers in `discovery-summary.md` and its
+  companion `dfd-summary.md` (located by convention next to `--section`),
+  repairs non-ASCII inside ```mermaid fences in place (`render_attack_paths`'s
+  `_ASCII_MAP` + NFKD fold), and inserts a `### Micro-Frontend / Shared Runtime
+  Flows` contract stub at the canonical position when `repo-facts.json` carries
+  MFE/shared-runtime signals. Every failure lands in `errors` (exit 1) and sets
+  `contract_failure: true`; the redrive wiring (one discovery re-drive, then
+  Outstanding QA Defects) is the driver's ticket.
+- **Public publishing surfaces are assets (D6).** A `component`/`deployable`
+  node that is the target of a `deploy`/`write` edge carrying public-class
+  data gets a fallback public-content asset in `identify_assets.py`, and a
+  declared asset's `stored_in` may now anchor to `component`/`deployable`
+  nodes — so a confirmed chain terminating on a Pages/docs/SaaS-hosted
+  surface has a `terminal_asset_id` to bind. Discovery rule 3a instructs
+  proposing the asset explicitly regardless; the script fallback is the
+  safety net.
+
+### 47. Spec #87 defect remediation — signal dispositions merged, flow ids pinned at the task file (ticket #93)
 
 Three contract unifications from the same run-b768cb84 defect set:
 

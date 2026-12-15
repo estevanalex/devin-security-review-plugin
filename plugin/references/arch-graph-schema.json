@@ -168,7 +168,7 @@
           "owner": { "type": ["string", "null"] },
           "stored_in": {
             "type": "array",
-            "description": "IDs of data_store nodes that hold this asset.",
+            "description": "IDs of the nodes that hold this asset -- data_store nodes for data assets; a component/deployable/external_service node when the asset is content a public publishing surface (Pages/docs/SaaS-hosted site) serves.",
             "items": { "type": "string" }
           },
           "regulated_by": {

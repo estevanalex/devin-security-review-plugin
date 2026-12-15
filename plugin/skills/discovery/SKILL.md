@@ -132,7 +132,11 @@ read every candidate in all six categories.
 contexts, shared libraries, frontend shells, standalone tools, data stores,
 infrastructure, CI/CD). Fixed columns:
 
-`| Component | Type and Technology | Evidence |`
+`| Component | Surface | Type and Technology | Evidence |`
+
+`Surface` is the component's exposed surface — how a caller or the runtime
+reaches it (`public HTTP API`, `webhook endpoint`, `message consumer`,
+`packaged library`, `CI pipeline job`, `static site`) — one short phrase.
 
 The table is the content of this section — do not put a prose paragraph in
 front of it that restates the same facts row by row.
@@ -340,7 +344,7 @@ Either cite at least one unscoped access path per data store, or state explicitl
 that none was found **and list what you checked**. Silence is a compliance failure.
 
 **Report the result as a table, one row per data store**, fixed columns
-`| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |` — not a
+`| Data Store | Isolation Mechanism | Negative Test Result | Finding |` — not a
 bold-paragraph block per store; with several data stores that reads as
 repetitive and buries the one store with an actual problem. Leave `Finding` as
 `—` on every row: you write this before Threat Model has run, so no finding ID
@@ -371,6 +375,15 @@ graph node IDs; every proposed asset needs `evidence`, `worst_case`, `data_class
 and `name`. Default source is `declared_only`. Never set `criticality` on a
 proposed asset — it is human-declared via `context.json` only, not something
 Discovery infers.
+
+Public publishing surfaces are assets too: where the repository publishes or
+serves public content (a docs/Pages/static site, or content handed to a
+SaaS-hosted surface), propose an `assets` entry with
+`data_classes: ["public / non-sensitive"]` anchored (`stored_in`) to the
+surface's `component`/`deployable` node — `stored_in` is not limited to data
+stores — and propose a graph node via `graph_additions` when the host has
+none. A public surface with no asset leaves a confirmed attack path ending
+there nothing to bind as `terminal_asset_id`.
 
 ### 7. Security-control deep sweep (enrichment)
 

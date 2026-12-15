@@ -80,8 +80,11 @@ subsection entirely on non-diff runs. -->
 <!-- One row per distinct component from Discovery's components[] array
 (services, bounded contexts, shared libraries, frontend shells, standalone
 tools, data stores, infrastructure, CI/CD). Fixed column order:
-| Component | Type and Technology | Evidence |
-Not free-text paragraphs -- see agents/discovery-subagent.md rule 13 and
+| Component | Surface | Type and Technology | Evidence |
+`Surface` is the component's exposed surface -- how a caller or the runtime
+reaches it (public HTTP API, webhook endpoint, message consumer, packaged
+library, CI pipeline job, static site). Not free-text paragraphs -- see
+agents/discovery-subagent.md rule 13 and
 the contract. Test-only components (test_only/is_test) are excluded from the
 table -- state their count in one line beneath it instead. Components
 sharing identical type and technology (e.g. a large family of generated
@@ -110,7 +113,7 @@ agents/discovery-subagent.md Step 1 and the contract. -->
 ### Tenancy Model
 <!-- Model statement, then the mandatory negative test as a table,
 one row per data store, fixed column order:
-| Data Store | Isolation Mechanism | Tenant Isolation Result | Finding |
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
 Not a bold-paragraph block per store -- see
 references/discovery/tenancy-isolation-patterns.md Step 3. Discovery leaves
 Finding as "—" on every row (it runs before any finding has an ID);

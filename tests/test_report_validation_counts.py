@@ -61,6 +61,41 @@ def _run(script: str, args: list[str]) -> subprocess.CompletedProcess:
 
 
 # ---------------------------------------------------------------------------
+# Contract-conformant discovery section pair — verify_manifest.py's
+# post-discovery contract checks (spec #87) require these headings/tables.
+# ---------------------------------------------------------------------------
+
+_DISCOVERY_SECTION = """## Architecture Discovery
+
+### Component and Technology Inventory
+
+| Component | Surface | Type and Technology | Evidence |
+|---|---|---|---|
+| API | public HTTP API | FastAPI | `src/main.py:1` |
+
+### Secrets and Credentials
+### Deployment and Configuration Plane
+### High-level Component and Trust-boundary Diagram
+### Layered Technology and Dependency Architecture
+### Tenancy Model
+
+| Data Store | Isolation Mechanism | Negative Test Result | Finding |
+|---|---|---|---|
+| db | tenant_id | none found | — |
+
+### Data Classification and Handling
+### Evidence Log — Architecture Discovery
+"""
+
+_DFD_SECTION = """## Data Flow Diagrams
+
+### Flow Inventory by Category
+### Trust-boundary Assessment
+### Evidence Log — Data Flow Diagrams
+"""
+
+
+# ---------------------------------------------------------------------------
 # 1. repair_text / MOJIBAKE_RE
 # ---------------------------------------------------------------------------
 
@@ -287,7 +322,8 @@ def test_assembly_and_workdir_repair(tmp: Path) -> list[str]:
 def test_verify_manifest_shared_repair(tmp: Path) -> list[str]:
     failures = []
     section = tmp / "discovery-summary.md"
-    section.write_text("## Architecture Discovery\n", encoding="utf-8")
+    section.write_text(_DISCOVERY_SECTION, encoding="utf-8")
+    (tmp / "dfd-summary.md").write_text(_DFD_SECTION, encoding="utf-8")
     manifest_path = tmp / "discovery-manifest.json"
     manifest_path.write_text(json.dumps({
         "section_file": str(section),
