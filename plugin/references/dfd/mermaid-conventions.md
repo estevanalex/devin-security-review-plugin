@@ -248,8 +248,25 @@ prevent. The contract the generator follows (and the QA gate checks):
   No invented relation verbs on edges — sequence plus the classified
   control surface is all the record evidences.
 
+The section also opens with the **combined attack graph** — one
+`flowchart LR` union of every confirmed chain, marked
+`<!-- attack-graph-diagram -->` … `<!-- /attack-graph-diagram -->`,
+injected under the `### Attack Paths` heading by
+`render_attack_graph.py`. Its contract:
+
+- Nodes deduplicate by finding id — a step shared by N confirmed chains is
+  drawn once and labelled `N paths`, the choke point where one remediation
+  retires several chains. Actors deduplicate by actor id, terminals by
+  asset/data class.
+- Each edge is enabled by the step finding it enters, so it tags the
+  *weakest* control class the graph cites that finding on — the chain
+  walks the least-controlled surface — and keeps `==>` when a citing edge
+  crosses a trust boundary. Uncited findings tag `[UNVER]`.
+
 A confirmed path's diagram failing to appear means its `#### AP-<id>`
-subsection is missing or mis-keyed — fix the heading, not the drawing.
+subsection is missing or mis-keyed — fix the heading, not the drawing. The
+same holds for the combined figure when `### Attack Paths` itself is
+missing.
 
 Precede each diagram with one sentence stating what it shows and, where relevant,
 what it reveals. A reader skimming for risk should not have to reverse-engineer

@@ -531,9 +531,11 @@ exact shape. If nothing was confirmed, state "None identified" -- never
 omit the section.
 
 Do NOT draw Mermaid here. At assembly time, `render_attack_paths.py` injects a
-deterministic `flowchart LR` under each `#### AP-<final-id>` heading, generated
-from `attack_paths[]` alone -- an authored diagram could invent an edge the
-register does not evidence, which is exactly what the generated one exists to
+deterministic `flowchart LR` under each `#### AP-<final-id>` heading, and
+`render_attack_graph.py` splices the combined union figure of all confirmed
+chains directly under the `### Attack Paths` heading -- both generated from
+`attack_paths[]` alone, so an authored diagram could invent an edge the
+register does not evidence, which is exactly what the generated ones exist to
 prevent. The `#### AP-<id>` heading form is the splice point: keep it exact. -->
 
 ### Blast Radius

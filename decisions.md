@@ -2080,7 +2080,6 @@ The `render_dfd.py` half of the grammar work (spec items 6+7), three parts:
   stays as Discovery's preview input (prose counts); the DFD `diagrams`
   manifest count is unaffected because the splice lands in the
   Architecture Discovery section, not the DFD section.
-
 ### 57. Spec #88 Phase 2 — attack-path cards render the new fields under the canonical grammar (ticket #104)
 
 `render_attack_paths.py` draws everything the record evidences — spec
@@ -2131,6 +2130,53 @@ items 8 + the render_attack_paths half of item 7:
   rendering only; `scripts.md`'s `render_attack_paths.py` row, the
   attack-path section of `mermaid-conventions.md`, and OUT-10 carry the
   contract.
+
+### 58. Spec #88 Phase 2 — combined attack graph renderer (ticket #105)
+
+New `render_attack_graph.py` draws the union of every confirmed
+`attack_paths[]` chain as one `flowchart LR`, spliced directly under the
+`### Attack Paths` heading between `attack-graph-diagram` markers --
+`finalize_report.py` invokes it at assembly right after the per-path card
+injector (`render_attack_paths.py`), before masking. The same fail-soft
+contract: draw what it can, note what it could not, leave gating to
+`validate_report.py` (whose `check_attack_path_diagrams` already errors
+when confirmed paths exist but the section is absent, so no new gate was
+added). Judgment calls, all documented in the module docstring:
+
+- **Dedup and choke points.** Actors deduplicate by actor id, step nodes
+  by `steps[].finding_id`, terminals by `terminal_asset_id` (or
+  `terminal_data_class` when the asset id is null). A node on more than
+  one confirmed path carries `<br/>N paths` -- the choke point where one
+  remediation retires several chains. Transitions deduplicate on
+  `(from, to)`; a single confirmed path degenerates to the path itself
+  with no count labels.
+- **Edge tags resolve from the graph, weakest-class wins.** A traversal
+  into a step is enabled by that step's finding, so the edge tags the
+  weakest `boundary_class`/`controls[]` status among the arch-graph edges
+  citing it in `finding_ids[]` (absent/disabled > unverified >
+  partial/unpinned > enforced) -- the chain walks the least-controlled
+  surface. The `reach` edge into the terminal is enabled by the last
+  step's finding and tags the same way. Uncited findings -- or a run with
+  no `--arch-graph` -- tag UNVER, the grammar's own default for an
+  unclassified edge. `==>` is kept when a citing edge crosses a trust
+  boundary.
+- **No numbered zones.** The grammar's "numbered zones where meaningful"
+  does not apply: union-graph nodes are register entities (actors,
+  findings, assets), not zone-bearing graph nodes -- a `Z<n>` frame would
+  invent structure the evidence does not carry. The canonical legend
+  still renders verbatim, plus a second line explaining the `N paths` and
+  cheapest-break notation.
+- **Shared machinery, no private dialect.** `mermaid_grammar` supplies
+  `label_text`, `edge_control_class`/`edge_tag`/`edge_link_style`/
+  `edge_label`, `control_status_map` and `legend_lines`; the terminal
+  label reuses `render_attack_paths._terminal_label` (including the
+  `no graph asset` disclosure) and node-id sanitization reuses
+  `render_dfd.sanitise_id`. The `:::cheapest` class from the per-path
+  cards is kept on any chain's `cheapest_break.step_finding_id`.
+
+OUT-10 updated (the section now opens with the combined figure);
+report-template.md, mermaid-conventions.md, the threat-model-qa
+profile/SKILL and the report-qa checklist were kept in sync.
 
 ## Open Items
 

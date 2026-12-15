@@ -168,7 +168,9 @@ steps citing finding IDs, terminal asset (or terminal data class, when no
 arch-graph.json asset models the destination), blast radius, cheapest
 break, and the card fields the chain record carries -- preconditions,
 attack technique, per-step and chain rating, detection point, and the
-mechanically-derived default-deployment flag. Confirmed paths are
+mechanically-derived default-deployment flag. The section also opens with
+the combined attack graph -- the union of every confirmed chain, injected
+under this heading by render_attack_graph.py at assembly. Confirmed paths are
 identified by the threat-model QA subagent while
 correlating findings against the code -- there is no deterministic
 candidate walk (retired; see decisions.md). A run with zero confirmed
@@ -424,9 +426,13 @@ resolved, "no deployment signal" when it did not.
 Each `#### AP-<id>` subsection gets a `flowchart LR` diagram of its chain,
 injected under the heading at assembly time by `render_attack_paths.py` —
 the drawing is generated from `attack_paths[]` so every node and edge stays
-inside the register's evidence. Do not author Mermaid in this section, and
-keep the `#### AP-<id>` heading exactly in that form: the injector and the
-QA gate both key on it.
+inside the register's evidence. The section itself opens with the combined
+attack graph — one `flowchart LR` union of every confirmed chain (nodes
+deduplicated by finding id, choke points carrying their path count),
+injected under the `### Attack Paths` heading by `render_attack_graph.py`
+between `attack-graph-diagram` markers. Do not author Mermaid in this
+section, and keep the `#### AP-<id>` heading exactly in that form: the
+injector and the QA gate both key on it.
 
 ```markdown
 #### AP-3a7c02f19b — ci_principal to Financial Data Store
