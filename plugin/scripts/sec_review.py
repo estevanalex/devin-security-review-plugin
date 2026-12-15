@@ -1801,6 +1801,7 @@ def compute_action(state: dict) -> dict:
         args = ["--report", str(report_path),
                 "--findings", str(O / "findings.json"), "--repo", R,
                 "--repo-facts", str(facts),
+                "--repo-index", str(index),
                 "--discovery-manifest", str(disc_manifest),
                 "--threat-model-manifest", str(tm_manifest),
                 "--findings-delta", str(findings_delta),

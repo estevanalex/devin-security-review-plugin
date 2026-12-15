@@ -2178,6 +2178,59 @@ OUT-10 updated (the section now opens with the combined figure);
 report-template.md, mermaid-conventions.md, the threat-model-qa
 profile/SKILL and the report-qa checklist were kept in sync.
 
+### 59. Spec #88 Phase 3 — rendered-edge consistency + claim gates in the validator (ticket #106)
+
+Phase 3 closes spec #88's deterministic-gate scope inside
+`validate_report.py` rather than new scripts — the gates are report
+checks, so they live where the other checks do. Three pieces:
+
+- **Rendered-edge consistency.** `check_rendered_edge_consistency`
+  re-parses every mermaid block inside the deterministic marked figures
+  and replays each figure's projection to compare edge sets both ways.
+  The DFD figure (`arch-graph-diagram`) replays `render_dfd`'s
+  filter+collapse over `--arch-graph` (same exclusion kinds, deployable
+  collapse, test-component exclusion the splice used); each
+  `attack-path-diagram:AP-<id>` card replays the chain's
+  `actor -> s1 -> ... -> term` traversal from `findings.json`; the
+  `attack-graph-diagram` union replays
+  `render_attack_graph.build_union`'s transition set. A phantom drawn
+  edge or a projection edge that never rendered is an error — the
+  deterministic figures can no longer drift from the register/graph they
+  claim to depict. Node *ids* are compared, not labels: the renderers
+  own label wording, the gate owns topology.
+- **Claim gates on the keyed extractors (ticket #101 signals).**
+  `check_fact_claim_gates` scans report prose for container-runtime and
+  proxy-header claims and adjudicates them against `repo-facts.json`:
+  a runs-as-root / no-USER-directive claim about a container file
+  absent from `dockerfiles_missing_user` (the file declares a final-stage
+  USER — the claim is wrong) errors, as does a non-root claim about a
+  file the extractor listed; a does-not-handle-proxy-headers claim about
+  a file anchored by a `proxy_header_signals` `file:line` key errors,
+  while a handles-proxy-headers claim with no matching signal warns —
+  the bounded scan is presence-only, so absence of signal is never
+  treated as proof of absence. Container-file coverage derives from
+  `--repo-index` `categories.container_files` union `files[]` — the
+  category view is SAMPLE_SIZE-capped, so `files[]` is the recovery
+  source and a missing `--repo-index` degrades the gate to a warning.
+  `--repo-index` is a new validator arg wired through both invokers
+  (`sec_review.py` Step 6, `finalize_report.py`'s `validate_cmd`).
+- **Mermaid structural lint.** `check_mermaid` grew beyond the prior
+  fence/diagram checks: unrecognised or empty diagram blocks and
+  `linkStyle` indices out of range for the block's edge count error;
+  `sequenceDiagram` with 3+ messages and no `autonumber` warns; and
+  non-ASCII lines are counted per block — an error inside the
+  deterministic marked figures (a sanitizer regression there is a
+  defect) but only a warning on authored prose-diagram blocks. Per spec:
+  lint accepts, never rewrites; non-ASCII is reported, not repaired;
+  zero new required artifacts.
+
+Dev harness `tests/test_mermaid_render.py` renders report-extracted
+mermaid blocks through `npx @mermaid-js/mermaid-cli` when available and
+skips cleanly without npx/network — a render check for developers, not
+a gate. OUT-17's enumeration gained the two gate families;
+`plugin/docs/scripts.md` documents `--repo-index` and the new checks.
+Deferred (not built): route-liveness (410) gates and RBAC-map gates.
+
 ## Open Items
 
 None.
