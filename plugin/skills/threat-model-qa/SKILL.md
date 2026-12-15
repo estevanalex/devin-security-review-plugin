@@ -155,7 +155,8 @@ consolidated Threat Model section and findings register.
    section, `### Controls Observed`, a `### Attack Paths` subsection (confirmed
    chains under `#### AP-<id>` headings, or an explicit "None identified" — no
    authored Mermaid: `render_attack_paths.py` injects each chain's diagram
-   under its heading at assembly time),
+   under its heading at assembly time, and `render_attack_graph.py` splices
+   the combined union figure under the section heading),
    `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
    and `Actor` columns, `Finding` rendered as the bare `**title**` and a
    separate `Narrative` column carrying `description`, followed by the actor

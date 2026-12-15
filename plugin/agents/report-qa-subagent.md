@@ -178,6 +178,12 @@ Work through every item and report against each.
   `finalize_report.py`; an authored or unmarked Mermaid block under that
   heading is a defect — the section's diagram is the render, never a
   hand-drawn substitute.
+- `## Threat Model` — `### Attack Paths` carries, when the register confirms
+  paths, the deterministic combined attack graph (marked
+  `<!-- attack-graph-diagram -->` … `<!-- /attack-graph-diagram -->`) spliced
+  under the heading by `finalize_report.py`, plus the per-path marked
+  `attack-path-diagram` blocks under each `#### AP-<id>`; authored or
+  unmarked Mermaid in that section is a defect for the same reason.
 - `## Data Flow Diagrams` — every `### * Flows` subsection that documents a
   flow embeds at least one Mermaid diagram covering its documented flows,
   immediately after the annotation block, each followed by a `*Covers: F<n>…*`

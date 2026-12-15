@@ -1398,6 +1398,20 @@ def main(argv: list[str] | None = None) -> int:
         ap_cmd += ["--arch-graph", str(arch_graph)]
     _run(ap_cmd, "render_attack_paths")
 
+    # 7a0b. Splice the combined attack graph — the union of every confirmed
+    # chain, nodes deduplicated by finding id with choke-point path counts —
+    # directly under the `### Attack Paths` heading, ahead of the per-path
+    # cards (ticket #105). Same inputs and fail-soft contract as the card
+    # renderer: a missing heading is left for the QA gate, not hidden.
+    ag_cmd = [
+        sys.executable, str(scripts / "render_attack_graph.py"),
+        "--report", str(report_path),
+        "--findings", str(findings_out if findings_out.is_file() else findings),
+    ]
+    if arch_graph.is_file():
+        ag_cmd += ["--arch-graph", str(arch_graph)]
+    _run(ag_cmd, "render_attack_graph")
+
     # 7a1. Splice the deterministic trust-boundary diagram under the
     # '### High-level Component and Trust-boundary Diagram' heading of the
     # Architecture Discovery section. The graph is re-rendered at assembly
