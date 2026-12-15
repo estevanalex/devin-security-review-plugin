@@ -629,7 +629,7 @@ def _reconcile_register_cells(section_path: Path, findings_path: Path) -> int:
         f = by_id.get(m.group(1))
         if not f:
             continue
-        cells = _split_row(line)
+        cells = report_integrity.split_md_row(line)
         if len(cells) < 14:
             continue
         cells = [c.strip() for c in cells]

@@ -9,6 +9,13 @@ Reads `<work_dir>/component-groups.json` and checks that every group has a
 non-empty `threat-model-summary.md`, `threat-model-manifest.json`, and
 `findings.json` under `<work_dir>/threat-groups/<name>/`.
 
+Manifest keys derivable from the group-dir convention are backfilled and
+rewritten with a stderr warning rather than failing -- `section_file`,
+`manifest_file`, and `findings_file` are fixed by the layout, and
+`findings_total` derives from `findings.json`'s list length once the file
+parses. A required key that is still missing after the derivable fills
+(e.g. `findings_total` with no parseable findings list) fails closed.
+
 When aggregation has run, also verifies that `findings-aggregated.json`
 contains every per-group finding without deduplication or content loss (a
 finding-count reconciliation, not a Markdown-heading search).
@@ -370,11 +377,6 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                 manifest = None
 
         if isinstance(manifest, dict):
-            for key in ("section_file", "manifest_file", "findings_file", "findings_total"):
-                if key not in manifest or manifest.get(key) is None or (key != "findings_total" and not manifest.get(key)):
-                    result["ok"] = False
-                    result["manifest_errors"].append(f"{manifest_path} missing '{key}'")
-
             # flow_checks[] / sweep_disposition[] shape checks -- warn-level:
             # absence is honest (older runs), malformed rows are the defect.
             flow_checks = manifest.get("flow_checks")
@@ -423,6 +425,46 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                     result["ok"] = False
                     result["findings_errors"].append(f"cannot parse {findings_path}: {exc}")
 
+            # Backfill required keys whose values the group-dir convention
+            # makes derivable -- the same safety-net pattern as the
+            # candidates_processed reconcile below, not a loosening of the
+            # contract (subagents still emit every field). The three file
+            # paths are fixed by the threat-groups/<name>/ layout;
+            # findings_total derives from findings.json's list length once
+            # the file parses. Anything still missing after the derivable
+            # fills is genuinely non-derivable and fails closed below.
+            backfilled: list[str] = []
+            for key, value in (
+                    ("section_file", str(summary_path)),
+                    ("manifest_file", str(manifest_path)),
+                    ("findings_file", str(findings_path))):
+                if not manifest.get(key):
+                    manifest[key] = value
+                    backfilled.append(key)
+            if manifest.get("findings_total") is None \
+                    and isinstance(findings, list):
+                manifest["findings_total"] = len(findings)
+                backfilled.append("findings_total")
+            if backfilled:
+                print(f"[verify_threat_groups] {manifest_path}: backfilled "
+                      f"missing {', '.join(backfilled)} from the "
+                      "threat-groups/<name>/ convention", file=sys.stderr)
+                result["repaired"].append(
+                    f"{manifest_path}: backfilled {', '.join(backfilled)}")
+                try:
+                    manifest_path.write_text(
+                        json.dumps(manifest, indent=2) + "\n",
+                        encoding="utf-8")
+                except OSError as exc:
+                    result["ok"] = False
+                    result["manifest_errors"].append(
+                        f"cannot rewrite {manifest_path}: {exc}")
+
+            for key in ("section_file", "manifest_file", "findings_file", "findings_total"):
+                if key not in manifest or manifest.get(key) is None or (key != "findings_total" and not manifest.get(key)):
+                    result["ok"] = False
+                    result["manifest_errors"].append(f"{manifest_path} missing '{key}'")
+
             # candidates_processed is subagent-counted and drifts; reconcile
             # it deterministically from the parts (confirmed + rejected +
             # unverified) so downstream aggregation never sees a split sum.
@@ -442,6 +484,7 @@ def verify(work_dir: Path, merged_section: Path | None) -> dict:
                             json.dumps(manifest, indent=2) + "\n",
                             encoding="utf-8")
                     except OSError as exc:
+                        result["ok"] = False
                         result["manifest_errors"].append(
                             f"cannot rewrite {manifest_path}: {exc}")
 

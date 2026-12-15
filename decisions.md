@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.7.0`.
+- **Current version:** `0.10.1`.
 
 ## Decisions Taken
 
@@ -58,12 +58,22 @@ context while preserving least-privilege on paper. `verify_manifest.py
 
 **Deterministic spine; models own judgment.** Scripts perform every
 mechanical check and every repair that can be proven: `verify_threat_groups.py`
-backfills `reachable_by` from `graph-annotations.json` actors and rebuilds
-empty register tables from `findings.json`; in `--merged-section` mode it
-checks the consolidated register, not frozen group artifacts.
+backfills `reachable_by` from `graph-annotations.json` actors, rebuilds
+empty register tables from `findings.json`, and backfills manifest keys
+fixed by the `threat-groups/<name>/` layout (`section_file`,
+`manifest_file`, `findings_file`, and `findings_total` once
+`findings.json` parses) — a live run once exited 1 on a missing
+`manifest_file` the verifier could derive itself; in `--merged-section`
+mode it checks the consolidated register, not frozen group artifacts.
 `link_tenancy_findings.py` matches summary rows to manifest entries by
 `data_store` name (index-matching silently mis-assigns when the subagent's
-table and manifest drift). `validate_report.py` exits 0 on warnings-only,
+table and manifest drift). `repair_citations.py` runs twice: on the
+pre-delta `findings.json`, and again in place on `findings-delta.json`
+after `findings_state.py` (and after its triage rerun) — the delta merge
+carries prior findings' prose verbatim (carried-forward `findings[]` on
+diff runs, plus `resolved_findings[]`, which the script also repairs), so
+stale basenames and ambiguous citations would otherwise ship forever.
+`validate_report.py` exits 0 on warnings-only,
 tolerates `path:#key` citation shapes, and uses an escape/code-span-aware
 cell splitter that `finalize_report.py` shares when normalizing table rows
 to header width. `qa_consolidate_findings.py` nulls dangling
@@ -1570,6 +1580,47 @@ both `finalize_report._reconcile_trust_boundary_header` and
 `verify_manifest._repair_mojibake` delegates to `repair_jsonable`, which
 now collects per-path change descriptions instead of the manifest
 verifier keeping a second copy.
+
+### 42. Spec #76 hotfix ships as one patch bump — v0.10.1
+
+A live 0.10.0 run crashed at `assemble` on an orphaned `_split_row` call
+and surfaced three anomalies; the spec landed as four tickets on
+`integration/spec-76-finalize-hotfix` and ships as a single patch bump,
+mirroring the spec-67 convention — bugfixes and coverage only, no
+contract or schema changes, so `findings.json` stays at `3.0` and the
+requirements doc needs no `OUT-*` edit. The manifest, every `SKILL.md`
+version field, `plugin/README.md`, the requirements `Status:` line, and
+the `CHANGELOG.md` entry moved together to `0.10.1`; the stale
+"Current version" in this file's Scope header was corrected in the same
+pass.
+
+Mechanism records for the four fixes live where the changed behavior is
+documented rather than in a new entry each: the derivable-manifest-key
+backfill and the post-delta `repair_citations` pass extend the
+"deterministic spine" paragraph in §1, and the register-cell reconcile
+is covered by the shared-splitter sentence there plus §41's row-splitter
+convergence — the delta merge carries prior findings' prose verbatim, so a
+second in-place pass over `findings-delta.json` (run after
+`findings_state.py` and after its triage rerun) is the only point where
+carried-forward `findings[]` and `resolved_findings[]` citations can be
+repaired before assembly.
+
+**Unbound names are a validator check, not a test.** The `_split_row`
+`NameError` shipped green because no layer detected a module-scope name
+referenced but never bound — unit tests exercise code paths, not the
+module's name table. `tools/unbound_names.py` (dev-only, like every
+`tools/` script) closes that gap statically: `symtable` resolves which
+scope each identifier binds to and an AST pass computes the real
+module-binding set, correcting symtable's top-level generosity (bare
+`x: T` annotations and `del` targets do not bind; comprehension targets
+bind the comprehension; walrus targets inside comprehensions bind the
+containing scope; `global X` writes bind module scope; `from sibling
+import *` resolves against the scripts dir). `if TYPE_CHECKING:` bodies
+and interpreter-injected dunders are excluded, builtins come from
+`dir(builtins)`, and nothing in the scanned source executes. The
+validator runs it per `plugin/scripts/*.py` file as a failing check —
+the crash-site class of bug now fails at validation time, not in a live
+run.
 
 ## Open Items
 
