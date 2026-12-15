@@ -445,8 +445,10 @@ if you have not already loaded it, then read "{work_dir}/discovery-task.json". R
 "{plugin_root}/scripts/scout_repo.py" with --repo and --work-dir from the task file if
 "{work_dir}/repo-index.json" or "{work_dir}/repo-facts.json" is missing, then read both.
 If `arch_graph_diagram_path` is set and exists, read its node/edge counts for the
-prose under "### High-level Component and Trust-boundary Diagram" — do not embed
-its Mermaid block. If `history_secrets_path` is
+prose under "### High-level Component and Trust-boundary Diagram" — the
+deterministic render IS that section's diagram (re-rendered from the post-merge
+graph and spliced at assembly); do not embed its Mermaid block and do not draw a
+substitute — enrich `graph_additions` instead. If `history_secrets_path` is
 set and exists, read it as additional seed evidence for "### Secrets and Credential
 Material".
 Follow the profile instructions for both parts of the job: write

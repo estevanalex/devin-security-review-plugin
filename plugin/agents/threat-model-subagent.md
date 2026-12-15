@@ -526,7 +526,11 @@ Mandatory sidecar output. Read the scoped architecture graph and identify:
   both resolve to graph nodes may introduce a new edge; one whose endpoints
   do not resolve is dropped. Every entry must carry at least one `evidence`
   citation — an evidence-less edge annotation is rejected as an assertion,
-  and so is a `boundary_class` or `kind` outside the schema enum.
+  and so is a `boundary_class` or `kind` outside the schema enum. These
+  annotations are what the shipped trust-boundary diagram renders: the
+  deterministic render tags every edge `[OK|PART|UNVER|ABSENT]` from the
+  `boundary_class`/`control` status you write and prints the `finding_ids`
+  on non-OK edges — an edge you never classify ships as `[UNVER]`.
 
 Write them in the shape expected by `references/arch-graph-schema.json`'s
 `controls[]`, `actors[]` and `edges[]`:

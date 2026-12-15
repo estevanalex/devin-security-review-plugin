@@ -40,7 +40,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `work_dir` | The only directory you may write to |
 | `repo_index_path` | `<work_dir>/repo-index.json` produced by `scout_repo.py` |
 | `repo_facts_path` | `<work_dir>/repo-facts.json` with extracted security-relevant facts |
-| `arch_graph_diagram_path` | `<work_dir>/arch-graph-diagram.md` — deterministic Mermaid rendering of `arch-graph.json`, collapsed to one node per `deployable_unit` with test/package nodes excluded, or `null`/absent if `render_dfd.py` did not run. Read its node/edge counts and caption for the prose in Step 4; do not embed its Mermaid block |
+| `arch_graph_diagram_path` | `<work_dir>/arch-graph-diagram.md` — deterministic Mermaid rendering of `arch-graph.json` under the canonical visual grammar (numbered trust zones, control-class edge tags, legend), collapsed to one node per `deployable_unit` with test/package nodes excluded, or `null`/absent if `render_dfd.py` did not run. It is the preview of this section's shipped diagram — read its node/edge counts and caption for the prose in Step 4; do not embed its Mermaid block (it is re-rendered from the post-merge graph and spliced at assembly) |
 | `history_secrets_path` | `<work_dir>/history-secrets.json` — git-history secret scan, or `null`/absent if `scan_history.py` did not run. Additional seed evidence for Step 2 when present |
 | `hygiene_facts_path` | `<work_dir>/hygiene-facts.json` — deterministic deployment/config hygiene signals from `scan_hygiene.py`, or `null`/absent if it did not run. Seed evidence for Step 7's deep sweep when present; its absence is a coverage gap to record, not a clean result |
 | `arch_graph_path` | `<work_dir>/arch-graph.json` — the raw graph, for its node `id`s. Part 2 reads it to propose `graph_additions` |
@@ -302,32 +302,36 @@ searched — an absence claim needs its method.
 
 ### 4. Trust-boundary diagram
 
-If `arch_graph_diagram_path` is present, read it for its node/edge counts and
-its caption's omitted/collapsed counts and reasons — it is mechanically
-rendered from `arch-graph.json` and guaranteed to parse, but it only carries
-the structural skeleton (nodes, workspace/project-reference edges, lockfile
-dependency edges, data-store nodes grouped by `trust_zone`) with no
-enforcement detail and no infrastructure `scout_repo.py` cannot
-deterministically detect (managed queues, object storage, IdPs, third-party
-SaaS). State those counts in one or two sentences of prose under this
-heading — do **not** embed its Mermaid block. A diagram of unannotated boxes
-with no edges, or edges carrying no control information, gives a reader
-nothing to act on, and duplicating it alongside the diagram below only
-competes with the diagram that carries the actual finding.
+This section's diagram is **deterministic, not authored.** `render_dfd.py`
+renders `arch-graph.json` under the canonical visual grammar — every
+deployable/compose-service node with its projected edges, control-class
+edge tags (`[OK|PART|UNVER|ABSENT]`), finding ids on non-OK edges, numbered
+trust zones, and a legend — and `finalize_report.py` re-renders it from the
+post-merge graph and splices it under this heading at assembly. If
+`arch_graph_diagram_path` is present, read it for its node/edge counts and
+its caption's omitted/collapsed counts and reasons, and state them in one
+or two sentences of prose under this heading — do **not** embed its Mermaid
+block and do **not** draw a substitute: a hand-drawn diagram under this
+heading competes with the deterministic figure and can claim an edge the
+graph does not evidence. Your prose may add one or two sentences on what
+the figure reveals (e.g. an `[ABSENT]`/`[PART]` crossing, an egress path,
+an unzoned cluster).
 
-Build and embed a Mermaid diagram as **this section's diagram** — not an
-addition alongside a mechanical one, but the diagram itself — covering: a
-precise trust-zone split where evidence supports one (e.g. distinguishing an
-internet-facing controller from an internal-only one); every data store,
-queue, object store, external API, or IdP this repository's evidence
-establishes; and the boundary crossings between them with their enforcing
-controls (or the absence of one), per the "Trust boundaries" convention in
-`mermaid-conventions.md`. This is the diagram the contract is actually asking
-for. If `arch_graph_diagram_path` is absent or unreadable, hand-draw this
-diagram from evidence exactly the same way: entry points, exit points,
-runtime components, and every trust boundary as a `subgraph` whose title
-**names the enforcing control** — its status changes only where the opening
-prose's node/edge counts come from, not what this section requires.
+The preview you read predates the annotation merges, so its edges mostly
+tag `[UNVER]` and carry no finding ids — the shipped render is produced at
+assembly. The way you make it accurate is upstream, in the manifest's
+`graph_additions` (Part 2, step D9): nodes for infrastructure
+`scout_repo.py` cannot detect (managed queues, object storage, IdPs, API
+gateways, third-party SaaS named only in code or prose), `node_updates` for
+a trust-zone split sharper than scout's coarse `public`/`application`/`data`
+default (e.g. distinguishing an internet-facing entry point from an
+internal-only component), and `edges` carrying `boundary_class`/`control`/
+`crosses_boundary` for every boundary crossing your evidence establishes. A
+boundary that exists in evidence but never reaches `graph_additions` stays
+`[UNVER]` — or invisible — in the shipped figure. If
+`arch_graph_diagram_path` is absent or unreadable, say so in the prose and
+put everything the figure needs into `graph_additions` — still do not
+hand-draw the section's diagram.
 
 Then a boundary table listing, per boundary, the specific technical control and
 its citation — e.g. "API Gateway JWT validation, `middleware/auth.ts:42`". A
@@ -475,8 +479,10 @@ inventory, trust boundaries, data classification, `security_finding_candidates`,
 and the Deployment and Configuration Plane tables — is already in your context:
 do **not** re-read `discovery-summary.md` or re-derive it; build directly on it.
 
-`arch_graph_diagram_path`, when present, is a structural cross-check only —
-read it once for `trust_zone` groupings, never embed it in `dfd-summary.md`.
+`arch_graph_diagram_path`, when present, is the preview of the shipped
+high-level diagram — read it once for `trust_zone` groupings, never embed it
+in `dfd-summary.md` (it is re-rendered and spliced at assembly under the
+Architecture Discovery heading, not here).
 `arch_graph_path` is the raw graph; read it for real node `id`s for step D9.
 
 ### D1. Apply corrections
@@ -548,9 +554,13 @@ finding — name it specifically.
 with its manifest `flow_id` (`**F1 — name.**`), and a Mermaid diagram covering
 it sits inside that flow's `### * Flows` subsection immediately after the
 annotation block — `flowchart LR` for hop chains, `sequenceDiagram` for
-multi-step handshakes — per `mermaid-conventions.md`. One diagram may cover
-several flows sharing a control pattern; every diagram is followed by an
-italic `*Covers: F<n>…*` caption naming the `flow_id`s it draws. The
+multi-step handshakes — per the canonical visual grammar in
+`mermaid-conventions.md`: every edge carries its `[OK|PART|UNVER|ABSENT]`
+control-class tag, trust-zone `subgraph` titles are numbered `Z<n> - <name>`,
+a `sequenceDiagram` of 3+ ordered messages starts with `autonumber`, labels
+are ASCII-only, and the legend line renders under every figure. One diagram
+may cover several flows sharing a control pattern; every diagram is followed
+by an italic `*Covers: F<n>…*` caption naming the `flow_id`s it draws. The
 annotation table is the analysis; the diagram is the deliverable — a flow
 that exists only as text is an unfinished section, not a stylistic choice. A
 category that is genuinely absent states "none found" with its search and

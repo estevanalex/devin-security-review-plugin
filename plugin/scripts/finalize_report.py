@@ -1398,6 +1398,27 @@ def main(argv: list[str] | None = None) -> int:
         ap_cmd += ["--arch-graph", str(arch_graph)]
     _run(ap_cmd, "render_attack_paths")
 
+    # 7a1. Splice the deterministic trust-boundary diagram under the
+    # '### High-level Component and Trust-boundary Diagram' heading of the
+    # Architecture Discovery section. The graph is re-rendered at assembly
+    # so the shipped figure carries the post-merge data (Discovery
+    # graph_additions, threat-model edge annotations/finding_ids) — no
+    # hand-drawn substitute is needed. arch-graph-diagram.md is refreshed
+    # to the same final render. Non-fatal: a missing graph or section
+    # leaves the report for the QA gate to report, not hidden.
+    if arch_graph.is_file():
+        dfd_cmd = [
+            sys.executable, str(scripts / "render_dfd.py"),
+            "--graph", str(arch_graph),
+            "--out", str(work_dir / "arch-graph-diagram.md"),
+            "--title", "Component and Trust-boundary Diagram",
+            "--report", str(report_path),
+        ]
+        _run(dfd_cmd, "render_dfd")
+    else:
+        _err("no arch-graph.json -- the high-level trust-boundary diagram "
+             "cannot be rendered; the section ships without it")
+
     # 7a. Normalize table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
 

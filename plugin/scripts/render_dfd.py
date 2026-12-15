@@ -4,19 +4,65 @@
 Usage
 -----
     render_dfd.py --graph <path-to-arch-graph.json> --out <path-to-output.md> \\
-        [--title "Data Flow Diagram"] [--exclude-kinds package] [--include-all]
+        [--title "Data Flow Diagram"] [--exclude-kinds package] [--include-all] \\
+        [--report <report.md>]
 
 Renders `arch-graph.json` (see `references/arch-graph-schema.json`) into a
-Mermaid `flowchart TD` diagram, grouped into `subgraph` blocks by
-`trust_zone`, so the DFD subagent's diagrams are guaranteed to be
-syntactically valid Mermaid rather than hand-written prose. Boundary-crossing
-edges use a thick arrow (`==>`); edges whose `boundary_class` is `"absent"`
-or `"disabled"` get a `NO CONTROL` marker appended to their label so an
-unprotected boundary crossing is visually obvious.
+Mermaid `flowchart TD` diagram, grouped into numbered `subgraph` blocks by
+`trust_zone`, so the report's high-level trust-boundary diagram is
+guaranteed syntactically valid Mermaid drawn from the graph itself rather
+than hand-written prose.
+
+Visual grammar
+--------------
+Every rendered figure follows the canonical grammar in
+`references/dfd/mermaid-conventions.md`, implemented by the shared
+`mermaid_grammar` module:
+
+- Every edge carries its control class as a `[OK|PART|UNVER|ABSENT]` tag --
+  resolved from `boundary_class`, else the status of the `controls[]` entry
+  the edge's `control` field names, else `unverified` (an edge nobody
+  classified is never silently OK) -- plus a matching `linkStyle`: solid
+  green OK, dashed amber PART, dotted gray UNVER, solid red ABSENT.
+- `finding_ids[]` print on the edge label -- required on every non-OK edge,
+  so the diagram names the finding a reader should look up.
+- Boundary-crossing edges keep the thick `==>` arrow.
+- Trust zones are numbered `Z<n> - <name>` in deterministic sorted order.
+- A legend line renders directly under each figure.
+- All labels are ASCII-only (`mermaid_grammar.label_text`).
+- `kind: "deployable"` nodes marked `default_deployed: false` (compose
+  `replicas: 0` / `profiles:`) carry a `(not deployed by default)` suffix.
+
+Projection diagnostics
+----------------------
+The renderer is a projection over `arch-graph.json`: every node and edge it
+draws corresponds to a graph record, and it warns rather than silently lose
+an edge. Drop accounting is emitted in the stdout JSON summary under
+`edge_diagnostics` and mirrored to stderr as `[render_dfd] WARNING` lines
+when: an edge references a node id absent from the graph (a projection-data
+inconsistency, never a documented exclusion); a runtime-kind edge
+(`http`/`rpc`/`queue`/`read`/`write`/`invoke`/`prompt`/`deploy`) is dropped
+for any reason; or the graph carried edges but the rendered diagram has
+none -- the "181 edges -> 5 nodes, 0 drawn" failure class, now impossible
+without a visible warning.
 
 Node and edge order in the rendered diagram is deterministic (sorted by
 `(trust_zone, id)` for nodes and `(from, to, kind)` for edges) so repeated
 runs against an unchanged graph produce byte-identical output.
+
+Report splicing
+---------------
+With `--report`, the rendered figure (caption + fenced diagram + legend) is
+also spliced into the named report file under the `### High-level Component
+and Trust-boundary Diagram` heading, between
+`<!-- arch-graph-diagram -->` ... `<!-- /arch-graph-diagram -->` markers so
+re-runs replace rather than duplicate -- the same contract
+`render_attack_paths.py` follows for `#### AP-<id>` subsections.
+`finalize_report.py` invokes this mode at assembly time so the shipped
+figure renders the post-merge graph (Discovery `graph_additions` and
+threat-model edge annotations included) and no hand-drawn substitute is
+needed. A report with no matching heading is left untouched with a stderr
+note -- the QA gate reports the gap.
 
 Default node filtering
 -------------------------------------------
@@ -59,23 +105,26 @@ Default deployable collapsing
 ------------------------------
 Every node scout_repo.py's workspace/solution detectors produce for an
 individual project/package carries `deployable_unit`, the id of its
-workspace root (a `.sln`, a workspace-root `package.json`, `go.work`, etc.).
-By default this renderer collapses each such member node into its
-`deployable_unit` root -- the contract asks for "entry points, exit points, and
-runtime infrastructure components," not one box per `.csproj`, and
+deployable-unit node (a compose-service or workspace root). By default this
+renderer collapses each such member node into its `deployable_unit` root --
+the contract asks for "entry points, exit points, and runtime
+infrastructure components," not one box per `.csproj`, and
 `mermaid-conventions.md` caps a readable diagram at ~15 nodes, which a
 192-project solution blows past by an order of magnitude before a single
 data store or trust boundary is added. A collapsed root's label states how
-many member projects were folded into it. Pass `--no-collapse-deployables`
-or `--include-all` to render every project individually (e.g. for the
-"detailed component graph" a report can offer as a drill-down alongside the
-collapsed high-level diagram).
+many member projects were folded into it, and member edges are projected
+onto the root (self-loops and duplicates dropped -- counted, never silent).
+Pass `--no-collapse-deployables` or `--include-all` to render every project
+individually (e.g. for the "detailed component graph" a report can offer as
+a drill-down alongside the collapsed high-level diagram).
 
 Exit codes
 ----------
-    0   success; Markdown written to --out and a JSON summary printed to stdout
+    0   success; Markdown written to --out (and --report spliced, if given)
+        and a JSON summary printed to stdout
     2   hard failure: --graph is missing/unreadable, not valid JSON, or is
-        missing required top-level keys (`nodes`, `edges`)
+        missing required top-level keys (`nodes`, `edges`); or --report is
+        missing/unreadable
 """
 
 import argparse
@@ -84,19 +133,16 @@ import re
 import sys
 from pathlib import Path
 
-REQUIRED_TOP_LEVEL_KEYS = ("nodes", "edges")
+import mermaid_grammar as grammar
 
-# Characters that are Mermaid syntax metacharacters inside `["label"]`.
-_LABEL_STRIP_RE = re.compile(r'["\[\]|]')
+REQUIRED_TOP_LEVEL_KEYS = ("nodes", "edges")
 
 # Anything that isn't alphanumeric becomes an underscore in a node id.
 _ID_SANITISE_RE = re.compile(r"[^0-9A-Za-z]+")
 
-WEAK_BOUNDARY_CLASSES = {"absent", "disabled"}
-
 # Node kinds excluded from the rendered diagram by default -- see the
 # "Default node filtering" note above. `arch-graph.json` itself is untouched;
-# this only scopes what `render_mermaid()` draws.
+# this only scopes what `render_figure()` draws.
 DEFAULT_EXCLUDED_KINDS = frozenset({"package"})
 
 # Synthetic "kind" key used in the excluded-by-kind caption/summary for
@@ -106,10 +152,18 @@ DEFAULT_EXCLUDED_KINDS = frozenset({"package"})
 # they look like tests" rather than lumping them in with `package`.
 TEST_COMPONENT_EXCLUSION_KEY = "test-component"
 
-# Node kinds eligible for `deployable_unit` collapsing -- see "Default
-# deployable collapsing" above. Only kinds scout_repo.py's workspace
-# detectors actually produce with a `deployable_unit` link.
+# Node kinds eligible for test-marker exclusion -- see "Default
+# test-component filtering" above.
 _COLLAPSIBLE_KINDS = frozenset({"component", "deployable"})
+
+# Report-splice markers and the heading the figure lands under -- see
+# "Report splicing" above.
+MARK_OPEN = "<!-- arch-graph-diagram -->"
+MARK_CLOSE = "<!-- /arch-graph-diagram -->"
+_MARK_ANY = re.compile(r"^\s*<!--\s*arch-graph-diagram\s*-->\s*$")
+_HEADING = re.compile(
+    r"^###\s+High-level Component and Trust-boundary Diagram\b"
+)
 
 # Same test-marker vocabulary `scripts/group_components.py`'s
 # `_is_test_component`/`_has_test_marker` use to drop test-only components
@@ -183,11 +237,6 @@ def sanitise_id(raw_id: str) -> str:
     return sanitised
 
 
-def clean_label(text: str) -> str:
-    """Strip Mermaid label metacharacters. No attempt at full escaping."""
-    return _LABEL_STRIP_RE.sub("", text or "")
-
-
 def load_graph(graph_path: Path) -> dict:
     try:
         raw = graph_path.read_text(encoding="utf-8")
@@ -222,8 +271,8 @@ def node_zone_key(node: dict) -> str:
 
 def filter_graph(
     graph: dict, exclude_kinds: frozenset[str], exclude_test_components: bool = False
-) -> tuple[dict, dict[str, int]]:
-    """Return `(filtered_graph, excluded_by_kind)`.
+) -> tuple[dict, dict[str, int], list[dict]]:
+    """Return `(filtered_graph, excluded_by_kind, dropped_edges)`.
 
     Drops every node whose `kind` is in `exclude_kinds`, then -- when
     `exclude_test_components` is set -- also drops any `component`/
@@ -234,13 +283,11 @@ def filter_graph(
     the diagram would otherwise render as a dangling arrow to an ID that was
     never declared). `excluded_by_kind` counts what was removed, per
     kind/reason, so the caller can state it in the diagram's caption rather
-    than filtering silently.
+    than filtering silently; `dropped_edges` lists the edge records that did
+    not survive, so the caller can run the projection diagnostics.
     """
     all_nodes = graph.get("nodes") or []
     all_edges = graph.get("edges") or []
-
-    if not exclude_kinds and not exclude_test_components:
-        return graph, {}
 
     excluded_by_kind: dict[str, int] = {}
     kept_nodes = []
@@ -256,25 +303,33 @@ def filter_graph(
         kept_nodes.append(node)
         kept_ids.add(node.get("id", ""))
 
-    if not excluded_by_kind:
-        return graph, {}
+    # Edges are partitioned even when no node was excluded: an edge naming a
+    # node id absent from the graph is dropped too -- Mermaid would
+    # otherwise auto-declare an unlabeled implicit node, which is exactly
+    # the silent-projection defect the diagnostics exist to surface.
+    kept_edges = []
+    dropped_edges = []
+    for edge in all_edges:
+        if edge.get("from") in kept_ids and edge.get("to") in kept_ids:
+            kept_edges.append(edge)
+        else:
+            dropped_edges.append(edge)
 
-    kept_edges = [
-        edge for edge in all_edges
-        if edge.get("from") in kept_ids and edge.get("to") in kept_ids
-    ]
+    if not excluded_by_kind and not dropped_edges:
+        return graph, {}, []
 
     filtered = dict(graph)
     filtered["nodes"] = kept_nodes
     filtered["edges"] = kept_edges
-    return filtered, excluded_by_kind
+    return filtered, excluded_by_kind, dropped_edges
 
 
-def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int]]:
-    """Collapse `component`/`deployable` nodes into their `deployable_unit` root.
+def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int], dict[str, int]]:
+    """Collapse `component`/`deployable` member nodes into their
+    `deployable_unit` root.
 
     Every member node scout_repo.py's workspace/solution detectors produce
-    carries `deployable_unit`, the id of its workspace root node. This
+    carries `deployable_unit`, the id of its deployable-unit node. This
     drops each such member from the rendered node set and redirects any
     edge that named it to the root instead, deduplicating edges that
     collapse onto the same `(from, to, kind)` triple (e.g. two sibling
@@ -283,11 +338,12 @@ def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int]]:
     edge that collapses into a self-loop (a `project_ref` from the root to
     a member becomes a root-to-root edge once the member disappears).
 
-    Returns `(collapsed_graph, collapse_counts)`, where `collapse_counts`
-    maps a root node id to how many member nodes were folded into it, so
-    the caller can annotate the root's label (`render_mermaid` does this)
-    instead of collapsing silently. A root with no members collapsed into
-    it is absent from `collapse_counts`, not present with a count of zero.
+    Returns `(collapsed_graph, collapse_counts, dropped)`, where
+    `collapse_counts` maps a root node id to how many member nodes were
+    folded into it (a root with no members collapsed into it is absent, not
+    present with a count of zero) and `dropped` counts edges lost to
+    collapsing by reason (`self_loop`, `duplicate`) so the projection
+    diagnostics stay honest.
     """
     nodes = graph.get("nodes") or []
     edges = graph.get("edges") or []
@@ -302,8 +358,9 @@ def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int]]:
             redirect[node_id] = unit
             counts[unit] = counts.get(unit, 0) + 1
 
+    dropped = {"self_loop": 0, "duplicate": 0}
     if not redirect:
-        return graph, {}
+        return graph, {}, dropped
 
     kept_nodes = [n for n in nodes if n.get("id") not in redirect]
 
@@ -313,9 +370,11 @@ def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int]]:
         from_id = redirect.get(edge.get("from"), edge.get("from"))
         to_id = redirect.get(edge.get("to"), edge.get("to"))
         if from_id == to_id:
+            dropped["self_loop"] += 1
             continue
         key = (from_id, to_id, edge.get("kind", ""))
         if key in seen_edges:
+            dropped["duplicate"] += 1
             continue
         seen_edges.add(key)
         collapsed_edge = dict(edge)
@@ -326,18 +385,26 @@ def collapse_deployables(graph: dict) -> tuple[dict, dict[str, int]]:
     collapsed = dict(graph)
     collapsed["nodes"] = kept_nodes
     collapsed["edges"] = kept_edges
-    return collapsed, counts
+    return collapsed, counts, dropped
 
 
-def render_mermaid(
+def render_figure(
     graph: dict,
-    title: str,
     excluded_by_kind: dict[str, int] | None = None,
     collapse_counts: dict[str, int] | None = None,
-) -> tuple[str, int, int, int]:
+    drop_counts: dict[str, int] | None = None,
+) -> tuple[list[str], int, int, int]:
+    """Return `(figure_lines, node_count, edge_count, zone_count)`.
+
+    `figure_lines` is the whole rendered figure -- caption paragraph, fenced
+    `flowchart TD` body, and the grammar legend -- with no `#` heading, so it
+    can be written under a Markdown title or spliced under an existing
+    report heading unchanged.
+    """
     nodes = graph.get("nodes") or []
     edges = graph.get("edges") or []
     collapse_counts = collapse_counts or {}
+    control_status = grammar.control_status_map(graph)
 
     sorted_nodes = sorted(nodes, key=lambda n: (node_zone_key(n), n.get("id", "")))
 
@@ -356,19 +423,21 @@ def render_mermaid(
     for node in sorted_nodes:
         node_id_map[node.get("id", "")] = sanitise_id(node.get("id", ""))
 
-    for zone_key in zone_names:
-        subgraph_id = sanitise_id(zone_key) or "n_Ungrouped"
-        subgraph_label = clean_label(zone_key)
+    for zone_number, zone_key in enumerate(zone_names, 1):
+        subgraph_id = f"z{zone_number}"
+        subgraph_label = grammar.zone_label(zone_number, zone_key)
         lines.append(f'    subgraph {subgraph_id}["{subgraph_label}"]')
         for node in zones[zone_key]:
             node_id = node_id_map[node.get("id", "")]
-            name = clean_label(node.get("name", node.get("id", "")))
-            kind = clean_label(node.get("kind", ""))
+            name = grammar.label_text(node.get("name", node.get("id", "")), 56)
+            kind = grammar.label_text(node.get("kind", ""), 24)
             label = f"{name} ({kind})" if kind else name
             member_count = collapse_counts.get(node.get("id", ""))
             if member_count:
                 plural = "s" if member_count != 1 else ""
                 label = f"{label} + {member_count} project{plural}"
+            if node.get("default_deployed") is False:
+                label += grammar.NOT_DEFAULT_DEPLOYED_SUFFIX
             lines.append(f'        {node_id}["{label}"]')
         lines.append("    end")
 
@@ -380,21 +449,17 @@ def render_mermaid(
     if not sorted_edges and nodes:
         lines.append("    %% no edges present")
 
-    for edge in sorted_edges:
+    link_styles: list[str] = []
+    for index, edge in enumerate(sorted_edges):
         from_id = sanitise_id(edge.get("from", ""))
         to_id = sanitise_id(edge.get("to", ""))
-        kind = clean_label(edge.get("kind", ""))
-        boundary_class = edge.get("boundary_class")
-        label = kind
-        if boundary_class in ("absent", "disabled"):
-            label = f"{kind} (NO CONTROL)" if kind else "NO CONTROL"
-        elif boundary_class in ("unverified", "partial"):
-            label = f"{kind} ({boundary_class.upper()})" if kind else boundary_class.upper()
+        label = grammar.edge_label(edge, control_status)
         arrow = "==>" if edge.get("crosses_boundary") else "-->"
-        if label:
-            lines.append(f"    {from_id} {arrow}|{label}| {to_id}")
-        else:
-            lines.append(f"    {from_id} {arrow} {to_id}")
+        lines.append(f'    {from_id} {arrow}|"{label}"| {to_id}')
+        link_styles.append(
+            f"    linkStyle {index} {grammar.edge_link_style(grammar.edge_tag(edge, control_status))}"
+        )
+    lines.extend(link_styles)
 
     body = "\n".join(lines)
 
@@ -422,9 +487,149 @@ def render_mermaid(
             "how many projects it stands in for. Pass --no-collapse-deployables or "
             "--include-all to render every project individually."
         )
+    if drop_counts:
+        dropped_parts = ", ".join(
+            f"{count} {reason.replace('_', ' ')}"
+            for reason, count in sorted(drop_counts.items())
+            if count
+        )
+        if dropped_parts:
+            caption += f" Edges dropped while projecting: {dropped_parts}."
 
-    out = [f"# {title}", "", caption, "", "```mermaid", body, "```", ""]
-    return "\n".join(out), len(nodes), len(sorted_edges), len(zone_names)
+    figure = [caption, "", "```mermaid", body, "```", ""]
+    figure.extend(grammar.legend_lines())
+    return figure, len(nodes), len(sorted_edges), len(zone_names)
+
+
+def render_mermaid(
+    graph: dict,
+    title: str,
+    excluded_by_kind: dict[str, int] | None = None,
+    collapse_counts: dict[str, int] | None = None,
+    drop_counts: dict[str, int] | None = None,
+) -> tuple[str, int, int, int]:
+    figure, node_count, edge_count, zone_count = render_figure(
+        graph, excluded_by_kind, collapse_counts, drop_counts
+    )
+    out = [f"# {title}", ""] + figure + [""]
+    return "\n".join(out), node_count, edge_count, zone_count
+
+
+# ---------------------------------------------------------------------------
+# Report splicing (--report)
+# ---------------------------------------------------------------------------
+
+
+def _strip_marked(lines: list[str]) -> list[str]:
+    """Remove every injected diagram block (idempotent re-runs)."""
+    out: list[str] = []
+    skipping = False
+    for line in lines:
+        stripped = line.strip()
+        if _MARK_ANY.match(line):
+            skipping = True
+            continue
+        if skipping:
+            if stripped == MARK_CLOSE:
+                skipping = False
+            continue
+        out.append(line)
+    return out
+
+
+def splice_report(report_lines: list[str], figure: list[str]) -> tuple[list[str], bool]:
+    """Strip a stale injected block, then splice `figure` under the
+    `### High-level Component and Trust-boundary Diagram` heading between
+    markers. Returns the new lines plus whether the heading was found --
+    a missing heading leaves the report untouched and is reported to the
+    caller, not hidden."""
+    lines = _strip_marked(report_lines)
+    for idx, line in enumerate(lines):
+        if not _HEADING.match(line):
+            continue
+        block = [
+            "",
+            MARK_OPEN,
+            *figure,
+            MARK_CLOSE,
+            "",
+        ]
+        return lines[: idx + 1] + block + lines[idx + 1 :], True
+    return lines, False
+
+
+def projection_diagnostics(
+    graph: dict,
+    dropped_filter: list[dict],
+    collapse_drops: dict[str, int],
+    rendered_edge_count: int,
+) -> tuple[dict, list[str]]:
+    """Account for every edge that did not reach the rendered figure.
+
+    Returns `(edge_diagnostics, warnings)` -- the diagnostics dict always
+    lands in the stdout JSON summary; warnings are mirrored to stderr.
+    Warned-on classes: edges referencing node ids absent from the graph
+    (projection-data inconsistency), dropped runtime-kind edges (the flows
+    the diagram exists to show), and the zero-rendered-with-input-edges
+    signature of the historical "181 edges -> 0 drawn" failure. Drops from
+    documented filtering (excluded-endpoint) and collapsing (self-loop,
+    duplicate) are counted, not warned -- the caption already discloses the
+    scoping.
+    """
+    all_nodes = graph.get("nodes") or []
+    all_edges = graph.get("edges") or []
+    node_ids = {n.get("id") for n in all_nodes}
+
+    diag = {
+        "edges_in_graph": len(all_edges),
+        "edges_rendered": rendered_edge_count,
+        "dropped_excluded_endpoint": 0,
+        "dropped_dangling_endpoint": 0,
+        "dropped_self_loop": collapse_drops.get("self_loop", 0),
+        "dropped_duplicate": collapse_drops.get("duplicate", 0),
+        "dropped_runtime_kind": 0,
+    }
+
+    first_dangling = None
+    for edge in dropped_filter:
+        frm, to = edge.get("from"), edge.get("to")
+        if frm not in node_ids or to not in node_ids:
+            diag["dropped_dangling_endpoint"] += 1
+            if first_dangling is None:
+                first_dangling = edge
+        else:
+            diag["dropped_excluded_endpoint"] += 1
+        if edge.get("kind") in grammar.RUNTIME_EDGE_KINDS:
+            diag["dropped_runtime_kind"] += 1
+
+    warnings: list[str] = []
+    if diag["dropped_dangling_endpoint"]:
+        example = ""
+        if first_dangling:
+            example = (
+                f" (e.g. {first_dangling.get('from')}->{first_dangling.get('to')}"
+                f":{first_dangling.get('kind')})"
+            )
+        warnings.append(
+            f"{diag['dropped_dangling_endpoint']} edge(s) referenced node id(s) "
+            f"absent from arch-graph.json and were dropped{example} -- a "
+            "projection-data inconsistency; fix the graph, not the diagram"
+        )
+    if diag["dropped_runtime_kind"]:
+        warnings.append(
+            f"{diag['dropped_runtime_kind']} runtime edge(s) "
+            "(http/rpc/queue/read/write/invoke/prompt/deploy) dropped during "
+            "projection -- filtering or collapsing removed them; "
+            "--include-all / --no-collapse-deployables render the unscoped diagram"
+        )
+    if diag["edges_in_graph"] and rendered_edge_count == 0:
+        warnings.append(
+            f"the graph carried {diag['edges_in_graph']} edge(s) but the rendered "
+            "diagram has none -- every edge was dropped by filtering or "
+            "collapsing (the 'no edges drawn' failure class); pass "
+            "--include-all to see the unscoped diagram"
+        )
+    return diag, warnings
 
 
 def main(argv: list[str]) -> int:
@@ -432,6 +637,16 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--graph", required=True, help="absolute path to arch-graph.json")
     ap.add_argument("--out", required=True, help="path to write the rendered Markdown/Mermaid diagram")
     ap.add_argument("--title", default="Data Flow Diagram", help="Markdown heading title")
+    ap.add_argument(
+        "--report",
+        default=None,
+        help=(
+            "optional report file to splice the rendered figure into, under "
+            "'### High-level Component and Trust-boundary Diagram' between "
+            "arch-graph-diagram markers (idempotent; the file is rewritten "
+            "in place)"
+        ),
+    )
     ap.add_argument(
         "--exclude-kinds",
         default=",".join(sorted(DEFAULT_EXCLUDED_KINDS)),
@@ -479,16 +694,48 @@ def main(argv: list[str]) -> int:
 
     graph = load_graph(graph_path)
     total_nodes_before = len(graph.get("nodes") or [])
-    filtered_graph, excluded_by_kind = filter_graph(graph, exclude_kinds, exclude_test_components)
-    collapse_counts: dict[str, int] = {}
-    if collapse_deployable_units:
-        filtered_graph, collapse_counts = collapse_deployables(filtered_graph)
-    rendered, node_count, edge_count, zone_count = render_mermaid(
-        filtered_graph, args.title, excluded_by_kind, collapse_counts
+    filtered_graph, excluded_by_kind, dropped_filter = filter_graph(
+        graph, exclude_kinds, exclude_test_components
     )
+    collapse_counts: dict[str, int] = {}
+    collapse_drops = {"self_loop": 0, "duplicate": 0}
+    if collapse_deployable_units:
+        filtered_graph, collapse_counts, collapse_drops = collapse_deployables(filtered_graph)
+    # Caption-level drop disclosure covers collapse losses only -- edges
+    # dropped with an excluded endpoint are already accounted for by the
+    # excluded-nodes caption, and anomalous drops go to the diagnostics.
+    drop_counts = collapse_drops
+    figure, node_count, edge_count, zone_count = render_figure(
+        filtered_graph, excluded_by_kind, collapse_counts, drop_counts
+    )
+    rendered = "\n".join([f"# {args.title}", ""] + figure + [""])
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(rendered, encoding="utf-8")
+
+    spliced = False
+    if args.report:
+        report_path = Path(args.report).expanduser()
+        if not report_path.is_file():
+            print(f"[render_dfd] report file does not exist: {report_path}", file=sys.stderr)
+            return 2
+        report_lines = report_path.read_text(encoding="utf-8").split("\n")
+        report_lines, spliced = splice_report(report_lines, figure)
+        if spliced:
+            report_path.write_text("\n".join(report_lines), encoding="utf-8")
+        else:
+            print(
+                "[render_dfd] report has no '### High-level Component and "
+                "Trust-boundary Diagram' heading -- figure not spliced; the "
+                "QA gate reports the missing section",
+                file=sys.stderr,
+            )
+
+    edge_diagnostics, warnings = projection_diagnostics(
+        graph, dropped_filter, collapse_drops, edge_count
+    )
+    for warning in warnings:
+        print(f"[render_dfd] WARNING: {warning}", file=sys.stderr)
 
     print(json.dumps({
         "output_path": str(out_path),
@@ -499,6 +746,8 @@ def main(argv: list[str]) -> int:
         "excluded_by_kind": excluded_by_kind,
         "collapsed_deployable_units": len(collapse_counts),
         "collapsed_project_nodes": sum(collapse_counts.values()),
+        "edge_diagnostics": edge_diagnostics,
+        "report_spliced": spliced,
     }, indent=2))
     return 0
 
