@@ -1492,6 +1492,7 @@ def main(argv: list[str] | None = None) -> int:
             "--findings", str(out_dir / "findings.json"),
             "--repo", str(repo),
             "--repo-facts", str(work_dir / "repo-facts.json"),
+            "--repo-index", str(work_dir / "repo-index.json"),
             "--discovery-manifest", str(work_dir / "discovery-manifest.json"),
             "--threat-model-manifest", str(out_dir / "threat-model-manifest.json"),
             "--findings-delta", str(work_dir / "findings-delta.json"),

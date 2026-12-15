@@ -79,6 +79,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import validate_citations  # noqa: E402
 import render_attack_paths  # noqa: E402  (marker constants shared with the injector)
+import render_dfd  # noqa: E402  (projection replay for the rendered-edge gate)
+import render_attack_graph  # noqa: E402  (union-model replay for the same gate)
 import report_integrity  # noqa: E402  (mojibake + boundary/flow count helpers)
 from aggregate_threat_groups import _control_finding_overlaps  # noqa: E402
 from remap_pending_ids import PENDING_RE  # noqa: E402
@@ -184,6 +186,35 @@ ABSOLUTE_PATH_RE = re.compile(
     r"`(?:[A-Za-z]:[\\/]|/(?:home|Users|mnt|var|opt)/)[^`\n]*"
     r"(?::\d+(?:-\d+)?|#[\w.\-\[\]]+)`"
 )
+
+# --- Mermaid structural lint (spec #88 item 13) ------------------------------
+# Marked-figure regions: the deterministic renderers' splice markers. Non-ASCII
+# inside one is an error (those labels are mermaid_grammar.label_text output)
+# instead of the authored-block warning.
+_GENERATED_OPEN_RE = re.compile(
+    r"^\s*<!--\s*(?:arch-graph-diagram|attack-graph-diagram"
+    r"|attack-path-diagram:[^>]*?)\s*-->\s*$"
+)
+_GENERATED_CLOSE_RE = re.compile(
+    r"^\s*<!--\s*/(?:arch-graph-diagram|attack-graph-diagram"
+    r"|attack-path-diagram)\s*-->\s*$"
+)
+# First-statement diagram types Mermaid knows how to render -- an
+# unrecognised first statement means the fence will not render as a
+# diagram at all (mermaid's own error marker is the only output).
+_MERMAID_TYPE_RE = re.compile(
+    r"^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?|"
+    r"erDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|"
+    r"requirementDiagram|C4\w+|sankey(?:-beta)?|xychart-beta|block(?:-beta)?|"
+    r"packet-beta|kanban|architecture-beta|zenuml|userJourney)\b"
+)
+# Edge/arrow shapes for counting drawn edges (flowchart) and messages
+# (sequenceDiagram). Each arrow occurrence is one `linkStyle` index /
+# one message.
+_FLOWCHART_ARROW_RE = re.compile(
+    r"={2,}>|-{2,}[xo>]|-\.->|-{2,}(?![-\w])"
+)
+_SEQ_ARROW_RE = re.compile(r"<<--?>>|--?>>|--?x|--?\)|->")
 
 
 def _strip_markdown(cell: str) -> str:
@@ -367,15 +398,36 @@ class Report:
         # pair as unbalanced), `;` outside quotes (it terminates a Mermaid
         # statement, so a semicolon inside message text or a label renders a
         # syntax wall instead of a diagram -- the defect a real run shipped),
-        # and non-ASCII content (renderer support varies).
+        # a recognised diagram-type declaration on the first statement, a
+        # non-empty body, `linkStyle` indices inside the drawn-edge range,
+        # `autonumber` on sequence diagrams carrying 3+ messages, and
+        # non-ASCII content -- counted per block; an *error* inside a
+        # deterministic marked figure (arch-graph-diagram / attack-graph-
+        # diagram / attack-path-diagram: those labels are sanitizer output,
+        # so a non-ASCII glyph means the sanitizer regressed) and a warning
+        # on authored blocks.
         in_block, start, depth = False, 0, 0
+        in_generated = False
         diagram_type = None
-        nonascii_reported = False
         for i, line in enumerate(self.lines, 1):
             s = line.strip()
+            if _GENERATED_OPEN_RE.match(line):
+                in_generated = True
+                continue
+            if _GENERATED_CLOSE_RE.match(line):
+                in_generated = False
+                continue
             if s.startswith("```mermaid"):
                 in_block, start, depth = True, i, 0
-                diagram_type, nonascii_reported = None, False
+                block_generated = in_generated
+                diagram_type, type_recognised = None, False
+                block_statements = 0
+                nonascii_lines = 0
+                linkstyle_idx: list[int] = []
+                edge_arrows = 0
+                seq_messages = 0
+                seq_autonumber = False
+                frontmatter = False
                 continue
             if in_block and s.startswith("```"):
                 if depth != 0:
@@ -384,16 +436,75 @@ class Report:
                         "block(s) ('subgraph', 'loop', 'alt', ...) -- the "
                         "diagram will not render"
                     )
+                if block_statements == 0:
+                    self.error(
+                        f"mermaid block at line {start} is empty -- no "
+                        "statements, nothing renders"
+                    )
+                elif not type_recognised:
+                    self.error(
+                        f"mermaid block at line {start}: first statement is "
+                        "not a recognised diagram-type declaration "
+                        "(flowchart/graph/sequenceDiagram/...) -- the block "
+                        "will not render as a diagram"
+                    )
+                if seq_messages >= 3 and not seq_autonumber:
+                    self.warn(
+                        f"mermaid block at line {start}: sequenceDiagram "
+                        f"carries {seq_messages} messages without "
+                        "'autonumber' -- the conventions doc requires it on "
+                        "flows of 3+ ordered messages "
+                        "(references/dfd/mermaid-conventions.md)"
+                    )
+                for idx in linkstyle_idx:
+                    if idx >= edge_arrows:
+                        self.error(
+                            f"mermaid block at line {start}: linkStyle {idx} "
+                            f"but the block draws only {edge_arrows} edge(s) "
+                            "-- index out of range"
+                        )
+                if nonascii_lines:
+                    msg = (
+                        f"mermaid block at line {start} contains "
+                        f"{nonascii_lines} non-ASCII line(s) -- renderer "
+                        "support varies; prefer ASCII in labels and edge "
+                        "text (references/dfd/mermaid-conventions.md)"
+                    )
+                    if block_generated:
+                        self.error(
+                            msg + " -- this figure is generated, so "
+                            "non-ASCII means the label sanitizer regressed"
+                        )
+                    else:
+                        self.warn(msg)
                 in_block = False
                 continue
             if in_block:
-                if diagram_type is None and s and not s.startswith("%%"):
+                if frontmatter:
+                    if s == "---":
+                        frontmatter = False
+                    continue
+                if block_statements == 0 and s == "---":
+                    # Mermaid frontmatter (`---\ntitle: T\n---`) is legal
+                    # before the diagram-type declaration -- skip it rather
+                    # than reading it as an untyped block.
+                    frontmatter = True
+                    continue
+                if not s or s.startswith("%%"):
+                    continue
+                block_statements += 1
+                if diagram_type is None:
+                    tm = _MERMAID_TYPE_RE.match(s)
+                    type_recognised = tm is not None
                     if s.startswith("sequenceDiagram"):
                         diagram_type = "sequence"
-                    elif re.match(r"^(flowchart|graph)\b", s):
+                    elif tm and re.match(r"^(flowchart|graph)\b", s):
                         diagram_type = "flowchart"
                     else:
                         diagram_type = "other"
+                if s == "autonumber" or s.startswith("autonumber "):
+                    seq_autonumber = True
+                dequoted = re.sub(r'"[^"\n]*"', '""', s)
                 if re.match(r"^(subgraph|loop|opt|alt|par|rect|critical|break|box)\b", s):
                     depth += 1
                 elif s == "end":
@@ -405,7 +516,7 @@ class Report:
                             f"'alt', ...) at line {i}"
                         )
                         depth = 0
-                if ";" in re.sub(r'"[^"\n]*"', '""', s) and not s.startswith("%%"):
+                if ";" in dequoted and not s.startswith("%%"):
                     kind = "sequence-diagram" if diagram_type == "sequence" else "mermaid"
                     self.error(
                         f"line {i}: {kind} line carries ';' outside quotes -- a "
@@ -415,14 +526,22 @@ class Report:
                         "and keep ';' inside quoted labels only "
                         "(references/dfd/mermaid-conventions.md)"
                     )
-                if not nonascii_reported and any(ord(c) > 127 for c in s):
-                    nonascii_reported = True
-                    self.warn(
-                        f"mermaid block at line {start} contains non-ASCII "
-                        f"character(s) (first at line {i}) -- renderer support "
-                        "varies; prefer ASCII in labels and edge text "
-                        "(references/dfd/mermaid-conventions.md)"
-                    )
+                # Edge/link accounting for linkStyle bounds and sequence
+                # autonumber -- structural keywords and style statements
+                # never carry an arrow.
+                if s.startswith("linkStyle"):
+                    lm = re.match(r"linkStyle\s+(\d+)\b", s)
+                    if lm:
+                        linkstyle_idx.append(int(lm.group(1)))
+                elif not re.match(
+                    r"^(classDef|class|style|click|direction|accTitle|accDescr)\b", s
+                ):
+                    if diagram_type == "sequence":
+                        seq_messages += len(_SEQ_ARROW_RE.findall(dequoted))
+                    else:
+                        edge_arrows += len(_FLOWCHART_ARROW_RE.findall(dequoted))
+                if any(ord(c) > 127 for c in s):
+                    nonascii_lines += 1
                 # Unquoted punctuation in labels is the most common render failure
                 for label in re.findall(r"\[([^\]\n]*)\]", s):
                     if label and not label.startswith(('"', "(", "/", "\\", "[")):
@@ -2649,6 +2768,519 @@ def check_attack_path_diagrams(
             )
 
 
+# ---------------------------------------------------------------------------
+# Rendered-edge <-> graph-edge consistency gate (spec #88 item 10)
+# ---------------------------------------------------------------------------
+# The deterministic renderers project arch-graph.json / attack_paths[] into
+# the marked figures they splice into the report. The gate replays each
+# renderer's projection and diffs it against the edges parsed out of the
+# shipped figure: a drawn edge with no record behind it is a phantom, a
+# record in render scope that was not drawn is a dropped projection edge --
+# both are errors because the figure is supposed to be the graph, not an
+# approximation of it.
+
+_DFD_BLOCK_RE = re.compile(
+    r"<!--\s*arch-graph-diagram\s*-->(.*?)<!--\s*/arch-graph-diagram\s*-->",
+    re.DOTALL,
+)
+_UNION_BLOCK_RE = re.compile(
+    r"<!--\s*attack-graph-diagram\s*-->(.*?)<!--\s*/attack-graph-diagram\s*-->",
+    re.DOTALL,
+)
+_AP_BLOCK_RE = re.compile(
+    r"<!--\s*attack-path-diagram:(AP-[0-9a-f]{10})\s*-->"
+    r"(.*?)<!--\s*/attack-path-diagram\s*-->",
+    re.DOTALL,
+)
+_MERMAID_FENCE_RE = re.compile(r"```mermaid\s*\n(.*?)```", re.DOTALL)
+# Arrow separator in a drawn edge statement, including an optional
+# `|"label"|` payload -- labels are consumed with the separator so a `|` or
+# arrow inside quoted text never splits the statement wrongly.
+_DRAWN_ARROW_RE = re.compile(
+    r"\s*(?:-{2,}[xo>]?|={2,}>|-\.->)\s*(?:\|[^\n]*\|)?\s*"
+)
+_DRAWN_NODE_RE = re.compile(r"([A-Za-z_]\w*)")
+_DRAWN_SKIP_RE = re.compile(
+    r"^(subgraph|end|linkStyle|classDef|class|style|click|direction"
+    r"|accTitle|accDescr|autonumber)\b"
+)
+_CONSISTENCY_SAMPLE = 10
+
+
+def _drawn_edge_pairs(mermaid_body: str) -> set[tuple[str, str]]:
+    """`(src_id, dst_id)` pairs drawn by a fenced Mermaid body.
+
+    Splits each statement on the arrow (+ optional `|label|`) so chains
+    (`a --> b --> c`) count pairwise, then takes the leading identifier of
+    each fragment (node ids, never label text). Lines that carry no arrow,
+    or whose nodes do not start with an identifier, contribute nothing.
+    """
+    pairs: set[tuple[str, str]] = set()
+    for raw in mermaid_body.splitlines():
+        s = raw.strip()
+        if not s or s.startswith("%%") or _DRAWN_SKIP_RE.match(s):
+            continue
+        parts = _DRAWN_ARROW_RE.split(s)
+        if len(parts) < 2:
+            continue
+        nodes = []
+        for part in parts:
+            m = _DRAWN_NODE_RE.match(part)
+            nodes.append(m.group(1) if m else None)
+        if len(nodes) < 2 or any(n is None for n in nodes):
+            continue
+        pairs.update(zip(nodes, nodes[1:]))
+    return pairs
+
+
+def _drawn_in_blocks(blocks: list) -> set[tuple[str, str]]:
+    drawn: set[tuple[str, str]] = set()
+    for body in blocks:
+        for fence in _MERMAID_FENCE_RE.findall(body):
+            drawn |= _drawn_edge_pairs(fence)
+    return drawn
+
+
+def _diff_drawn_vs_expected(
+    drawn: set[tuple[str, str]],
+    expected: set[tuple[str, str]],
+    describe: dict | None,
+    label: str,
+    rep: Report,
+) -> None:
+    """Error on both directions of a drawn-vs-expected edge mismatch."""
+    extra = sorted(drawn - expected)
+    for src, dst in extra[:_CONSISTENCY_SAMPLE]:
+        rep.error(
+            f"{label}: rendered edge {src} -> {dst} has no arch-graph edge "
+            "behind it -- a phantom draw (the spliced figure was not "
+            "generated from the supplied artifacts)"
+        )
+    if len(extra) > _CONSISTENCY_SAMPLE:
+        rep.error(
+            f"{label}: ... and {len(extra) - _CONSISTENCY_SAMPLE} more "
+            "phantom rendered edge(s)"
+        )
+    missing = sorted(expected - drawn)
+    for src, dst in missing[:_CONSISTENCY_SAMPLE]:
+        desc = ""
+        if describe and (src, dst) in describe:
+            e = describe[(src, dst)]
+            desc = (
+                f" ({e.get('from')} -> {e.get('to')}, kind "
+                f"{e.get('kind')})"
+            )
+        rep.error(
+            f"{label}: edge {src} -> {dst}{desc} is in render scope but "
+            "not rendered -- a dropped projection edge"
+        )
+    if len(missing) > _CONSISTENCY_SAMPLE:
+        rep.error(
+            f"{label}: ... and {len(missing) - _CONSISTENCY_SAMPLE} more "
+            "dropped edge(s)"
+        )
+
+
+def check_rendered_edge_consistency(
+    report_text: str,
+    arch_graph_data: dict | None,
+    findings_data: dict | None,
+    rep: Report,
+) -> None:
+    """Every edge a deterministic figure draws maps to its model, and back.
+
+    Three marked figures are in scope:
+
+    - ``arch-graph-diagram``: expected edges replay
+      ``render_dfd``'s default projection (package-kind exclusion,
+      test-component exclusion, deployable collapsing) over
+      ``--arch-graph``, keyed by the same ``sanitise_id`` the renderer
+      prints.
+    - ``attack-path-diagram:AP-<id>``: expected edges are the chain's own
+      traversal ``actor -> s1 -> ... -> sN -> term`` from
+      ``attack_paths[<id>]``.
+    - ``attack-graph-diagram``: expected edges are
+      ``render_attack_graph.build_union``'s transition set over the
+      confirmed ``attack_paths[]``.
+    """
+    dfd_blocks = _DFD_BLOCK_RE.findall(report_text or "")
+    if len(dfd_blocks) > 1:
+        rep.warn(
+            f"{len(dfd_blocks)} arch-graph-diagram marked blocks in the "
+            "report -- the render_dfd.py splice is idempotent, so a "
+            "duplicate means an earlier block was not stripped"
+        )
+    if arch_graph_data is not None:
+        if not dfd_blocks:
+            rep.warn(
+                "--arch-graph supplied but the report carries no injected "
+                "<!-- arch-graph-diagram --> figure to reconcile -- "
+                "render_dfd.py splices the deterministic trust-boundary "
+                "diagram at finalize; when it cannot (no matching heading) "
+                "the section ships unrendered"
+            )
+        else:
+            filtered, _excluded, _dropped = render_dfd.filter_graph(
+                arch_graph_data, render_dfd.DEFAULT_EXCLUDED_KINDS, True
+            )
+            filtered, _counts, _drops = render_dfd.collapse_deployables(filtered)
+            expected: dict[tuple[str, str], dict] = {}
+            for edge in filtered.get("edges") or []:
+                if not isinstance(edge, dict):
+                    continue
+                key = (
+                    render_dfd.sanitise_id(str(edge.get("from") or "")),
+                    render_dfd.sanitise_id(str(edge.get("to") or "")),
+                )
+                expected.setdefault(key, edge)
+            _diff_drawn_vs_expected(
+                _drawn_in_blocks(dfd_blocks), set(expected), expected,
+                "arch-graph-diagram", rep,
+            )
+
+    ap_blocks = _AP_BLOCK_RE.findall(report_text or "")
+    union_blocks = _UNION_BLOCK_RE.findall(report_text or "")
+    if (ap_blocks or union_blocks) and findings_data is None:
+        rep.warn(
+            "attack-path figure edge consistency not checked: --findings "
+            "was not supplied"
+        )
+        return
+    if findings_data is None:
+        return
+
+    aps = {
+        ap.get("id"): ap
+        for ap in (findings_data.get("attack_paths") or [])
+        if isinstance(ap, dict)
+    }
+    for apid, body in ap_blocks:
+        ap = aps.get(apid)
+        if ap is None:
+            continue  # check_attack_path_diagrams warns on the unknown id
+        steps = [s for s in (ap.get("steps") or []) if isinstance(s, dict)]
+        expected_pairs: set[tuple[str, str]] = set()
+        prev = "actor"
+        for n, _step in enumerate(steps, 1):
+            expected_pairs.add((prev, f"s{n}"))
+            prev = f"s{n}"
+        expected_pairs.add((prev, "term"))
+        _diff_drawn_vs_expected(
+            _drawn_in_blocks([body]), expected_pairs, None,
+            f"attack-path card {apid}", rep,
+        )
+
+    confirmed = [
+        ap for ap in aps.values() if ap.get("confirmed") is not False
+    ]
+    if union_blocks:
+        if len(union_blocks) > 1:
+            rep.warn(
+                f"{len(union_blocks)} attack-graph-diagram marked blocks "
+                "in the report -- the splice is idempotent, so a duplicate "
+                "means an earlier block was not stripped"
+            )
+        model = render_attack_graph.build_union(
+            [ap for ap in (findings_data.get("attack_paths") or [])
+             if isinstance(ap, dict)]
+        )
+        _diff_drawn_vs_expected(
+            _drawn_in_blocks(union_blocks), set(model["transitions"]), None,
+            "combined attack graph", rep,
+        )
+    elif confirmed:
+        rep.warn(
+            f"{len(confirmed)} confirmed attack path(s) but no combined "
+            "attack-graph-diagram figure was spliced under '### Attack "
+            "Paths' -- render_attack_graph.py runs at finalize"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Repo-facts claim gates (spec #88 item 10)
+# ---------------------------------------------------------------------------
+# Findings that make checkable claims get checked against the keyed
+# extractor signals:
+# - a "runs as root / no USER directive" claim about a container file that
+#   is NOT in dockerfiles_missing_user (i.e. it declares a final-stage
+#   USER) is a contradiction -> error; the mirror claim ("runs as
+#   non-root") about a file that IS listed is also a contradiction.
+# - a "does not handle proxy/forwarded headers" claim about a file where
+#   proxy_header_signals anchors markers is a contradiction -> error.
+# - a "trusts/processes X-Forwarded-For" claim citing a file:line with no
+#   matching signal (or a file with no signals at all) is unverifiable,
+#   not false -- the proxy scan set is bounded -- so warn.
+# Coverage of the container-file set derives from repo-index.json's
+# categories.container_files plus the full files[] list (the category view
+# is capped at 50; the extractor itself scanned the untruncated set).
+
+# Mirrors scout_repo.py CATEGORY_PATTERNS["container_files"] -- the same
+# shape, duplicated rather than imported because the validator keeps its
+# dependency surface small; both are `(^|/)Dockerfile[^/]*$` /
+# `(^|/)Containerfile[^/]*$`.
+_CONTAINER_FILE_RE = re.compile(
+    r"(^|/)(Dockerfile|Containerfile)[^/]*$", re.IGNORECASE
+)
+_CONTAINER_TOKEN_RE = re.compile(
+    r"[A-Za-z0-9_./\\-]*(?:Dockerfile|Containerfile)[A-Za-z0-9_.-]*"
+)
+_REF_SPLIT_RE = re.compile(
+    r"^(?P<path>.+?)(?::(?P<line>\d+)(?:-\d+)?|#[\w.\-\[\]]+)?$"
+)
+_ROOT_USER_CLAIM_RE = re.compile(
+    r"(?i)\b(?:runs?|running|executes?|defaults?)\s+as\s+(?:the\s+)?root\b"
+    r"|\bUSER\s+root\b"
+    r"|\bno\s+USER\s+(?:directive|instruction|line)\b"
+    r"|\bUSER\s+(?:directive|instruction|line)\s+is\s+(?:absent|missing)\b"
+    r"|\b(?:missing|lacks?|without)\s+(?:a\s+)?USER\s+(?:directive|instruction|line)\b"
+)
+_NONROOT_CLAIM_RE = re.compile(
+    r"(?i)\b(?:runs?|running|executes?)\s+as\s+(?:a\s+)?non[-\s]?root\b"
+    r"|\bnon[-\s]?root\s+(?:container\s+)?user\b"
+    r"|\bdrops?\s+(?:to\s+a\s+|privileges\s+to\s+a\s+)?non[-\s]?root\b"
+    r"|\bUSER\s+(?:directive|instruction)\s+is\s+(?:set|present|declared|configured)\b"
+)
+_PROXY_TERMS = (
+    r"x[-_ ]?forwarded[-_ ]?for|x[-_ ]?real[-_ ]?ip|rfc\s*7239|"
+    r"forwarded[-\s]?headers?|proxy[-\s]?headers?|trusted[-\s]?prox"
+    r"|proxy[-\s]?protocol"
+)
+_PROXY_ABSENT_CLAIM_RE = re.compile(
+    r"(?i)\b(?:does\s+not|doesn'?t|do\s+not|never)\s+"
+    r"(?:trust|process|parse|read|honou?r|handle|forward|accept|consume|use)s?\s+"
+    r"[^.\n]{0,60}?\b(?:" + _PROXY_TERMS + r")\b"
+    r"|\bno\s+(?:proxy[-\s]?header|forwarded[-\s]?header"
+    r"|x[-_ ]?forwarded[-_ ]?for)\s+"
+    r"(?:handling|processing|support|trust|headers?|markers?|directives?)\b"
+)
+_PROXY_PRESENT_CLAIM_RE = re.compile(
+    r"(?i)\b(?:trusts?|accepts?|honou?rs?|parses?|processes|reads?|consumes?"
+    r"|relies?\s+on|uses?|forwards?)\s+[^.\n]{0,60}?\b(?:"
+    + _PROXY_TERMS + r")\b"
+)
+
+
+def _finding_refs(finding: dict) -> list[tuple[str, int | None]]:
+    """`(file, line|None)` per evidence[] reference, normalized."""
+    refs: list[tuple[str, int | None]] = []
+    for ev in finding.get("evidence") or []:
+        if not isinstance(ev, dict):
+            continue
+        ref = str(ev.get("reference") or "").strip()
+        if not ref:
+            continue
+        m = _REF_SPLIT_RE.match(ref)
+        if not m:
+            continue
+        line = m.group("line")
+        refs.append((
+            _norm_signal_file(m.group("path")),
+            int(line) if line else None,
+        ))
+    return refs
+
+
+def check_fact_claim_gates(
+    facts: dict | None,
+    findings_data: dict | None,
+    repo_index_data: dict | None,
+    rep: Report,
+) -> None:
+    """Check Dockerfile-USER and proxy-header claims against repo-facts.
+
+    Only `findings.json` entries are scanned -- the register mirrors them
+    (OUT-2), so the finding is the claim-bearing record; report prose adds
+    no second pass.
+    """
+    if not isinstance(facts, dict):
+        return
+    missing_user_entries = facts.get("dockerfiles_missing_user")
+    proxy_entries = facts.get("proxy_header_signals")
+    if not isinstance(missing_user_entries, list) and not isinstance(
+        proxy_entries, list
+    ):
+        return
+
+    missing_user: set[str] = set()
+    for e in missing_user_entries or []:
+        if isinstance(e, dict) and e.get("file"):
+            missing_user.add(_norm_signal_file(e["file"]))
+        else:
+            rep.warn(
+                "repo-facts dockerfiles_missing_user entry is malformed "
+                "(no 'file' key)",
+                cls="fact-claim-gate",
+            )
+
+    # Coverage of all Dockerfiles derives from repo-index.json: the capped
+    # categories.container_files view UNION the never-truncated files[]
+    # filtered by the same container-file pattern -- the extractor scanned
+    # the untruncated set, so 'in container_files but not missing_user'
+    # means a final-stage USER was observed.
+    container_files: set[str] = set()
+    index_ok = isinstance(repo_index_data, dict)
+    if index_ok:
+        cats = repo_index_data.get("categories") or {}
+        for rel in cats.get("container_files") or []:
+            container_files.add(_norm_signal_file(rel))
+        for rel in repo_index_data.get("files") or []:
+            nrel = _norm_signal_file(rel)
+            if nrel and _CONTAINER_FILE_RE.search(nrel):
+                container_files.add(nrel)
+    if missing_user:
+        if index_ok:
+            for f in sorted(missing_user - container_files):
+                rep.warn(
+                    f"repo-facts dockerfiles_missing_user names {f!r} but "
+                    "repo-index.json's container_files does not -- the two "
+                    "artifacts disagree (stale index or a scan outside the "
+                    "category)",
+                    cls="fact-claim-gate",
+                    key=f"dockerfile-user-phantom:{f}",
+                )
+        else:
+            rep.warn(
+                "container-file coverage of dockerfiles_missing_user not "
+                "checked: --repo-index was not supplied",
+                cls="fact-claim-gate",
+            )
+
+    proxy_signals = [
+        e for e in proxy_entries or [] if isinstance(e, dict)
+    ]
+    sig_files = {
+        _norm_signal_file(e["file"])
+        for e in proxy_signals if e.get("file")
+    }
+    sig_keys = {
+        k for k in (_signal_key(e) for e in proxy_signals) if k
+    }
+    sig_lines: dict[str, list[int]] = {}
+    for e in proxy_signals:
+        ef = _norm_signal_file(e.get("file"))
+        el = e.get("line")
+        if ef and isinstance(el, int) and not isinstance(el, bool):
+            sig_lines.setdefault(ef, []).append(el)
+
+    for finding in (findings_data or {}).get("findings") or []:
+        if not isinstance(finding, dict):
+            continue
+        fid = finding.get("id", "<no id>")
+        ftext = json.dumps(finding)
+        refs = _finding_refs(finding)
+
+        known_container = container_files | missing_user
+        cited = {r[0] for r in refs if r[0]}
+        for k in known_container | sig_files:
+            if k and k in ftext:
+                cited.add(k)
+        for tok in _CONTAINER_TOKEN_RE.findall(ftext):
+            tok = _norm_signal_file(tok)
+            if not tok:
+                continue
+            matches = [
+                k for k in known_container
+                if k == tok or k.endswith("/" + tok)
+            ]
+            cited.add(matches[0] if len(matches) == 1 else tok)
+
+        root_claim = bool(_ROOT_USER_CLAIM_RE.search(ftext))
+        nonroot_claim = bool(_NONROOT_CLAIM_RE.search(ftext))
+        if root_claim or nonroot_claim:
+            cited_containers = {
+                c for c in cited
+                if c and (
+                    _CONTAINER_FILE_RE.search(c)
+                    or c in container_files or c in missing_user
+                )
+            }
+            for c in sorted(cited_containers):
+                if root_claim:
+                    if c in missing_user:
+                        pass
+                    elif c in container_files:
+                        rep.error(
+                            f"findings.json: {fid} claims {c} runs as "
+                            "root / has no USER directive, but "
+                            "dockerfiles_missing_user does not list it -- "
+                            "the extractor observed a final-stage USER; "
+                            "the claim contradicts the evidence"
+                        )
+                    else:
+                        rep.warn(
+                            f"findings.json: {fid} asserts a runs-as-root "
+                            f"/ missing-USER claim about {c!r}, which is "
+                            "not a known container file (absent from "
+                            "repo-index container_files) -- the claim is "
+                            "unverifiable",
+                            cls="fact-claim-gate",
+                            key=f"dockerfile-user-claim:{fid}:{c}",
+                        )
+                if nonroot_claim:
+                    if c in missing_user:
+                        rep.error(
+                            f"findings.json: {fid} claims {c} runs as "
+                            "non-root / declares a USER directive, but "
+                            "dockerfiles_missing_user lists it -- the "
+                            "extractor found no final-stage USER; the "
+                            "claim contradicts the evidence"
+                        )
+                    elif c not in container_files:
+                        rep.warn(
+                            f"findings.json: {fid} asserts a non-root "
+                            f"claim about {c!r}, which is not a known "
+                            "container file -- the claim is unverifiable",
+                            cls="fact-claim-gate",
+                            key=f"dockerfile-user-claim:{fid}:{c}",
+                        )
+
+        absent_claim = bool(_PROXY_ABSENT_CLAIM_RE.search(ftext))
+        # A claim carrying both verbs ("does not process") is an absence
+        # claim -- presence checks would double-report the same sentence.
+        present_claim = (
+            not absent_claim
+            and bool(_PROXY_PRESENT_CLAIM_RE.search(ftext))
+        )
+        errored_files: set[str] = set()
+        if absent_claim:
+            for c in sorted(cited & sig_files):
+                where = ", ".join(
+                    f"{c}:{n}"
+                    for n in sorted(set(sig_lines.get(c, [])))[:3]
+                ) or c
+                rep.error(
+                    f"findings.json: {fid} claims {c} does not "
+                    "trust/process proxy or forwarded headers, but "
+                    f"proxy_header_signals anchors markers at {where} -- "
+                    "the claim contradicts the extractor's evidence"
+                )
+                errored_files.add(c)
+        if present_claim:
+            for file, line in refs:
+                if not file or file in errored_files:
+                    continue
+                if file in sig_files:
+                    if line and f"{file}:{line}" not in sig_keys:
+                        rep.warn(
+                            f"findings.json: {fid} cites {file}:{line} "
+                            "for a proxy-header claim but "
+                            f"proxy_header_signals anchors {file} at "
+                            f"line(s) {sorted(set(sig_lines[file]))[:5]} "
+                            "-- verify the anchor",
+                            cls="fact-claim-gate",
+                            key=f"proxy-claim-anchor:{fid}:{file}:{line}",
+                        )
+                else:
+                    rep.warn(
+                        f"findings.json: {fid} asserts proxy-header "
+                        f"handling in {file} but proxy_header_signals "
+                        "records no marker there -- the bounded scan may "
+                        "miss it; verify the claim",
+                        cls="fact-claim-gate",
+                        key=f"proxy-claim-unverified:{fid}:{file}",
+                    )
+
+
 def check_citation_line_ranges(findings_data: dict, repo_path: Path | None, rep: Report) -> None:
     """Fold validate_citations.py's prose-scanning logic into this validator.
 
@@ -3335,6 +3967,12 @@ def main() -> int:
     ap.add_argument("--findings")
     ap.add_argument("--repo", help="target repository for resolving evidence paths")
     ap.add_argument("--repo-facts", help="repo-facts.json for seed-evidence triage checks")
+    ap.add_argument(
+        "--repo-index",
+        help="repo-index.json for category-coverage checks (the container-file "
+        "set the Dockerfile-USER claim gate is checked against). Optional -- "
+        "degrades to a warning when omitted.",
+    )
     ap.add_argument("--discovery-manifest", help="discovery manifest for count and candidate checks")
     ap.add_argument("--dfd-manifest", help="deprecated alias for --discovery-manifest (merged manifest); ignored when --discovery-manifest is set")
     ap.add_argument("--threat-model-manifest", help="threat model manifest for finding and candidate counts")
@@ -3387,6 +4025,7 @@ def main() -> int:
         for label, cand in (
             ("--findings", args.findings),
             ("--repo-facts", args.repo_facts),
+            ("--repo-index", args.repo_index),
             ("--discovery-manifest", args.discovery_manifest or args.dfd_manifest),
             ("--threat-model-manifest", args.threat_model_manifest),
             ("--findings-delta", args.findings_delta),
@@ -3493,8 +4132,24 @@ def main() -> int:
         check_attack_path_diagrams(text, findings_data, rep)
         check_citation_line_ranges(findings_data, repo_path, rep)
 
+    repo_index_path = (
+        Path(args.repo_index).expanduser().resolve() if args.repo_index else None
+    )
+    repo_index_data: dict | None = None
+    if repo_index_path is not None:
+        if repo_index_path.is_file():
+            try:
+                repo_index_data = json.loads(
+                    repo_index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                rep.error(
+                    f"repo-index.json could not be read ({repo_index_path}): {exc}")
+        else:
+            rep.warn(f"--repo-index path does not exist: {repo_index_path}")
+
     check_arch_graph_integrity(arch_graph_data, review_plan_data, findings_data, rep)
     check_control_assurance(arch_graph_data, findings_data, rep)
+    check_rendered_edge_consistency(text, arch_graph_data, findings_data, rep)
 
     threat_manifest = check_manifests(
         Path(args.discovery_manifest or args.dfd_manifest)
@@ -3518,6 +4173,8 @@ def main() -> int:
         if isinstance(facts_data, dict):
             check_dfd_categories(text, facts_data, rep)
             check_signal_disposition(facts_data, threat_manifest, rep)
+            check_fact_claim_gates(facts_data, findings_data,
+                                   repo_index_data, rep)
 
     # D17: warnings a human already reviewed and accepted move to notes --
     # the file lives in the review namespace beside baseline.json.
