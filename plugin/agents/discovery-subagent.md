@@ -50,7 +50,9 @@ It contains the absolute paths and settings for this step (`repo_path`, `work_di
 `mode`, `coverage`, `file_scope`,
 `corrections_path`, `previous_dfd_summary_path`, `feedback`). Do not guess or
 recompute these values. `corrections_path`, `previous_dfd_summary_path`, and
-`feedback` are only set on an `--interactive` correction re-run (see "Corrections
+`feedback` are only set on an `--interactive` correction re-run or a
+driver-initiated contract re-drive — where `feedback` carries the verifier's
+contract-error list rather than user corrections — (see "Corrections
 handling" below); all three are `null` on a first pass.
 
 In `sampled` mode, "manifests and IaC to parse fully" (per `skills/discovery/SKILL.md`'s
@@ -396,6 +398,9 @@ D8. **Every documented flow is drawn — a text-only annotation is not a produce
 
 Corrections are **authoritative user overrides**. They exist because the user
 knows things about the deployed system that the repository does not state.
+(On a driver contract re-drive `feedback` is not a user override but the
+verifier's contract-error list — apply it with the same authority: fix every
+error it names.)
 
 1. Read `corrections_path` if not null (treat a missing file as null). It is a Markdown list of accumulated user corrections.
 2. Read `feedback` if not null — corrections from the current interactive session.

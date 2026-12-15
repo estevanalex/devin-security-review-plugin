@@ -45,8 +45,8 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `hygiene_facts_path` | `<work_dir>/hygiene-facts.json` — deterministic deployment/config hygiene signals from `scan_hygiene.py`, or `null`/absent if it did not run. Seed evidence for Step 7's deep sweep when present; its absence is a coverage gap to record, not a clean result |
 | `arch_graph_path` | `<work_dir>/arch-graph.json` — the raw graph, for its node `id`s. Part 2 reads it to propose `graph_additions` |
 | `corrections_path` | Persisted DFD corrections manifest, or `null` (Part 2) |
-| `previous_dfd_summary_path` | Existing `dfd-summary.md` to correct, or `null` (Part 2 interactive re-run only) |
-| `feedback` | Corrections from the current interactive session, or `null` |
+| `previous_dfd_summary_path` | Existing `dfd-summary.md` to correct, or `null` (Part 2 interactive re-run or driver contract re-drive only) |
+| `feedback` | Corrections from the current interactive session — or the verifier's contract-error list on a driver contract re-drive — or `null` |
 | `mode` | `"full"` or `"sampled"` |
 | `coverage` | `"bounded"` (default) or `"exhaustive"`. `"exhaustive"` is set only on a `--full` run — it lifts your read and deep-sweep budgets: every ranked candidate is read, all ten families sweep every component, and `coverage_gaps` may only hold genuinely unresolvable items |
 | `file_scope` | Files to inspect, or `[]` for unrestricted |
@@ -482,8 +482,10 @@ read it once for `trust_zone` groupings, never embed it in `dfd-summary.md`.
 ### D1. Apply corrections
 
 If `corrections_path` or `feedback` is set, follow the corrections handling in
-your subagent profile. Corrections are authoritative user overrides. Where a
-correction contradicts code evidence, **state the conflict** rather than
+your subagent profile. Corrections are authoritative user overrides — on a
+driver contract re-drive `feedback` instead carries the verifier's
+contract-error list, which is equally mandatory: fix every error it names.
+Where a correction contradicts code evidence, **state the conflict** rather than
 silently picking a side.
 
 ### D2. Trace and verify flows (read-first)
