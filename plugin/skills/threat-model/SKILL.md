@@ -48,6 +48,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `applicable_frameworks` | Array of `references/frameworks/*.md` files to load (e.g. `["stride-per-element.md", "owasp-web-top10.md"]`) |
 | `arch_graph_path` | `<work_dir>/arch-graph.json` — optional input for positioning canonical actors and identifying controls |
 | `pending_id_suffix` | Short, filesystem-safe slug unique to this component group (e.g. `authsvc`). Use it as the group part of every `SR-PENDING` ID. |
+| `canonical_flow_ids` | The discovery manifest's `flows[].flow_id` list, verbatim and in authored order. Every `flow_checks[].flow_id` must be drawn from this list exactly — never a descriptive alias (`F1-password-login`), which cannot reconcile against the rendered flow inventory (step 2b). |
 
 ## Key terms
 
@@ -242,7 +243,9 @@ which touches this group's components, disposition every property in
 `threat-model-manifest.json` — `verified` with a citation, `violated` with
 the finding it became, `not-applicable` or `not-checked` with `reason`. A
 `violated` row with no finding or candidate is a dropped defect; a missing
-row is a silent gap the consolidated gate checks for.
+row is a silent gap the consolidated gate checks for. Every
+`flow_checks[].flow_id` is copied verbatim from the task file's
+`canonical_flow_ids` — never a descriptive alias.
 
 ### 2c. Generic defect-shape sweep
 
@@ -257,6 +260,28 @@ prefixes, hex/octal/decimal/trailing-dot IP literals, IDNA). Validation
 family in `sweep_disposition[]` (`hits` / `none` / `not-swept` + reason) —
 `check_adjudication_coverage.py` treats a group with scoped candidates and
 no sweep records as starved.
+
+### 2d. Repo-facts signal disposition
+
+Every signal in the group's scoped repo-facts (`repo_facts_scoped_path`, or
+`repo_facts_path` when unset) from these four classes gets exactly one
+`signal_disposition[]` row in `threat-model-manifest.json`:
+
+| `signal_class` | Source category | `signal_key` |
+|---|---|---|
+| `secret-candidate` | `secret_candidates[]` | the entry's `file:line` |
+| `code-pattern` | `high_risk_code_patterns[]` | the entry's `file:line` |
+| `iac-key` | `iac_exposure_keys[]` | the entry's `file:line` |
+| `runtime-setting` | `runtime_security_settings[]` | the entry's `file:line` |
+
+`disposition` is `finding` (it became a finding — `ref` names the
+`SR-PENDING-*` id), `candidate` (it stays an open candidate — `ref` names
+the candidate id), `cleared` (checked, not a defect — `reason` required),
+or `deferred` (not adjudicated — `reason` required; a stated coverage
+limit, not a silent skip). This is the per-signal reconciliation ledger:
+a signal with no row is indistinguishable from never triaged. Bulk-rejected
+classes still emit one `cleared` row per signal. Keep `sweep_disposition[]`
+at its per-family grain — it is not stretched to carry per-signal data.
 
 ### 3. Apply frameworks per component
 

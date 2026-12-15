@@ -500,6 +500,99 @@ class TestQAConsolidate(unittest.TestCase):
             fams = {r["family"] for r in sweep}
             self.assertEqual(fams, {"toctou", "idor", "ssrf"})
 
+    def test_multi_group_signal_disposition_merge(self):
+        """signal_disposition[] is a MERGED_GROUP_LIST_KEYS member too
+        (defect D13): multi-group runs union every group's rows keyed on
+        (signal_class, signal_key), identical rows deduplicate, and an
+        adjudicated outcome outranks 'deferred' while a defect-bearing
+        'finding'/'candidate' row outranks a bare 'cleared' for the same
+        signal."""
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / ".work"
+            groups = work / "threat-groups"
+            ga = groups / "group-a"
+            gb = groups / "group-b"
+            ga.mkdir(parents=True)
+            gb.mkdir(parents=True)
+            (ga / "threat-model-manifest.json").write_text(json.dumps({
+                "signal_disposition": [
+                    {"signal_class": "secret-candidate",
+                     "signal_key": "app/.env.example:57",
+                     "disposition": "deferred",
+                     "reason": "budget"},
+                    {"signal_class": "code-pattern",
+                     "signal_key": "app/Svc.cs:42",
+                     "disposition": "cleared",
+                     "reason": "test fixture"},
+                    {"signal_class": "runtime-setting",
+                     "signal_key": "vite.config.ts:11",
+                     "disposition": "cleared"},
+                    {"signal_class": "iac-key",
+                     "signal_key": "main.tf:8",
+                     "disposition": "deferred",
+                     "reason": "not reached"},
+                ],
+            }), encoding="utf-8")
+            (gb / "threat-model-manifest.json").write_text(json.dumps({
+                "signal_disposition": [
+                    # Same key, stronger adjudication -- group-b found the
+                    # defect; 'finding' outranks group-a's 'deferred'.
+                    {"signal_class": "secret-candidate",
+                     "signal_key": "app/.env.example:57",
+                     "disposition": "finding",
+                     "ref": "SR-PENDING-9"},
+                    # Exact duplicate of group-a's cleared row -- deduped.
+                    {"signal_class": "code-pattern",
+                     "signal_key": "app/Svc.cs:42",
+                     "disposition": "cleared",
+                     "reason": "test fixture"},
+                    # An open 'candidate' outranks a bare 'cleared' -- the
+                    # unadjudicated suspicion survives consolidation.
+                    {"signal_class": "runtime-setting",
+                     "signal_key": "vite.config.ts:11",
+                     "disposition": "candidate",
+                     "ref": "DC-3"},
+                ],
+            }), encoding="utf-8")
+
+            graph_path, in_findings = self._write_minimal_consolidate_inputs(work)
+            out_findings = work / "findings.json"
+            out_manifest = work / "threat-model-manifest.json"
+            ret = qa_consolidate_findings.main([
+                "--findings-aggregated", str(in_findings),
+                "--arch-graph", str(graph_path),
+                "--work-dir", str(work),
+                "--out-findings", str(out_findings),
+                "--out-manifest", str(out_manifest),
+            ])
+            self.assertEqual(ret, 0)
+            manifest = json.loads(out_manifest.read_text(encoding="utf-8"))
+
+            rows = manifest["signal_disposition"]
+            # One row per (signal_class, signal_key) after dedup + precedence.
+            self.assertEqual(
+                {(r["signal_class"], r["signal_key"]) for r in rows},
+                {("secret-candidate", "app/.env.example:57"),
+                 ("code-pattern", "app/Svc.cs:42"),
+                 ("runtime-setting", "vite.config.ts:11"),
+                 ("iac-key", "main.tf:8")})
+            by_key = {(r["signal_class"], r["signal_key"]): r for r in rows}
+            self.assertEqual(
+                by_key[("secret-candidate", "app/.env.example:57")]
+                ["disposition"], "finding")
+            self.assertEqual(
+                by_key[("secret-candidate", "app/.env.example:57")]
+                ["ref"], "SR-PENDING-9")
+            self.assertEqual(
+                by_key[("code-pattern", "app/Svc.cs:42")]
+                ["disposition"], "cleared")
+            self.assertEqual(
+                by_key[("runtime-setting", "vite.config.ts:11")]
+                ["disposition"], "candidate")
+            self.assertEqual(
+                by_key[("iac-key", "main.tf:8")]
+                ["disposition"], "deferred")
+
     def test_single_group_manifest_inherits_canonicalized(self):
         """The --group-manifest fast path inherits flow_checks[]/
         sweep_disposition[] with flow_id canonicalized the same way."""
@@ -518,6 +611,12 @@ class TestQAConsolidate(unittest.TestCase):
                 ],
                 "sweep_disposition": [
                     {"family": "weak-crypto", "disposition": "none"},
+                ],
+                "signal_disposition": [
+                    {"signal_class": "secret-candidate",
+                     "signal_key": "app/.env:3",
+                     "disposition": "finding",
+                     "ref": "SR-PENDING-1"},
                 ],
             }), encoding="utf-8")
 
@@ -539,6 +638,11 @@ class TestQAConsolidate(unittest.TestCase):
             self.assertEqual(manifest["sweep_disposition"],
                              [{"family": "weak-crypto",
                                "disposition": "none"}])
+            self.assertEqual(manifest["signal_disposition"],
+                             [{"signal_class": "secret-candidate",
+                               "signal_key": "app/.env:3",
+                               "disposition": "finding",
+                               "ref": "SR-PENDING-1"}])
 
 
 class TestVerifyGraph(unittest.TestCase):

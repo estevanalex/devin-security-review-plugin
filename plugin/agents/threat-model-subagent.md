@@ -48,11 +48,15 @@ It contains the absolute paths and settings for this step (`repo_path`, `work_di
 `plugin_root`, `repo_index_path`, `repo_facts_path`, `repo_facts_scoped_path`, `mode`,
 `coverage`, `discovery_manifest_path`, `discovery_summary_path`,
 `dfd_summary_path`, `applicable_frameworks`, `component_group`, `file_scope`,
-`pending_id_suffix`, `diff_scope`). Do not guess or recompute these values.
+`pending_id_suffix`, `canonical_flow_ids`, `diff_scope`). Do not guess or recompute these values.
 
 `pending_id_suffix` is a short, filesystem-safe slug unique to this component group.
 Use it as the group-specific part of every `SR-PENDING` ID so IDs from different
 groups cannot collide before the threat-model QA subagent consolidates them.
+
+`canonical_flow_ids` is the discovery manifest's `flows[].flow_id` list,
+verbatim and in authored order. Every `flow_checks[].flow_id` you emit must
+be drawn from this list exactly — see rule 6g.
 
 ### `diff_scope` — diff-scoped review (`--since` runs)
 
@@ -320,11 +324,24 @@ Application` and move on.
 
 6f. **Run the generic defect-shape sweep on internet-facing and data-touching code — and record its outcome.** Beyond the component-specific candidates, apply `references/discovery/targeted-sast-checklists.md` §8's shapes to the group's reachable surfaces: check-then-act read→write splits (TOCTOU), cast-only boundaries, prefix/suffix path matching, default-permit lookups, unbounded accumulation on unauthenticated paths, secrets in URL/log fields, deprecated bypass paths — and for any guard that compares an identifier's *written* form, falsify it against every canonical form the resolver accepts (IPv6 transition prefixes, hex/octal/decimal/trailing-dot IP literals, IDNA). Validation **presence** and **strictness** are separate axes — a handler with no schema is a different defect from one whose schema is permissive; check both. Record each family's outcome in your manifest's `sweep_disposition[]` (`hits` / `none` / `not-swept` with reason) — a family absent from your findings with no sweep record is indistinguishable from never checked, and `check_adjudication_coverage.py` treats a group with scoped candidates but no `sweep_disposition` as starved.
 
-6g. **Disposition the per-flow property checklist on every security-category flow your group touches.** For each `flows[]` entry in the discovery manifest whose `category` is Authentication, Authorization, Webhooks (inbound), or Tenant lifecycle — and that touches your group's components — record every property row from `references/dfd/flow-property-checklist.md` in your manifest's `flow_checks[]` (`verified` / `violated` / `not-applicable` / `not-checked`, with `reason` for the last two). `violated` rows must land in `findings.json` or a named candidate — a violated property with no defect is a dropped finding. `not-checked` is honest; an absent row is not.
+6g. **Disposition the per-flow property checklist on every security-category flow your group touches — with canonical `flow_id`s only.** For each `flows[]` entry in the discovery manifest whose `category` is Authentication, Authorization, Webhooks (inbound), or Tenant lifecycle — and that touches your group's components — record every property row from `references/dfd/flow-property-checklist.md` in your manifest's `flow_checks[]` (`verified` / `violated` / `not-applicable` / `not-checked`, with `reason` for the last two). `violated` rows must land in `findings.json` or a named candidate — a violated property with no defect is a dropped finding. `not-checked` is honest; an absent row is not.
+
+   Every `flow_checks[].flow_id` is copied **verbatim** from the task file's `canonical_flow_ids` — the discovery manifest's own `F<n>` ids. Never emit a descriptive alias (`F1-password-login`, `F8-url-check-dispatch`): an id absent from `canonical_flow_ids` does not reconcile against the rendered `### Flow Inventory by Category` table and is a contract violation, even if it reads more clearly. If the flow you dispositioned is missing from `canonical_flow_ids`, re-check the discovery manifest rather than inventing an id.
 
 6h. **Score against the matrix, your threat model, and your peers — not against the vulnerability class's reputation.** `references/risk-matrix.md` now bars three miscalibrations: (a) *conditional severity under confirmed exposure* — where the evidence already establishes reachability, the band applies it; "would be High if exposed" on a confirmed-exposure finding is a defect; (b) *impact bundling* — impact scores the direct consequence of this defect alone; amplification belongs in `description` or an attack path, never rolled into the rating; (c) *peer divergence* — findings sharing defect class, `reachable_by`, and affected data class should land within one band of each other or name the differentiator. The QA stage's `peer_groups[]` clusters your findings for exactly this check.
 
 6i. **Name actors the route-level authorization evidence supports, and keep the bound attached.** Every `reachable_by[]` entry — and every role named in `description` (an administrator, any authenticated tenant, the service account) — rests on the route-level authorization evidence that admits that actor: the guard, middleware, or decorator cited at `path:line`, or the cited absence of one; the route's existence alone evidences nothing about who can call it (`references/threat-actors.md` rule 7). Where the evidence bounds reachability — an internal network position, a direct peer, a precondition the repository does not show — keep the bound attached wherever you restate the claim: the supporting citation, the likelihood rationale, and `description` (rule 8 there). A bound restated without its qualifier overstates reachability, and an exploitability claim you could not verify keeps its `Inferred, not confirmed` label — rewriting never upgrades it.
+
+6j. **Disposition every scoped repo-facts signal in `signal_disposition[]`.** Every signal your scoped repo-facts file carries in these four classes gets exactly one row in your manifest's `signal_disposition[]` — the per-signal reconciliation ledger that distinguishes "checked, clean" from "never triaged" (a signal with no row is indistinguishable from the latter, and the consolidated coverage check reads this array by key):
+
+   | `signal_class` | Scoped repo-facts source | `signal_key` |
+   |---|---|---|
+   | `secret-candidate` | `secret_candidates[]` entry | the entry's `file:line` |
+   | `code-pattern` | `high_risk_code_patterns[]` entry | the entry's `file:line` |
+   | `iac-key` | `iac_exposure_keys[]` entry | the entry's `file:line` |
+   | `runtime-setting` | `runtime_security_settings[]` entry | the entry's `file:line` |
+
+   `disposition` is one of `finding` (the signal became a finding — `ref` names the `SR-PENDING-*` id), `candidate` (it stays an open candidate — `ref` names the candidate id), `cleared` (you checked it and it is not a defect — `reason` states why, e.g. test fixture, placeholder, reference-not-secret), or `deferred` (not adjudicated — `reason` required; this is a stated coverage limit, never a silent skip). One row per `{signal_class, signal_key}` — `signal_disposition[]` is the per-signal grain; `sweep_disposition[]` keeps its own per-family grain and is not stretched to carry per-signal data. Bulk-rejected classes from rule 9a still emit one `cleared` row per signal — the rows are cheap; an absent row is the defect this contract exists to catch.
 
 7. **Do not pad.** A category with no evidenced finding needs no row. State framework coverage once in the Framework Application section. Ten "no issues identified" rows dilute the register and hide the findings that matter.
 
@@ -582,6 +599,7 @@ THREAT MODEL MANIFEST
 - flows_used: <n> — DFD flows that fed a finding
 - flow_checks: <n> — per-flow property rows dispositioned (rule 6g; full array in threat-model-manifest.json)
 - sweep_disposition: <n> — per-family sweep outcomes recorded (rule 6f; full array in threat-model-manifest.json)
+- signal_disposition: <n> — per-signal repo-facts dispositions recorded (rule 6j; full array in threat-model-manifest.json)
 - coverage_gaps: <components or flows you could not assess, and why>
 ```
 
@@ -602,17 +620,25 @@ Cap the array at ~50 entries; roll coarser rather than exceed it. The sum of
 assessment gaps stay in `coverage_gaps`; `rejected_candidates` is only for
 candidates you adjudicated and rejected.
 
-Two further manifest-only arrays carry the coverage accounting (rules 6f/6g):
+Three further manifest-only arrays carry the coverage accounting (rules
+6f/6g/6j):
 
 - `flow_checks[]` — one row per (flow, property): `{"flow_id", "property",
   "disposition", "evidence"?, "reason"?, "finding_id"?}` with `reason`
   required for `not-applicable`/`not-checked` and `finding_id` expected for
   `violated` — see `references/dfd/flow-property-checklist.md` for the
-  property keys.
+  property keys. `flow_id` is verbatim from the task file's
+  `canonical_flow_ids` (rule 6g) — never a descriptive alias.
 - `sweep_disposition[]` — one row per defect family you swept:
   `{"family", "disposition": "hits" | "none" | "not-swept" | "not-applicable",
   "hits": ["SR-PENDING-..."], "reason"?}`. `not-swept` requires `reason` and
   is disclosed in Coverage and Limitations — never silently omit a family.
+- `signal_disposition[]` — one row per scoped repo-facts signal (rule 6j):
+  `{"signal_class": "secret-candidate" | "code-pattern" | "iac-key" |
+  "runtime-setting", "signal_key": "<file:line>", "disposition": "finding" |
+  "candidate" | "cleared" | "deferred", "ref"?, "reason"?}` with `ref`
+  naming the finding or candidate for `finding`/`candidate` and `reason`
+  required for `cleared`/`deferred`.
 
 Do not add scalar counts beyond these. An earlier version of this contract
 asked for thirteen more (`by_rating`, `by_component_type`,

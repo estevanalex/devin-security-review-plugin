@@ -508,7 +508,8 @@ rewrites, correlations, confirmed attack paths) and then run
 `python "{plugin_root}/scripts/qa_consolidate_findings.py" --findings-aggregated "{findings_aggregated_path}" --arch-graph "{arch_graph_path}" --work-dir "{work_dir}" --qa-decisions "{qa_decisions_path}" --out-findings "{findings_file}" --out-manifest "{work_dir}/threat-model-manifest.json" --repo "{repo_path}"`.
 The script writes the final findings.json, seeds
 "{work_dir}/threat-model-manifest.json" with the merged
-`flow_checks[]`/`sweep_disposition[]` records from every group's manifest
+`flow_checks[]`/`sweep_disposition[]`/`signal_disposition[]` records from
+every group's manifest
 (`flow_id`s canonicalized to `F<n>`), and prints a JSON summary. If it
 exits 1 with `citation_errors`, the consolidated register cites paths or
 lines that do not resolve in the target repo — fix the offending evidence
@@ -519,10 +520,12 @@ the consolidated "{work_dir}/threat-model-summary.md" (including `### Controls
 Observed`, `### Attack Paths`, and `### Blast Radius`
 subsections), "{work_dir}/recommendations.md" (the `## So What? —
 Recommendations` section — every recommendation cites the `SR-PENDING-*` IDs
-it retires; every active Critical/High finding must be named by at least one
-recommendation), and complete "{work_dir}/threat-model-manifest.json" — add
+it retires; every active Critical/High/Medium finding is named by at least
+one recommendation or declared in the manifest's `recommendation_gaps[]`
+with a reason), and complete "{work_dir}/threat-model-manifest.json" — add
 your manifest fields to the file the script wrote, keeping every merged
-`flow_checks[]`/`sweep_disposition[]` row verbatim; dropping or rewriting
+`flow_checks[]`/`sweep_disposition[]`/`signal_disposition[]` row verbatim;
+dropping or rewriting
 merged rows is a gate-level defect. Emit only
 `SR-PENDING-*` and `AP-PENDING-*` IDs. Return only the threat-model-manifest JSON."""
 
