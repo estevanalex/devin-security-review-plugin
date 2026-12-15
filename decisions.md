@@ -1918,6 +1918,35 @@ and neither joins `RANKED_CANDIDATE_CATEGORIES`: like
 `ai_agentic_signals` they are technology/trust signals for gates, not
 adjudication candidates.
 
+### 53. Spec #88 — publication guard residual: confidential header + publishable-path warning (ticket #100)
+
+The P10 residual after the gitignore guard shipped: two warn-never-block
+additions, both consistent with the existing publication contract (a
+report discloses every finding, so it must never reach a published
+surface).
+
+- **Confidential marker is mechanically owned.** The report header's
+  `**Classification:** CONFIDENTIAL` line sits directly under the title —
+  the standard position for a document classification — and
+  `finalize_report.py::_insert_confidential_marker` guarantees it before
+  assembly (an authored header line already carrying "confidential"
+  satisfies the contract and is kept verbatim, so the marker is
+  idempotent). `report-template.md` shows the line in the canonical
+  skeleton; the OUT-1 contract states the marker and the
+  do-not-publish rule.
+- **Tracked/docs-site detection reuses `git ls-files`.**
+  `preflight.py::find_publishable_reports` reports
+  `publication_guard.tracked_reports` (committed `security-review-*.md`
+  files — the next push publishes them) and
+  `publication_guard.docs_site_reports` (untracked report files under a
+  recognised docs-site root — `docs/`, `site/`, `public/`, `www/`,
+  `website/`, `content/`, `static/`, `pages/`, `gh-pages`, `_site` —
+  which a site build publishes without a commit needing to name them);
+  tracked hits are deduplicated out of the docs-site list. A third
+  signal, `output_dir_docs_site`, warns when `--out` itself points
+  inside a docs-site root — the same hazard caught before this run's
+  report exists. Every hit warns plus adds a `scope_notes` line (the
+  report's Scope and Context discloses it); nothing fails.
 
 ## Open Items
 

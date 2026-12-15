@@ -88,6 +88,16 @@ NAMESPACE = "sec-review"
 FILE_COUNT_THRESHOLD = 150_000
 SERVICE_COUNT_THRESHOLD = 20
 
+# Publication guard residual (ticket #100): a security-review report
+# discloses every finding the review produced, so a report file on a path
+# git tracks — or under a docs-site root a site build would publish — is
+# a disclosure channel. Detection is warn-only, never blocking.
+REPORT_FILE_RE = re.compile(r"security-review-[^/\\]*\.md$", re.IGNORECASE)
+DOCS_SITE_ROOTS = (
+    "docs", "doc", "site", "website", "www", "public",
+    "static", "content", "pages", "gh-pages", "_site",
+)
+
 # Manifests that mark a *project*. Counting these as services overcounts badly:
 # a .NET or npm monorepo has one per library, so any such repo trips the service
 # threshold and is silently downgraded to sampled mode. Kept only for reporting.
@@ -672,6 +682,39 @@ def _write_sentinel(payload: dict) -> None:
     os.replace(tmp, SENTINEL)
 
 
+# ------------------------------------------------------- publication guard
+def find_publishable_reports(repo: Path, tracked_files: list[str]) -> dict:
+    """Report files sitting on paths git or a docs site would publish.
+
+    ``tracked_reports``: ``git ls-files`` entries named like a review
+    report — already committed, so the next push or site build publishes
+    them. ``docs_site_reports``: report files on disk under a recognised
+    docs-site root (GitHub-Pages ``docs/``, MkDocs, Hugo, Docusaurus and
+    the common static roots) that are not already tracked — tracked ones
+    are reported above, not twice.
+    """
+    tracked = sorted(f for f in tracked_files if REPORT_FILE_RE.search(f))
+    tracked_set = set(tracked)
+    onsite: list[str] = []
+    for root_name in DOCS_SITE_ROOTS:
+        root_dir = repo / root_name
+        if not root_dir.is_dir():
+            continue
+        for path in sorted(root_dir.rglob("security-review-*.md")):
+            if not path.is_file():
+                continue
+            try:
+                rel = path.resolve().relative_to(repo.resolve()).as_posix()
+            except ValueError:
+                continue
+            if rel not in tracked_set:
+                onsite.append(rel)
+    return {
+        "tracked_reports": tracked,
+        "docs_site_reports": sorted(set(onsite)),
+    }
+
+
 # ---------------------------------------------------------------------- main
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -1089,6 +1132,61 @@ def main(argv: list[str]) -> int:
             "submodule's tracked contents): "
             + ", ".join(submodule_paths[:8])
             + (" …" if len(submodule_paths) > 8 else "")
+        )
+
+    # ---- 5c. publication guard residual ------------------------------------
+    # The report discloses every finding the review produced, so a report
+    # file on a path git tracks — or under a docs-site root a site build
+    # publishes — is a disclosure channel. Warn and scope-note, never
+    # block: the file may predate this plugin or be deliberately published.
+    publication = find_publishable_reports(repo, files)
+    publication["output_dir_docs_site"] = None
+    if path_within(out_dir, repo):
+        rel_out = out_dir.resolve().relative_to(repo.resolve()).as_posix()
+        if rel_out.split("/", 1)[0] in DOCS_SITE_ROOTS:
+            publication["output_dir_docs_site"] = rel_out
+    pf.data["publication_guard"] = publication
+    if publication["tracked_reports"]:
+        hits = publication["tracked_reports"]
+        pf.warn(
+            f"{len(hits)} security review report file(s) are tracked by "
+            f"git and would be committed or published: "
+            f"{', '.join(hits[:8])}"
+            + (" …" if len(hits) > 8 else "")
+            + " — reports carry security-sensitive findings. Remove them "
+            "from the index (git rm --cached) and keep reports under the "
+            "gitignored review namespace."
+        )
+        scope_notes.append(
+            f"{len(hits)} prior report file(s) are tracked by git "
+            f"({', '.join(hits[:8])}) — reports carry security-sensitive "
+            "findings and must not be committed or published"
+        )
+    if publication["docs_site_reports"]:
+        hits = publication["docs_site_reports"]
+        pf.warn(
+            f"{len(hits)} security review report file(s) sit under a "
+            f"docs-site root a site build would publish: "
+            f"{', '.join(hits[:8])}"
+            + (" …" if len(hits) > 8 else "")
+            + " — move them under the review namespace "
+            "(.devin/sec-review/) or delete them."
+        )
+        scope_notes.append(
+            f"{len(hits)} report file(s) sit on a docs-site path "
+            f"({', '.join(hits[:8])}) — a site build would publish them"
+        )
+    if publication["output_dir_docs_site"]:
+        pf.warn(
+            f"the --out directory {out_dir} sits under docs-site root "
+            f"'{publication['output_dir_docs_site'].split('/', 1)[0]}/' — "
+            "a site build would publish this run's report. Point --out "
+            "outside the docs site, or keep the default review namespace."
+        )
+        scope_notes.append(
+            "the review output directory sits on a docs-site path "
+            f"({publication['output_dir_docs_site']}) — a site build "
+            "would publish the report"
         )
     pf.data["scope_notes"] = scope_notes
 
