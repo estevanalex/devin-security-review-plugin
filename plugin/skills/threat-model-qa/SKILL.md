@@ -1,6 +1,6 @@
 ---
 name: threat-model-qa
-version: "0.10.2"
+version: "0.11.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -92,7 +92,16 @@ consolidated Threat Model section and findings register.
    Use `terminal_data_class` (with
    `terminal_asset_id` null) for a chain whose destination has no
    `arch-graph.json` asset. A zero-confirmed outcome is stated plainly as
-   "None identified".
+   "None identified". Each confirmed chain carries the optional card
+   fields the attack-path cards render: `preconditions[]`,
+   `attack_technique` (`{framework, id}` — a technique id from the
+   bundled ATT&CK/ATLAS corpus, never a tactic id or an invented one),
+   `risk_rating` on the chain and on each step, and `detection`
+   (`{description, at_step_finding_id?}`). `default_deployed` is not
+   authored: `qa_consolidate_findings.py` writes it mechanically from
+   the deployable-unit signal wherever the terminal resolves to one —
+   the signal wins over any authored value; absent signal means `null`
+   or absent.
 4. **QA-check** references for every `Critical` and `High` finding and a sample of
    others. Open the cited files; reject or re-score unsupported claims. On every
    finding, re-derive `reachable_by` from the code that actually gates access
@@ -146,7 +155,8 @@ consolidated Threat Model section and findings register.
    section, `### Controls Observed`, a `### Attack Paths` subsection (confirmed
    chains under `#### AP-<id>` headings, or an explicit "None identified" — no
    authored Mermaid: `render_attack_paths.py` injects each chain's diagram
-   under its heading at assembly time),
+   under its heading at assembly time, and `render_attack_graph.py` splices
+   the combined union figure under the section heading),
    `### Blast Radius`, and one `## Findings Register` table with `Defect Class`
    and `Actor` columns, `Finding` rendered as the bare `**title**` and a
    separate `Narrative` column carrying `description`, followed by the actor
@@ -173,7 +183,9 @@ consolidated Threat Model section and findings register.
     optional; an empty file is a pass-through. `attack_paths[]`
     must contain confirmed chains only, each with `id`, `actor`, `steps[]`,
     `terminal_asset_id`, `terminal_data_class`, `blast_radius`, and
-    `cheapest_break`.
+    `cheapest_break`, plus the optional card fields (`preconditions[]`,
+    `attack_technique`, chain and per-step `risk_rating`, `detection`) —
+    never `default_deployed`, which the script fills mechanically.
 11. **Run `qa_consolidate_findings.py`** to produce `<output.findings_file>`
     and seed `<output.manifest_file>`:
     ```

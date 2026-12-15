@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:sec-review:references:arch-graph-schema.json",
   "title": "Architecture Graph",
-  "description": "Explicit architecture graph for a security architecture review. Seeded deterministically by scout_repo.py (nodes, package/module edges, dependency edges, data-store nodes), enriched with evidence and edged with flows by the Discovery subagent (which owns the DFD job), and annotated with controls and actors by the Threat Model subagent. Consumed by scripts/render_dfd.py (deterministic Mermaid) and by the threat-model QA subagent (attack-path confirmation, blast radius, controls).",
+  "description": "Explicit architecture graph for a security architecture review. Seeded deterministically by scout_repo.py (nodes, package/module edges, dependency edges, data-store nodes, and -- when derive_units.py's deployable-units.json is present -- 'deployable' nodes with compose-projected runtime edges), enriched with evidence and edged with flows by the Discovery subagent (which owns the DFD job), and annotated with controls, actors and edge annotations by the Threat Model subagent via merge_threat_graph_annotations.py. Consumed by scripts/render_dfd.py (deterministic Mermaid) and by the threat-model QA subagent (attack-path confirmation, blast radius, controls).",
   "type": "object",
   "required": ["schema_version", "repo_path", "generated_at", "nodes", "edges"],
   "additionalProperties": false,
@@ -31,7 +31,7 @@
               "external_service", "secret", "ai_model", "tool", "queue",
               "trust_zone", "package"
             ],
-            "description": "'deployable' = independently deployable unit (Phase 2). 'component' = a module/service within a deployable. 'shared_library' = code consumed by more than one deployable -- the blast-radius unit. 'data_store' = database, cache, object store, etc. 'external_service' = a third-party or internal API the repo calls. 'secret' = a discovered credential-shaped node, linked for blast-radius purposes only, never with the value. 'ai_model' / 'tool' = LLM/agent framework nodes. 'queue' = message broker / queue. 'trust_zone' = a boundary grouping (e.g. 'public-internet', 'internal-vnet'). 'package' = a third-party dependency node, participates in reachability traversal like any other node."
+            "description": "'deployable' = independently deployable unit (wired in by scout_repo.py from deployable-units.json; carries the unit's internet_facing hint and default_deployed signal). 'component' = a module/service within a deployable. 'shared_library' = code consumed by more than one deployable -- the blast-radius unit. 'data_store' = database, cache, object store, etc. 'external_service' = a third-party or internal API the repo calls. 'secret' = a discovered credential-shaped node, linked for blast-radius purposes only, never with the value. 'ai_model' / 'tool' = LLM/agent framework nodes. 'queue' = message broker / queue. 'trust_zone' = a boundary grouping (e.g. 'public-internet', 'internal-vnet'). 'package' = a third-party dependency node, participates in reachability traversal like any other node."
           },
           "name": { "type": "string", "description": "Human-readable name." },
           "owner": { "type": ["string", "null"], "description": "From CODEOWNERS or manifest metadata, if determinable." },
@@ -47,6 +47,10 @@
           },
           "trust_zone": { "type": ["string", "null"], "description": "ID of the trust_zone node this component sits in." },
           "internet_facing": { "type": ["boolean", "null"] },
+          "default_deployed": {
+            "type": "boolean",
+            "description": "For kind=deployable: false when compose declares the service off by default (`deploy.replicas: 0`, `scale: 0`, or a non-empty `profiles:` list), true otherwise. Absent on non-deployable kinds and on units without a compose deployment declaration."
+          },
           "package_coordinates": {
             "type": ["object", "null"],
             "description": "Present only for kind=package nodes.",
@@ -211,7 +215,12 @@
               "http", "rpc", "queue", "import", "project_ref", "depends_on",
               "deploy", "read", "write", "invoke", "prompt"
             ],
-            "description": "'project_ref' = workspace/solution-level reference (npm workspace, .sln project reference, go.work, Gradle/Maven module, Cargo/pyproject workspace member). 'depends_on' = package dependency edge from the lockfile graph. 'invoke' = tool/function call in an agentic system. 'prompt' = a prompt-construction edge (untrusted content flowing into a model context)."
+            "description": "'project_ref' = workspace/solution-level reference (npm workspace, .sln project reference, go.work, Gradle/Maven module, Cargo/pyproject workspace member). 'depends_on' = package dependency edge from the lockfile graph, or a declared compose service dependency (depends_on/links/host-key env value). 'http'/'rpc'/'queue'/'read'/'write' = runtime flow edges (compose URI projection or agent annotation). 'invoke' = tool/function call in an agentic system. 'prompt' = a prompt-construction edge (untrusted content flowing into a model context)."
+          },
+          "finding_ids": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Finding IDs (SR-*) attributed to this edge by threat-model graph-annotations merges (merge_threat_graph_annotations.py); renderers print them on every non-OK edge so the diagram carries the same linkage the findings register does."
           },
           "protocol": { "type": ["string", "null"], "description": "e.g. 'https', 'grpc', 'amqp', 'sql'." },
           "data_classes": {

@@ -445,8 +445,10 @@ if you have not already loaded it, then read "{work_dir}/discovery-task.json". R
 "{plugin_root}/scripts/scout_repo.py" with --repo and --work-dir from the task file if
 "{work_dir}/repo-index.json" or "{work_dir}/repo-facts.json" is missing, then read both.
 If `arch_graph_diagram_path` is set and exists, read its node/edge counts for the
-prose under "### High-level Component and Trust-boundary Diagram" — do not embed
-its Mermaid block. If `history_secrets_path` is
+prose under "### High-level Component and Trust-boundary Diagram" — the
+deterministic render IS that section's diagram (re-rendered from the post-merge
+graph and spliced at assembly); do not embed its Mermaid block and do not draw a
+substitute — enrich `graph_additions` instead. If `history_secrets_path` is
 set and exists, read it as additional seed evidence for "### Secrets and Credential
 Material".
 Follow the profile instructions for both parts of the job: write
@@ -467,10 +469,12 @@ repo index, then `repo_facts_scoped_path` if it is set (otherwise the full
 `repo_facts_path`), then the discovery manifest (components, flows,
 graph context). Read
 `arch_graph_path` (the scoped graph for this group) and, if you need wider
-context, `full_arch_graph_path`. You MUST position canonical actors and
-identify `enforced` controls for the components in this group and write them
+context, `full_arch_graph_path`. You MUST position canonical actors, identify
+`enforced` controls for the components in this group, and annotate the edges
+findings travel (`edges[]` entries carrying `finding_ids`, `evidence` and —
+where you classified a boundary crossing — `boundary_class`), and write them
 to "{group_dir}/graph-annotations.json". A sidecar with
-empty `controls` and `actors` is only acceptable if the group genuinely has no
+empty `controls`, `actors` and `edges` is only acceptable if the group genuinely has no
 reachable trust boundary. Do not write a per-component narrative section —
 there is no `### Threat Narrative by Component` in this contract; a finding's
 `description` carries the architectural context, and components you could not
@@ -478,8 +482,8 @@ assess go in `coverage_gaps`. Write
 "{group_dir}/threat-model-summary.md",
 "{group_dir}/threat-model-manifest.json",
 "{group_dir}/findings.json", and
-"{group_dir}/graph-annotations.json" with any controls
-and actor positions you can confirm, then return only the threat-model-manifest
+"{group_dir}/graph-annotations.json" with any controls,
+edge annotations and actor positions you can confirm, then return only the threat-model-manifest
 JSON."""
 
 THREAT_QA_PROMPT = """\
@@ -498,7 +502,13 @@ above any individual step's own rating (rule 8,
 chain's own risk. Emit an `attack_paths[]` array of confirmed chains using
 `AP-PENDING-<random>` ID placeholders, and `terminal_data_class` (with
 `terminal_asset_id` null) for a chain whose destination has no corresponding
-`arch-graph.json` asset. Write `### Attack Paths` honestly: "None identified"
+`arch-graph.json` asset. Each confirmed chain also carries the card fields
+where the analysis supports them — `preconditions[]`, `attack_technique`
+(`{{"framework", "id"}}` — a technique id from the bundled ATT&CK/ATLAS
+corpus), `risk_rating` on the chain and each step, and `detection`
+(`{{"description", "at_step_finding_id"}}`); `default_deployed` is filled
+mechanically from the deployable-unit signal, never authored. Write
+`### Attack Paths` honestly: "None identified"
 means you looked and confirmed nothing — and list each rejected candidate with
 its one-line reason beneath it. `qa-decisions.json` must carry the same list
 as `attack_paths_rejected[]` (`{{"summary", "reason"}}` per chain).
@@ -774,7 +784,18 @@ def compute_action(state: dict) -> dict:
         return {"action": "abort", "id": "guard_probe",
                 "errors": _guard_probe_errors(verdict)}
 
-    # ---- Step 0c: scout / derive_units / render_dfd / scan_history -----------
+    # ---- Step 0c: derive_units / scout / render_dfd / scan_history ----------
+    # derive_units runs before scout: scout_repo.py wires the units into
+    # arch-graph.json (deployable nodes + compose-projected runtime edges)
+    # when deployable-units.json is already in the work dir.
+    units = W / "deployable-units.json"
+    triage = pf.get("triage") or {}
+    if triage.get("derived_unit_count") is None and not _done(state, "derive_units"):
+        return _run_action(
+            state, "derive_units", "derive_units.py",
+            ["--repo", R, "--work-dir", str(W)],
+            optional_writes=[units], on_fail="note")
+
     index = W / "repo-index.json"
     facts = W / "repo-facts.json"
     graph = W / "arch-graph.json"
@@ -788,14 +809,6 @@ def compute_action(state: dict) -> dict:
         return {"action": "abort", "id": "scout",
                 "errors": ["scout_repo.py completed but repo-index.json, "
                            "repo-facts.json or arch-graph.json is missing"]}
-
-    units = W / "deployable-units.json"
-    triage = pf.get("triage") or {}
-    if triage.get("derived_unit_count") is None and not _done(state, "derive_units"):
-        return _run_action(
-            state, "derive_units", "derive_units.py",
-            ["--repo", R, "--work-dir", str(W)],
-            optional_writes=[units], on_fail="note")
 
     diagram = W / "arch-graph-diagram.md"
     if not _done(state, "render_dfd"):
@@ -1580,11 +1593,13 @@ def compute_action(state: dict) -> dict:
             on_fail="note")
 
     if not _done(state, "remap_ids"):
+        # arch-graph.json joins the remap set: edge `finding_ids` carry the
+        # same SR-PENDING-* placeholders the findings register does.
         a = _run_action(
             state, "remap_ids", "remap_pending_ids.py",
             ["--map", str(W / "pending-to-stable-id.json"),
              str(tm_summary), str(recommendations_md), str(findings_delta),
-             str(tm_manifest)],
+             str(tm_manifest), str(graph)],
             on_fail="note")
         return a
     if not _done(state, "sort_findings"):
@@ -1786,6 +1801,7 @@ def compute_action(state: dict) -> dict:
         args = ["--report", str(report_path),
                 "--findings", str(O / "findings.json"), "--repo", R,
                 "--repo-facts", str(facts),
+                "--repo-index", str(index),
                 "--discovery-manifest", str(disc_manifest),
                 "--threat-model-manifest", str(tm_manifest),
                 "--findings-delta", str(findings_delta),

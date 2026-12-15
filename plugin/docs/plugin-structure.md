@@ -71,7 +71,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 
 | Script | Purpose |
 |---|---|---|
-| `scripts/preflight.py` | Repo validation, scale triage, `.gitignore` check, guard + exec-telemetry install, guard self-test, hook tests (write probes + exec-telemetry probe), sentinel, `exec-calls.log` arming — one call, JSON out |
+| `scripts/preflight.py` | Repo validation, scale triage, `.gitignore` check + publication guard (warns on reports at tracked/docs-site paths), guard + exec-telemetry install, guard self-test, hook tests (write probes + exec-telemetry probe), sentinel, `exec-calls.log` arming — one call, JSON out |
 | `scripts/derive_units.py` | Detect deployable units (Dockerfiles, Helm charts, serverless functions, etc.) and write `deployable-units.json` |
 | `scripts/scout_repo.py` | Deterministic repository index (`repo-index.json`) and extracted security facts (`repo-facts.json`) for subagent coverage |
 | `scripts/render_dfd.py` | Render the architecture graph to a high-level and a detailed Mermaid diagram |
@@ -96,7 +96,7 @@ Every orchestration step is a bundled Python script, reached through the single 
 | `scripts/sort_findings.py` | Deterministic sort of Markdown register tables and `findings.json` by risk, component, and ID |
 | `scripts/list_assessed_without_findings.py` | Compute the "### Components Assessed — No Findings" subsection |
 | `scripts/render_prior_findings.py` | Render the `### Resolved Since Last Review` lifecycle buckets (retired / accepted-risk / false-positive / superseded / not-observed) mechanically from `findings-delta.json` |
-| `scripts/finalize_report.py` | Sort, insert no-findings list, insert the exec-call telemetry disclosure into Coverage and Limitations, build `sections.json`, assemble the report, and run the quality gate |
+| `scripts/finalize_report.py` | Sort, insert no-findings list, guarantee the CONFIDENTIAL classification marker in the report header, insert the exec-call telemetry disclosure into Coverage and Limitations, build `sections.json`, assemble the report, and run the quality gate |
 | `scripts/validate_report.py` | Structural quality gate |
 | `scripts/validate_user_inputs.py` | Validate `baseline.json`, `context.json`, and `dfd-corrections.md` before subagents run |
 | `scripts/sec_review.py` | Pipeline driver and single entry point (`init`/`next`/`done`/`status`/`run`/`scripts`) emitting typed actions the review skill executes verbatim |

@@ -213,22 +213,30 @@ it is the authoritative method for this half of the job; everything below is
 the contract, not the procedure.
 
 `arch_graph_diagram_path` is a deterministic Mermaid rendering of
-`arch-graph.json`'s structural skeleton — nodes, workspace/project-reference
-edges, lockfile dependency edges, and data-store nodes grouped by
-`trust_zone`, with `kind: "package"` nodes excluded by default. It is **not**
+`arch-graph.json` under the canonical visual grammar — nodes grouped into
+numbered `Z<n>` trust zones, projected runtime edges tagged by control
+class, `kind: "package"` nodes excluded by default. It is a **preview** of
+the figure that ships under "### High-level Component and Trust-boundary
+Diagram" (rule 12): the shipped copy is re-rendered at assembly from the
+post-merge graph, so your `graph_additions` and the threat model's edge
+annotations are what turn its `[UNVER]` tags into real classes. It is **not**
 the base for any flow-category diagram: those carry semantics (protocols,
-data classification, boundary control classes) the structural graph does not
-model. Read it once, if present, purely as a cross-check for the `trust_zone`
+data classification, per-flow boundary classes) the graph does not model.
+Read it once, if present, purely as a cross-check for the `trust_zone`
 groupings you annotate boundaries with — if a component's zone in the
-rendered graph disagrees with what your own tracing evidences, say so in the
+rendered graph disagrees with what your own tracing evidences, propose the
+zone correction in `graph_additions.node_updates` and say so in the
 relevant flow's narrative rather than silently picking one. Do not embed it
 in `dfd-summary.md`.
 
 `arch_graph_path` (`<work_dir>/arch-graph.json`) is the raw graph — read it
-for its actual node `id`s. `scout_repo.py` seeds only structural edges
-(`project_ref`, `depends_on`) and a coarse default `trust_zone`, so the graph
-has no runtime hops (gateway → service → broker) or internet-facing
-classification until you supply them: for each flow, once you know its
+for its actual node `id`s. `scout_repo.py` seeds `project_ref`/`depends_on`
+structural edges, compose-projected runtime edges
+(`http`/`rpc`/`queue`/`read`/`write` onto deployable nodes, egress onto
+`external_service` nodes) when `deployable-units.json` exists, and a coarse
+default `trust_zone` — so boundary classes, internet-facing precision, and
+any hop outside the compose model (gateway → service → broker, a SaaS named
+only in code) are still yours to supply: for each flow, once you know its
 source, destination, and boundary sequence, propose the graph's missing half
 in the manifest's `graph_additions` field (see DFD rules 9/9a below and the
 output contract). `scripts/merge_dfd_graph_edges.py` validates and merges it;
@@ -282,7 +290,7 @@ not something a "load on demand" framing would have you expect to trim.
 | `references/discovery/secrets-patterns.md` | Step 2, always — secrets discovery and liveness triage |
 | `references/discovery/deployment-and-config-plane.md` | Step 3, always — controls declared in the repository but enforced by the platform: deploy scripts, pipeline resource commands, IaC, app config, runbooks |
 | `references/discovery/entitlement-and-identity.md` | Step 3, always — whether the entitlements code enforces match those anything grants, how identity is proved and accepted, and exposure declared in documentation |
-| `references/dfd/mermaid-conventions.md` | Step 4, always — needed for the embedded diagram's surrounding annotation and any additional hand-drawn diagrams, even when the mechanical rendering is present |
+| `references/dfd/mermaid-conventions.md` | Step 4 and DFD, always — the canonical visual grammar (edge tags, numbered zones, legend, `autonumber`) every diagram follows, plus annotation rules |
 | `references/discovery/tenancy-isolation-patterns.md` | Step 5, always — tenancy model **and the mandatory negative test** |
 | `references/discovery/data-classification.md` | Step 6, always — data classification and handling; also every DFD flow's data classification (DFD rule 2) |
 | `references/discovery/security-control-taxonomy.md` | Step 7, always — stack-agnostic control families and anti-patterns for the deep sweep |
@@ -337,11 +345,11 @@ not something a "load on demand" framing would have you expect to trim.
 
 11. **Escape punctuation in diagrams and tables.** Every Mermaid label with `<br/>`, `(`, `)`, `:`, `,`, `/`, `-`, or `\|` must be quoted: `A["..."]` and `subgraph X["..."]`. In Markdown tables, a literal `|` inside a cell must be escaped as `&#124;` or wrapped in `<code>...</code>`, or the table column count will be wrong.
 
-12. **The mechanically rendered graph feeds prose counts, not the section's diagram.** If `arch_graph_diagram_path` is present, read its node/edge counts and its caption's omitted/collapsed counts and reasons, and state them in one or two sentences under "### High-level Component and Trust-boundary Diagram" — do **not** embed its Mermaid block. It is a **structural** rendering only (nodes, workspace/project-reference edges, lockfile dependency edges, data-store nodes grouped by `trust_zone`, with `component`/`deployable` nodes sharing a `deployable_unit` collapsed into one node per workspace root) and carries no trust-boundary enforcement detail, because neither this agent nor the DFD subagent writes that back to `arch-graph.json` (a known limitation; do not imply otherwise). A diagram of unannotated boxes with no edges, or edges with no control information, gives a reader nothing to act on, and embedding it next to the supplementary diagram below only competes with the diagram that actually carries the finding. `arch-graph.json` itself still carries every `package` node and every individual project node in full for dependency-reachability and blast-radius computation regardless of whether this rendering is embedded.
+12. **The mechanically rendered graph IS this section's diagram — enrich the graph, never redraw it.** If `arch_graph_diagram_path` is present, read its node/edge counts and its caption's omitted/collapsed counts and reasons, and state them in one or two sentences of prose under "### High-level Component and Trust-boundary Diagram". `render_dfd.py` renders that figure deterministically from `arch-graph.json` — every deployable/compose-service node with its projected edges, control-class edge tags (`[OK|PART|UNVER|ABSENT]`), finding ids on non-OK edges, numbered trust zones, and a legend — and `finalize_report.py` re-renders it from the post-merge graph and splices it under the heading at assembly. Do **not** author a Mermaid block under that heading: a hand-drawn substitute competes with the deterministic figure and can draw an edge the graph does not evidence, which is exactly what the deterministic render exists to prevent.
 
-    `scout_repo.py` seeds a default `trust_zone` on every node it produces (`"data"` for data stores, `"application"` for components/deployables otherwise unzoned). That default is coarse by design — it does not distinguish an internet-facing entry point from an internal-only one, and it has no way to add nodes for infrastructure `scout_repo.py` cannot deterministically detect without IaC in the repository (a managed queue, object store, IdP, API gateway, or third-party SaaS dependency named only in application code or prose). Build and embed a Mermaid diagram as **this section's diagram** — replacing the mechanical rendering as the section's visual, not sitting alongside it — covering: (a) a precise trust-zone split where evidence supports one (e.g. distinguishing an internet-facing controller from an internal-only one); (b) any data store, queue, object store, external API, or IdP this repository's evidence establishes, whether or not the mechanical rendering has a node for it; (c) the boundary crossings between them and their enforcing controls, per the "Trust boundaries" convention in `mermaid-conventions.md`. This is the diagram the contract is actually asking for.
+    The render you can read at Step 4 is a **preview**, not the shipped figure — it predates the annotation merges, so most of its edges tag `[UNVER]` and it knows nothing of `finding_ids`. The way you make the shipped figure accurate is upstream, through `graph_additions` (rule D7): propose nodes for infrastructure `scout_repo.py` cannot detect (a managed queue, object store, IdP, API gateway, or third-party SaaS named only in application code or prose), `node_updates` for a trust-zone split sharper than scout's coarse `public`/`application`/`data` default (e.g. distinguishing an internet-facing entry point from an internal-only component), and `edges` carrying `boundary_class`/`control`/`crosses_boundary` for every boundary crossing your tracing establishes. A boundary that exists in evidence but never reaches `graph_additions` stays `[UNVER]` — or invisible — in the shipped figure. If a flow's real topology cannot be expressed in the graph at all, say so in `coverage_gaps` rather than drawing around the model.
 
-    If `arch_graph_diagram_path` is absent or unreadable, hand-draw this diagram from evidence exactly the same way — its presence or absence changes only where the opening prose's node/edge counts come from, not what this section requires.
+    If `arch_graph_diagram_path` is absent or unreadable, the contract is unchanged: say in the prose that the preview render was unavailable and put everything the figure needs into `graph_additions` — still do not hand-draw the section's diagram. `arch-graph.json` itself carries every `package` node and every individual project node in full for dependency-reachability and blast-radius computation regardless of what the render omits.
 
 13. **"Component and Technology Inventory" is a table, not free-text paragraphs.** One row per distinct component — every entry in the `components` array (rule 10) — fixed columns: `| Component | Surface | Type and Technology | Evidence |`. `Surface` is the component's exposed surface — how a caller or the runtime reaches it (`public HTTP API`, `webhook endpoint`, `message consumer`, `packaged library`, `CI pipeline job`, `static site`) — one short phrase, not a paragraph. `Type and Technology` is the stack (language, framework, runtime); `Evidence` is the citation. A large route or message-contract enumeration may cite a separate route table below the main inventory table rather than being folded into it, but it must still be tabular, never prose. Escape a literal `|` inside a cell per rule 11. The table is the section's content — do not precede it with a prose paragraph that restates the same facts; a sentence of framing context is fine, a paragraph that duplicates every row's information is not.
 
@@ -392,7 +400,7 @@ D7a. **A caller-controlled dispatch surface's edge must reach a representative a
 
    Where the mechanism can resolve to too many targets to trace exhaustively, or none could be evidenced from the repository, say so explicitly in `coverage_gaps` as a residual-verification gap — never a silent "potentially" that reads as settled when it is not.
 
-D8. **Every documented flow is drawn — a text-only annotation is not a produced diagram.** Every flow entry opens with its manifest `flow_id` (`**F1 — name.**`), and every flow you document appears in a Mermaid diagram embedded in its `### * Flows` subsection immediately after the annotation block — one diagram may cover several flows sharing a control pattern — `flowchart LR` for hop chains, `sequenceDiagram` for multi-step handshakes — per `references/dfd/mermaid-conventions.md`. Every diagram is followed by an italic `*Covers: F<n>…*` caption naming the manifest `flow_id`s it draws — the visible link between the drawing and the `flows[]` entries. Boundary `subgraph` titles name the enforcing control and its class, an `unpinned`/`disabled`/`partial` boundary is drawn as bypassable rather than as if it holds, protocol and data classification ride on the edges, and no `candidate_id`s or control families appear inside the diagram. The annotation table is the analysis; the diagram is the deliverable — the section is named Data Flow *Diagrams*. An absent category states "none found" with its search and carries no diagram; that is the only no-diagram outcome the contract allows. `validate_report.py` checks every manifest-documented flow category for a matching subsection carrying at least one `mermaid` block, errors on a documented `flow_id` no `Covers:` caption names, and reconciles `diagrams` against the actual fence count — all gate errors.
+D8. **Every documented flow is drawn — a text-only annotation is not a produced diagram.** Every flow entry opens with its manifest `flow_id` (`**F1 — name.**`), and every flow you document appears in a Mermaid diagram embedded in its `### * Flows` subsection immediately after the annotation block — one diagram may cover several flows sharing a control pattern — `flowchart LR` for hop chains, `sequenceDiagram` for multi-step handshakes — per the canonical visual grammar in `references/dfd/mermaid-conventions.md`: every edge carries its `[OK|PART|UNVER|ABSENT]` control-class tag, trust-zone `subgraph` titles are numbered `Z<n> - <name>`, a `sequenceDiagram` of 3+ ordered messages starts with `autonumber`, labels are ASCII-only, and the legend line renders under every figure. Every diagram is followed by an italic `*Covers: F<n>…*` caption naming the manifest `flow_id`s it draws — the visible link between the drawing and the `flows[]` entries. Boundary `subgraph` titles name the enforcing control and its class, an `unpinned`/`disabled`/`partial` boundary is drawn as bypassable rather than as if it holds, protocol and data classification ride on the edges, and no `candidate_id`s or control families appear inside the diagram. The annotation table is the analysis; the diagram is the deliverable — the section is named Data Flow *Diagrams*. An absent category states "none found" with its search and carries no diagram; that is the only no-diagram outcome the contract allows. `validate_report.py` checks every manifest-documented flow category for a matching subsection carrying at least one `mermaid` block, errors on a documented `flow_id` no `Covers:` caption names, and reconciles `diagrams` against the actual fence count — all gate errors.
 
 ## Corrections handling
 

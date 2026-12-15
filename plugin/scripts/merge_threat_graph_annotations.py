@@ -16,9 +16,9 @@ or with explicit files:
       [--out <arch-graph.json>]
 
 The per-group threat-model subagent emits a `graph-annotations.json` sidecar
-containing `controls[]` and `actors[]` it could confidently position for its
-component group. This script validates and merges those sidecars into the main
-architecture graph before the QA subagent walks it.
+containing `controls[]`, `actors[]` and `edges[]` it could confidently
+position for its component group. This script validates and merges those
+sidecars into the main architecture graph before the QA subagent walks it.
 
 Merge policy
 ------------
@@ -35,6 +35,16 @@ Merge policy
   `enforced` when a contributing record carries `falsification.result ==
   "verified"`, and is capped at `partial` when a record reports a violated
   guarantee. Presence evidence alone merges no higher than `unverified`.
+- `edges[]`: keyed by the `from->to:kind` composite. Matching an existing edge
+  unions `evidence`/`finding_ids`/`data_classes` and fills in
+  `boundary_class`/`protocol`/`crosses_boundary`/`control` only where the edge
+  does not already carry them -- the merge refines, it does not clobber. An
+  annotation whose endpoints both resolve to existing nodes is added as a new
+  edge; one whose endpoints do not resolve is dropped with a warning, because
+  a real edge needs real endpoints. Entries with an empty `evidence` list, a
+  `kind` outside the schema enum, or a `boundary_class` outside the enum are
+  rejected: an evidence-less edge is an assertion, not an observation, and an
+  unknown control class means the sidecar drifted from the schema.
 
 The script is fail-soft: malformed sidecar entries are skipped with a warning
 and the graph is still written. Only a missing or unreadable `--arch-graph`
@@ -70,6 +80,15 @@ CANONICAL_ACTORS = {
     "compromised_model",
     "network_adjacent",
 }
+
+# Enums mirrored from plugin/references/arch-graph-schema.json. These are the
+# contract the graph validates against; an edge annotation outside them is a
+# schema violation, not a synonym to normalize.
+EDGE_KINDS = {
+    "http", "rpc", "queue", "import", "project_ref", "depends_on",
+    "deploy", "read", "write", "invoke", "prompt",
+}
+BOUNDARY_CLASSES = set(CONTROL_STATUS_ORDER)
 
 
 def warn(msg: str) -> None:
@@ -209,6 +228,113 @@ def _valid_actor(actor: dict, source: str) -> tuple[bool, dict]:
         "starts_in": starts_in,
         "credentials_held": credentials,
     }
+
+
+def _valid_edge_annotation(edge: dict, source: str) -> tuple[bool, dict]:
+    if not isinstance(edge, dict):
+        warn(f"edge entry is not a JSON object in {source}")
+        return False, {}
+
+    from_id, to_id, kind = edge.get("from"), edge.get("to"), edge.get("kind")
+    if not isinstance(from_id, str) or not from_id or not isinstance(to_id, str) or not to_id:
+        warn(f"edge entry in {source} has a missing 'from' or 'to'")
+        return False, {}
+    if kind not in EDGE_KINDS:
+        warn(f"edge entry {from_id}->{to_id} in {source} has kind {kind!r} not in the schema enum")
+        return False, {}
+
+    evidence = edge.get("evidence")
+    if not isinstance(evidence, list) or not evidence or not all(isinstance(e, str) for e in evidence):
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has no evidence -- an edge with no citation is an assertion")
+        return False, {}
+
+    finding_ids = edge.get("finding_ids") or []
+    if not isinstance(finding_ids, list) or not all(isinstance(f, str) for f in finding_ids):
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has invalid finding_ids")
+        return False, {}
+
+    boundary_class = edge.get("boundary_class")
+    if boundary_class is not None and boundary_class not in BOUNDARY_CLASSES:
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has unknown control class {boundary_class!r}")
+        return False, {}
+
+    protocol = edge.get("protocol")
+    if protocol is not None and not isinstance(protocol, str):
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has non-string protocol")
+        return False, {}
+
+    crosses_boundary = edge.get("crosses_boundary")
+    if crosses_boundary is not None and not isinstance(crosses_boundary, bool):
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has non-boolean crosses_boundary")
+        return False, {}
+
+    data_classes = edge.get("data_classes") or []
+    if not isinstance(data_classes, list) or not all(isinstance(d, str) for d in data_classes):
+        warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has invalid data_classes")
+        return False, {}
+
+    control = edge.get("control")
+    if control is not None:
+        if not isinstance(control, dict) or not isinstance(control.get("name"), str) \
+                or not isinstance(control.get("evidence"), list):
+            warn(f"edge entry {from_id}->{to_id}:{kind} in {source} has invalid control record")
+            return False, {}
+
+    return True, {
+        "from": from_id,
+        "to": to_id,
+        "kind": kind,
+        "evidence": evidence,
+        "finding_ids": finding_ids,
+        "boundary_class": boundary_class,
+        "protocol": protocol,
+        "crosses_boundary": crosses_boundary,
+        "data_classes": data_classes,
+        "control": control,
+    }
+
+
+def merge_edge_annotations(graph: dict, annotations: list[dict]) -> dict[str, int]:
+    """Merge validated edge annotations into graph["edges"] in place."""
+    stats = {"edges_annotated": 0, "edges_added": 0, "edges_dangling": 0}
+    edges = graph.get("edges")
+    if not isinstance(edges, list):
+        edges = []
+        graph["edges"] = edges
+    node_ids = {
+        n.get("id") for n in graph.get("nodes") or []
+        if isinstance(n, dict) and isinstance(n.get("id"), str)
+    }
+    by_key = {
+        (e.get("from"), e.get("to"), e.get("kind")): e
+        for e in edges if isinstance(e, dict)
+    }
+    for ann in annotations:
+        key = (ann["from"], ann["to"], ann["kind"])
+        target = by_key.get(key)
+        if target is None:
+            if ann["from"] not in node_ids or ann["to"] not in node_ids:
+                warn(
+                    f"edge annotation {ann['from']}->{ann['to']}:{ann['kind']} dropped: "
+                    "endpoint(s) do not resolve to a graph node"
+                )
+                stats["edges_dangling"] += 1
+                continue
+            target = {"from": ann["from"], "to": ann["to"], "kind": ann["kind"], "evidence": []}
+            edges.append(target)
+            by_key[key] = target
+            stats["edges_added"] += 1
+        else:
+            stats["edges_annotated"] += 1
+        target["evidence"] = sorted(set(target.get("evidence") or []) | set(ann["evidence"]))
+        if ann["finding_ids"]:
+            target["finding_ids"] = sorted(set(target.get("finding_ids") or []) | set(ann["finding_ids"]))
+        for opt in ("boundary_class", "protocol", "crosses_boundary", "control"):
+            if ann[opt] is not None and target.get(opt) is None:
+                target[opt] = ann[opt]
+        if ann["data_classes"]:
+            target["data_classes"] = sorted(set(target.get("data_classes") or []) | set(ann["data_classes"]))
+    return stats
 
 
 def _collect_sidecars(annotations_dir: Path | None, annotations: list[Path]) -> list[Path]:
@@ -361,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
 
     all_controls: list[dict] = []
     all_actors: list[dict] = []
+    all_edge_annotations: list[dict] = []
     warnings: list[str] = []
     empty_sidecars: list[str] = []
     malformed_sidecars: list[str] = []
@@ -377,7 +504,8 @@ def main(argv: list[str] | None = None) -> int:
 
         controls = data.get("controls") or []
         actors = data.get("actors") or []
-        if not controls and not actors:
+        edge_entries = data.get("edges") or []
+        if not controls and not actors and not edge_entries:
             empty_sidecars.append(str(sidecar))
 
         for i, control in enumerate(controls):
@@ -394,6 +522,13 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 warnings.append(f"{sidecar}: skipped actor[{i}]")
 
+        for i, edge_entry in enumerate(edge_entries):
+            ok, valid = _valid_edge_annotation(edge_entry, str(sidecar))
+            if ok:
+                all_edge_annotations.append(valid)
+            else:
+                warnings.append(f"{sidecar}: skipped edge[{i}]")
+
     if empty_sidecars:
         # Surface this loudly: empty sidecars mean the per-group subagent
         # did not position actors or identify controls.
@@ -405,6 +540,7 @@ def main(argv: list[str] | None = None) -> int:
 
     merged_actors = merge_actors(all_actors, existing_zones)
     merged_controls = merge_controls(all_controls)
+    edge_stats = merge_edge_annotations(graph, all_edge_annotations)
 
     # Do not clobber any actors/controls that were already present (e.g. from
     # a previous merge or from a future enrichment); merge with them.
@@ -425,6 +561,9 @@ def main(argv: list[str] | None = None) -> int:
         "sidecars_malformed": len(malformed_sidecars),
         "controls_merged": len(graph["controls"]),
         "actors_merged": len(graph["actors"]),
+        "edges_annotated": edge_stats["edges_annotated"],
+        "edges_added": edge_stats["edges_added"],
+        "edges_dangling": edge_stats["edges_dangling"],
         "warnings": warnings[:20],
         "empty_sidecars_sample": empty_sidecars[:5],
     }

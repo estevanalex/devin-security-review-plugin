@@ -349,6 +349,11 @@
                   "description": "References an entry in findings[].id. Every step must cite an existing finding -- a step with no corresponding finding is not a step this review can defend."
                 },
                 "description": { "type": "string", "minLength": 10, "description": "What this step accomplishes, in one sentence: what the actor gains or where they move to." },
+                "risk_rating": {
+                  "type": "string",
+                  "enum": ["Low", "Medium", "High", "Critical"],
+                  "description": "This step's own rating on the references/risk-matrix.md scale -- how the step's defect scores on its own, independent of the chain it participates in. The chain's rating is NOT the max of its steps: a sequence of individually-Low or -Medium conditions across boundaries can compose into a Critical chain, and per-step ratings are what let a reader see that composition. Optional; renderers print it on the step's card node when present."
+                },
                 "evidence": {
                   "type": "array",
                   "items": { "type": "string" },
@@ -391,6 +396,52 @@
               },
               "recommendation": { "type": "string", "minLength": 20, "description": "Why breaking the chain here is cheaper than at any other step." }
             }
+          },
+          "preconditions": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Conditions that must hold for this chain to be viable, beyond what each step's own finding already evidences -- e.g. 'the actor already holds a valid tenant session', 'the debug profile is enabled in the deployed compose overlay'. Each entry is one condition in plain prose. Optional; absent or empty means the steps alone carry the chain's requirements."
+          },
+          "attack_technique": {
+            "type": "object",
+            "required": ["framework", "id"],
+            "additionalProperties": false,
+            "description": "The dominant technique this chain instantiates, referenced the same way findings' categories[] reference frameworks: the framework key plus the technique's own id from the bundled corpus (references/frameworks/mitre-attack-subset.md or mitre-atlas-techniques.md). Technique ids only (T####/T####.### or AML.T####[.###]) -- never a tactic id (TA####/AML.TA####) and never an id outside the bundled file; validate_report.py checks membership. Optional -- a chain that matches no evidenceable technique carries no entry rather than an approximated one.",
+            "properties": {
+              "framework": {
+                "type": "string",
+                "enum": ["MITRE-ATTACK", "MITRE-ATLAS"],
+                "description": "Which bundled technique corpus the id comes from."
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^(T\\d{4}(\\.\\d{3})?|AML\\.T\\d+(\\.\\d+)?)$",
+                "description": "e.g. 'T1552.001', 'T1190', 'AML.T0051'. Must exist verbatim in the named framework's bundled reference file."
+              },
+              "name": { "type": "string", "description": "The technique's display name, copied from the corpus entry (e.g. 'Exploit Public-Facing Application')." }
+            }
+          },
+          "risk_rating": {
+            "type": "string",
+            "enum": ["Low", "Medium", "High", "Critical"],
+            "description": "The chain's own rating on the references/risk-matrix.md scale -- the threat-model QA subagent's step-4 judgment of what the specific combination of steps grants the actor, not inherited from any step's individual rating (a chain can outscore every step it stands on). Optional; absence means the chain was not separately scored, not that it is unrisky."
+          },
+          "detection": {
+            "type": "object",
+            "required": ["description"],
+            "additionalProperties": false,
+            "description": "The detection opportunity for this chain -- where a defender's telemetry can catch the walk, distinct from each constituent finding's own detection guidance. Optional; omit when no detection surface applies rather than inventing one.",
+            "properties": {
+              "description": { "type": "string", "minLength": 20, "description": "What to watch for and where -- the concrete signal, log, or alert point that would surface this chain being walked." },
+              "at_step_finding_id": {
+                "type": "string",
+                "description": "Optional: the steps[].finding_id at which detection lands earliest or most reliably. Must resolve to one of this chain's step finding_ids -- the same remap discipline as cheapest_break.step_finding_id applies."
+              }
+            }
+          },
+          "default_deployed": {
+            "type": ["boolean", "null"],
+            "description": "Whether this chain's destination is live in a default deployment: true when at least one deployable holding the terminal asset runs by default, false when every resolved deployable is off by default (compose replicas: 0 / profiles:). Populated MECHANICALLY by qa_consolidate_findings.py from the deployable-unit signal #98 wires onto arch-graph deployable nodes (asset stored_in[] -> deployable node or component.deployable_unit -> default_deployed); where the signal exists it is authoritative over any agent-authored value. Null or absent means no deployable signal resolved -- the terminal was null, dangling, or held only by nodes no deployable covers -- an honest 'unknown', never a guessed default."
           },
           "confirmed": {
             "type": "boolean",

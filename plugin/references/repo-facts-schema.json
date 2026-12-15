@@ -2,12 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:sec-review:references:repo-facts-schema.json",
   "title": "Repository Facts",
-  "description": "Deterministic, read-only security-fact extraction, written to <work_dir>/repo-facts.json by scripts/scout_repo.py's build_index() (the 'facts' dict literal). This is the security-relevant evidence base the Discovery, DFD and threat-model subagents reason from -- secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, MFE boundaries, runtime security settings, API contracts, high-risk code patterns, large/binary files, and AI/agentic signals. Properties below are listed in the same order they are assigned in scripts/scout_repo.py's 'facts = {...}' literal (plus the few keys appended afterwards, in assignment order), so this file can be diffed against the source by eye when either changes. additionalProperties is false at the top level so an unexpected new top-level key is at least detectable even though not every category's internal shape is enumerated in full depth below -- see the 'Ranked-candidate categories' note for the common shape shared by six of these categories, and per-property descriptions for how much of the rest is spelled out.",
+  "description": "Deterministic, read-only security-fact extraction, written to <work_dir>/repo-facts.json by scripts/scout_repo.py's build_index() (the 'facts' dict literal). This is the security-relevant evidence base the Discovery, DFD and threat-model subagents reason from -- secret candidates, package-source credentials, unpinned dependencies, IaC exposure keys, MFE boundaries, runtime security settings, Dockerfile missing-USER and proxy-header signals, API contracts, high-risk code patterns, large/binary files, and AI/agentic signals. Properties below are listed in the same order they are assigned in scripts/scout_repo.py's 'facts = {...}' literal (plus the few keys appended afterwards, in assignment order), so this file can be diffed against the source by eye when either changes. additionalProperties is false at the top level so an unexpected new top-level key is at least detectable even though not every category's internal shape is enumerated in full depth below -- see the 'Ranked-candidate categories' note for the common shape shared by six of these categories, and per-property descriptions for how much of the rest is spelled out.",
   "type": "object",
   "required": [
     "repo_path", "file_count", "content_scan_coverage", "secret_candidates",
     "package_source_credentials", "unpinned_dependency_manifests",
     "iac_exposure_keys", "mfe_boundaries", "runtime_security_settings",
+    "dockerfiles_missing_user", "proxy_header_signals",
     "api_contracts", "high_risk_code_patterns", "large_or_binary_files",
     "sensitive_material_files", "route_and_handler_files",
     "auth_and_middleware_files", "test_and_fixture_files",
@@ -172,6 +173,36 @@
           "line": { "type": "integer" },
           "setting": { "type": "string", "enum": ["headers", "cors", "https_tls", "proxy", "dev_server", "dangerous_defaults"], "description": "Which RUNTIME_SECURITY_PATTERNS key matched." },
           "value_preview": { "type": "string", "maxLength": 200, "description": "The matching line, stripped and truncated. Despite the name, this is unmasked -- runtime config lines are not treated as credential-bearing the way package_source_credentials' value_preview is." }
+        }
+      }
+    },
+    "dockerfiles_missing_user": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- a keyed repo-facts signal (spec #88 item 5, an input for the later claim gates). One entry per Dockerfile*/Containerfile* (the 'container_files' category, scanned full/unsampled) whose FINAL build stage carries no USER directive, so the image runs as the base image's default user (root for most bases). Only the final stage counts: Docker treats USER as per-stage state, so a USER in an earlier builder stage does not set the runtime user -- see user_in_non_final_stage. Files absent from this list either declare a final-stage USER (including ARG/ENV-indirect forms like 'USER ${APP_USER}', which count as present) or are not container files; coverage of the full container-file set is derivable from repo-index.json's container_files category. Explicit 'USER root' is a different, observed signal owned by scan_hygiene.py's 'container-user-root' fact and is deliberately not duplicated here -- this category reports absence only, keyed by 'file' (the signal is an absence, so it has no line anchor).",
+      "items": {
+        "type": "object",
+        "required": ["file", "stage_count", "user_in_non_final_stage", "final_from_line"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string", "description": "Repo-relative Dockerfile/Containerfile path -- the entry's signal key." },
+          "stage_count": { "type": "integer", "description": "Number of FROM stage boundaries parsed (0 when no FROM matched -- a fragment still reported, since absence of USER cannot be disproven)." },
+          "user_in_non_final_stage": { "type": "boolean", "description": "True when a USER directive exists only in a non-final stage -- the multi-stage shape a naive whole-file grep would miss." },
+          "final_from_line": { "type": "integer", "description": "1-based line of the final FROM (the stage that lacks USER), or 0 when no FROM was parsed." }
+        }
+      }
+    },
+    "proxy_header_signals": {
+      "type": "array",
+      "description": "NOT a ranked-candidate category -- a keyed repo-facts signal (spec #88 item 5, an input for the later claim gates). File/line anchors where proxy-header/proxy-trust markers appear, one entry per (file, line, matched marker); PROXY_HEADER_PATTERNS in scripts/scout_repo.py: 'x_forwarded_for' (also matches the underscore/HAProxy forms x_forwarded_for and 'option forwardfor'), 'x_real_ip' (incl. HTTP_X_REAL_IP env spellings), 'forwarded' (RFC 7239 'Forwarded' header and Traefik forwardedHeaders/forwardedAllowIps -- deliberately does NOT fire on the '-' in X-Forwarded-*), 'trusted_proxies' (trusted_proxies/trustedProxies/trustedIPs-style declarations), 'proxy_protocol' (PROXY protocol directives incl. haproxy accept-proxy/send-proxy). Scanned file set is bounded: the runtime_config_files, app_config_files, config_directories, container_files, compose_files, iac_files, ci_cd_files, auth_and_middleware_files and route_and_handler_files categories, plus a filename hint (_PROXY_HEADER_NAME_HINT_RE) for uncategorized proxy configs (*.conf/*.cfg/*.cnf/*.inc/*.vcl, nginx/haproxy/envoy/traefik/apache/caddy-named files) and common app entry points (settings.py, config/* source, server/app/main/startup/program/wsgi/asgi source files). Never narrowed by --mode; lockfiles, generated/build output, schemas and .http/.rest collections are skipped. Presence is a positive signal only -- absence means 'not observed in the scanned set', not proof of non-use.",
+      "items": {
+        "type": "object",
+        "required": ["file", "line", "signal", "context"],
+        "additionalProperties": false,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "signal": { "type": "string", "enum": ["x_forwarded_for", "x_real_ip", "forwarded", "trusted_proxies", "proxy_protocol"], "description": "Which PROXY_HEADER_PATTERNS key matched." },
+          "context": { "type": "string", "maxLength": 200, "description": "The matching line, stripped and truncated." }
         }
       }
     },

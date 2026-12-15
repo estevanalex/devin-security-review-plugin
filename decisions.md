@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.10.2`.
+- **Current version:** `0.11.0`.
 
 ## Decisions Taken
 
@@ -1870,6 +1870,417 @@ gates" item, all in `sec_review.py`:
   appendix, so the Outstanding QA Defects subsection is generated, not
   hand-written (D17's write half; the read half —
   `acknowledged-warnings.json` — is ticket #94).
+
+### 51. Spec #88 — residual-risk roll-up surfaces `not assessed` instead of folding (ticket #99)
+
+`residual_risk_rollup.py` previously degraded a missing/empty
+`risk_after_mitigation` to the finding's current `risk_rating`, silently
+counting an unassessed finding at residual High. `compute()` now buckets
+those findings into `not_assessed` keyed by current rating and excludes
+them from `expected` entirely; `render_markdown` emits a visible
+`Not assessed` column so the gap is disclosed rather than absorbed.
+`fallback_count` remains in the stdout JSON summary (now the sum of the
+bucket) for continuity. The OUT-10 contract paragraph was updated to
+match — a missing value never counts as residual High.
+
+### 52. Spec #88 — keyed repo-facts signals: Dockerfile missing-`USER` + proxy headers (ticket #101)
+
+The spec's "cheap repo-facts extractors" (item 5, inputs for the P7 claim
+gates) land in `scout_repo.py` as two unranked `repo-facts.json`
+categories, following the existing signal shape (`file`/`line` anchors, no
+prose verdicts):
+
+- **`dockerfiles_missing_user`** — one entry per `container_files` member
+  whose FINAL `FROM` stage lacks a `USER` directive, keyed by `file` (an
+  absence has no line anchor). Final-stage-only is deliberate: Docker
+  treats `USER` as per-stage, so the common multi-stage shape a whole-file
+  grep misjudges is captured as `user_in_non_final_stage`, and
+  `final_from_line` anchors the stage that lacks the directive. Explicit
+  `USER root` is NOT emitted here — that is an observed fact already owned
+  by `scan_hygiene.py`'s `container-user-root`; duplicating it would give
+  two artifacts disagreeing versions of one claim.
+- **`proxy_header_signals`** — `file:line` anchors for five marker
+  families (`x_forwarded_for` incl. HAProxy `option forwardfor`,
+  `x_real_ip`, `forwarded` with a lookbehind that keeps `X-Forwarded-*`
+  from double-counting, `trusted_proxies`, `proxy_protocol` incl. haproxy
+  `accept-proxy`/`send-proxy`). The scanned set stays cheap: nine bounded
+  file categories plus a filename hint for uncategorized proxy configs
+  (`*.conf`, nginx/haproxy/envoy/traefik-named files) and common entry
+  points (`settings.py`, `config/*`, `server/app/main/...`); it is never
+  an all-file content scan, so `content_scan_coverage`'s two-scan bound
+  contract is unchanged. Presence is a positive signal only — absence is
+  "not observed in the scanned set", disclosed as such in the schema.
+
+Both keys are passthrough (not partitioned) in
+`scope_group_facts.py` — repo-wide/cross-cutting signals like
+`iac_exposure_keys`, copied to every group's `repo-facts-scoped.json` —
+and neither joins `RANKED_CANDIDATE_CATEGORIES`: like
+`ai_agentic_signals` they are technology/trust signals for gates, not
+adjudication candidates.
+
+### 53. Spec #88 — publication guard residual: confidential header + publishable-path warning (ticket #100)
+
+The P10 residual after the gitignore guard shipped: two warn-never-block
+additions, both consistent with the existing publication contract (a
+report discloses every finding, so it must never reach a published
+surface).
+
+- **Confidential marker is mechanically owned.** The report header's
+  `**Classification:** CONFIDENTIAL` line sits directly under the title —
+  the standard position for a document classification — and
+  `finalize_report.py::_insert_confidential_marker` guarantees it before
+  assembly (an authored header line already carrying "confidential"
+  satisfies the contract and is kept verbatim, so the marker is
+  idempotent). `report-template.md` shows the line in the canonical
+  skeleton; the OUT-1 contract states the marker and the
+  do-not-publish rule.
+- **Tracked/docs-site detection reuses `git ls-files`.**
+  `preflight.py::find_publishable_reports` reports
+  `publication_guard.tracked_reports` (committed `security-review-*.md`
+  files — the next push publishes them) and
+  `publication_guard.docs_site_reports` (untracked report files under a
+  recognised docs-site root — `docs/`, `site/`, `public/`, `www/`,
+  `website/`, `content/`, `static/`, `pages/`, `gh-pages`, `_site` —
+  which a site build publishes without a commit needing to name them);
+  tracked hits are deduplicated out of the docs-site list. A third
+  signal, `output_dir_docs_site`, warns when `--out` itself points
+  inside a docs-site root — the same hazard caught before this run's
+  report exists. Every hit warns plus adds a `scope_notes` line (the
+  report's Scope and Context discloses it); nothing fails.
+
+### 54. Spec #88 Phase 1 — deployable-unit graph wiring, compose deployment signals, edge annotations (ticket #98)
+
+Phase 1 of the diagram-proposal pipeline (schema + data), three parts:
+
+- **`deployable-units.json` wires into `arch-graph.json`.** `sec_review.py`
+  Step 0c now runs `derive_units.py` *before* `scout_repo.py`; scout loads
+  the units file (`--deployable-units`, defaulting to the work-dir copy)
+  and emits one `kind: "deployable"` node per unit — the schema enum value
+  that was dead until now — carrying `internet_facing_hint` and the new
+  `default_deployed` flag. Compose files then project declared runtime
+  edges onto those nodes: `depends_on:`/`links:` and host-key env values
+  (`DB_HOST=db`) as `depends_on`; `scheme://` URIs as `http`/`rpc`/`queue`/
+  `read`+`write` by scheme family; URIs naming a host outside the compose
+  model as `external_service` egress nodes with `crosses_boundary: true`.
+  Component nodes under a unit's source root get `deployable_unit` repointed
+  at the deployable node (longest prefix wins) so renderers collapse
+  projects onto deployables, not workspace roots. `project_ref` edges are
+  untouched — the dependency view keeps its own edge kind. Absent or
+  malformed units files are fail-soft: the graph keeps its old shape.
+- **Compose deployment signals are explicit, not implied.** Units carry
+  `replicas`, `profiles`, and `default_deployed` (false when `replicas: 0`
+  or profiles are declared — neither runs on a plain `docker compose up`),
+  recorded as first-class fields so renderers never have to distinguish
+  "absent" from "not observed". Fixing this exposed two pre-existing
+  `derive_units.py` bugs: `BUILD_SCALAR_RE`'s `\s*` consumed the newline
+  and read map-form `build:`/ `context:` as a bogus path (`context: ./x`),
+  and the same-priority candidate merge dropped a compose hit's deployment
+  metadata whenever the Dockerfile sorted first in `git ls-files`. Both
+  fixed — the merge now unions `_deployment`/`_internet_facing_hint`.
+- **Edges carry findings.** Sidecars gain an `edges[]` key merged by
+  `merge_threat_graph_annotations.py`: `finding_ids`/`evidence`/
+  `data_classes` union onto a matching `from→to:kind` edge;
+  `boundary_class`/`protocol`/`crosses_boundary`/`control` fill only where
+  unset (refine, not clobber); a resolvable annotation may introduce a new
+  edge, a dangling one is dropped. Evidence-less entries and `kind`/
+  `boundary_class` values outside the schema enum are rejected — the
+  "schema validation fails on an edge with no evidence or an unknown
+  control class" acceptance check. `arch-graph.json` joins the Step-3f
+  `remap_pending_ids.py` file set so the `SR-PENDING-*` placeholders on
+  edges resolve to stable IDs, and `deployable-units-schema.json` is new.
+
+### 55. Spec #88 Phase 1 — `attack_paths[]` card-fields contract (ticket #102)
+
+Spec item 4 extends the attack-path record with the fields the P5 cards
+render:
+
+- **Schema carries five new optional fields.**
+  `findings-schema.json`'s `attack_paths[].items` gains `preconditions[]`
+  (strings naming what must hold for the chain to be viable),
+  `attack_technique` (`{framework, id, name?}` — `MITRE-ATTACK` or
+  `MITRE-ATLAS` only, technique-shaped ids `T####[.###]`/`AML.T####[.###]`
+  that must exist in the bundled corpus — the same no-invented-ids rule
+  `check_categories_against_corpus` already enforces), `risk_rating` on
+  the chain (the step-4 rule-8 judgment finally has a home — a chain may
+  outscore every step it stands on) and on each `steps[]` entry,
+  `detection` (`{description, at_step_finding_id?}` — the detection
+  point for the chain, its step reference remapped alongside
+  `cheapest_break.step_finding_id` by both `qa_consolidate_findings.py`
+  and `findings_state.py`), and `default_deployed` (`boolean|null`).
+  All optional — absence is legal, malformed values are not.
+- **`default_deployed` is a mechanism, not a judgment.** The shared
+  helper `report_integrity.attack_path_default_deployed` resolves the
+  terminal asset's `stored_in[]` to deployable-node signals (direct
+  `kind: "deployable"` or via `deployable_unit`): `true` when at least
+  one resolved deployable runs by default, `false` when every one is off
+  by default, `None` when no signal exists (null/dangling terminal or
+  non-deployable holders — an honest "unknown", never a guessed
+  default). `qa_consolidate_findings.py` writes the signal over whatever
+  qa-decisions carried; `validate_report.py`'s
+  `check_attack_paths_integrity` errors when the field contradicts the
+  signal or is absent/null where a signal resolves. One function backs
+  both producer and gate so the rule cannot drift.
+- **Validation rejects malformed values.** The same gate errors on a
+  non-list `preconditions`, a technique `framework` outside the two
+  technique corpora, a tactic-shaped or corpus-absent `id`, a rating
+  outside the findings enum (path or step), a `detection` missing its
+  `description` or pointing outside the chain's own steps, and a
+  non-boolean `default_deployed`.
+- Profile/SKILL/prompt kept in sync (`threat-model-qa-subagent.md` steps
+  4/8/9, `skills/threat-model-qa/SKILL.md` steps 3/10,
+  `sec_review.py`'s `THREAT_QA_PROMPT`, `report-template.md`'s Attack
+  Paths requirement, OUT-10). The renderer side — drawing the new
+  fields and never truncating titles — belongs to the ap-cards tickets
+  (#104/#107); this change owns the contract, the mechanical fill, and
+  the gate.
+### 56. Spec #88 Phase 2 — render_dfd canonical visual grammar, projection diagnostics, deterministic report splice (ticket #103)
+
+The `render_dfd.py` half of the grammar work (spec items 6+7), three parts:
+
+- **The grammar lives in a shared module, not in one renderer.** New
+  `mermaid_grammar.py` is the single code source for the contract
+  `references/dfd/mermaid-conventions.md` now documents for humans:
+  `label_text` (the `_ASCII_MAP`/NFKD sanitizer that previously existed
+  only inside `render_attack_paths.py`), control class →
+  `[OK|PART|UNVER|ABSENT]` tag + `linkStyle`, the `kind (protocol) [TAG]
+  SR-…` edge label, numbered `Z<n> - <name>` trust zones, and the verbatim
+  legend line. `render_attack_paths.py` (#104) and the combined attack
+  graph (#105) mirror the same module rather than growing private
+  dialects. Two judgment calls, both documented: `unpinned` maps to PART
+  (a control exists; its guarantee is partial because scope/version is
+  not pinned), and an edge nobody classified defaults to UNVER — an
+  unclassified edge is never silently OK.
+- **Projection is honest about drops.** `filter_graph` now partitions
+  edges unconditionally — an edge naming a node id absent from the graph
+  is dropped instead of letting Mermaid auto-declare an unlabeled
+  implicit node — and `collapse_deployables` counts self-loop/duplicate
+  drops. `edge_diagnostics` in the JSON summary accounts for every
+  dropped edge by reason; stderr warnings fire on dangling endpoints
+  (graph corruption, never a documented exclusion), any dropped
+  runtime-kind edge (`http`/`rpc`/`queue`/`read`/`write`/`invoke`/
+  `prompt`/`deploy` — the flows the diagram exists to show, including a
+  test-marker exclusion quietly eating a service's edges), and the
+  zero-rendered-with-input-edges signature — the "181 edges → 5 nodes,
+  0 drawn" failure class is now impossible without a visible warning.
+- **The shipped trust-boundary diagram is the deterministic render.**
+  `render_dfd.py --report` splices the figure under
+  `### High-level Component and Trust-boundary Diagram` between
+  `arch-graph-diagram` markers, mirroring `render_attack_paths.py`'s
+  contract; `finalize_report.py` invokes it at assembly — after the
+  `merge_dfd_graph_edges`/`merge_threat_graph_annotations` merges — so
+  the shipped figure carries Discovery's `graph_additions` and the
+  threat model's `boundary_class`/`control`/`finding_ids` annotations.
+  Discovery's rule 12 flipped accordingly: the subagent no longer draws
+  a substitute diagram (it preview-rendered before annotation merges and
+  could never carry them); its job is the surrounding prose plus the
+  `graph_additions` that keep the render honest. This is the OUT-10
+  contract change the requirements doc records — "no hand-drawn
+  substitute needed" — over the old "embed a hand-drawn diagram
+  replacing the mechanical rendering" instruction. The Step-0c render
+  stays as Discovery's preview input (prose counts); the DFD `diagrams`
+  manifest count is unaffected because the splice lands in the
+  Architecture Discovery section, not the DFD section.
+### 57. Spec #88 Phase 2 — attack-path cards render the new fields under the canonical grammar (ticket #104)
+
+`render_attack_paths.py` draws everything the record evidences — spec
+items 8 + the render_attack_paths half of item 7:
+
+- **Every card field renders.** `preconditions[]` become `requires:` lines
+  on the actor node; per-step `risk_rating` a `rating:` line on the step
+  node; `detection.at_step_finding_id` a `detection point` marker plus a
+  `detection` class (blue stroke) on that step node, with
+  `detection.description` rendered as a `*Detection: …*` line inside the
+  marked block (the point belongs on the node, the watch text beside it);
+  `attack_technique`, the chain's own `risk_rating`, and the
+  `default_deployed` flag become `technique:`/`chain rating:`/`default
+  deployment: yes|no|unknown` lines on the terminal — `unknown` when no
+  deployable signal resolved, the same honest-null discipline the field
+  carries. Finding titles are never truncated (`_label_text` grew a
+  `max_len=None` mode); preconditions are rendered whole too — a cut
+  condition would misstate what the chain requires.
+- **The canonical edge grammar applies.** Every edge is labelled
+  `[OK|PART|UNVER|ABSENT] SR-…` and styled by `linkStyle` (solid green /
+  dashed amber / dotted gray / solid red — the same tag→style map
+  `mermaid_grammar.py` settles for `render_dfd.py` under ticket #103). A
+  step edge's tag resolves through the arch-graph edges annotated with
+  that step's `finding_id` (`boundary_class`, else the named `control`'s
+  status, else unverified); least-controlled wins when a finding is
+  annotated on several edges — the attacker takes the weakest classified
+  crossing. The edge into the terminal resolves the annotated edges
+  landing on the asset's `stored_in[]` nodes, falling back to the last
+  step's annotation — it is the traversal that lands at the destination.
+  An unannotated traversal is `UNVER`, never silently OK. The
+  `cheapest_break` mark moved onto the edge *into* that step
+  (`cheapest break` in the label) while the node keeps its
+  `:::cheapest` stroke, satisfying "cheapest break on the edge".
+- **The grammar is delegated, not duplicated.** `mermaid_grammar.py`
+  (ticket #103) landed on the integration tip mid-development, so
+  `render_attack_paths.py` imports it directly — `label_text`,
+  `control_status_map`, `edge_tag`, `edge_link_style` — rather than
+  vendoring the vocabulary. `label_text` gained a `max_len=None` mode
+  (spec's never-truncate rule for titles/preconditions). The only
+  AP-specific additions are `_TAG_SEVERITY` (OK<UNVER<PART<ABSENT —
+  needed to pick one tag across multi-edge annotations),
+  `_finding_edges`, and the card-shaped `_traversal_label`/`_legend_lines`
+  (the legend's first two sentences are verbatim canonical; the third
+  names the cheapest-break/detection marks instead of trust zones, which
+  carry no meaning on a single-chain card). `_ASCII_MAP`/`_label_text`
+  remain as aliases — `verify_manifest.py` imports `_ASCII_MAP`.
+- No new script, schema, or machine-readable output — the change is
+  rendering only; `scripts.md`'s `render_attack_paths.py` row, the
+  attack-path section of `mermaid-conventions.md`, and OUT-10 carry the
+  contract.
+
+### 58. Spec #88 Phase 2 — combined attack graph renderer (ticket #105)
+
+New `render_attack_graph.py` draws the union of every confirmed
+`attack_paths[]` chain as one `flowchart LR`, spliced directly under the
+`### Attack Paths` heading between `attack-graph-diagram` markers --
+`finalize_report.py` invokes it at assembly right after the per-path card
+injector (`render_attack_paths.py`), before masking. The same fail-soft
+contract: draw what it can, note what it could not, leave gating to
+`validate_report.py` (whose `check_attack_path_diagrams` already errors
+when confirmed paths exist but the section is absent, so no new gate was
+added). Judgment calls, all documented in the module docstring:
+
+- **Dedup and choke points.** Actors deduplicate by actor id, step nodes
+  by `steps[].finding_id`, terminals by `terminal_asset_id` (or
+  `terminal_data_class` when the asset id is null). A node on more than
+  one confirmed path carries `<br/>N paths` -- the choke point where one
+  remediation retires several chains. Transitions deduplicate on
+  `(from, to)`; a single confirmed path degenerates to the path itself
+  with no count labels.
+- **Edge tags resolve from the graph, weakest-class wins.** A traversal
+  into a step is enabled by that step's finding, so the edge tags the
+  weakest `boundary_class`/`controls[]` status among the arch-graph edges
+  citing it in `finding_ids[]` (absent/disabled > unverified >
+  partial/unpinned > enforced) -- the chain walks the least-controlled
+  surface. The `reach` edge into the terminal is enabled by the last
+  step's finding and tags the same way. Uncited findings -- or a run with
+  no `--arch-graph` -- tag UNVER, the grammar's own default for an
+  unclassified edge. `==>` is kept when a citing edge crosses a trust
+  boundary.
+- **No numbered zones.** The grammar's "numbered zones where meaningful"
+  does not apply: union-graph nodes are register entities (actors,
+  findings, assets), not zone-bearing graph nodes -- a `Z<n>` frame would
+  invent structure the evidence does not carry. The canonical legend
+  still renders verbatim, plus a second line explaining the `N paths` and
+  cheapest-break notation.
+- **Shared machinery, no private dialect.** `mermaid_grammar` supplies
+  `label_text`, `edge_control_class`/`edge_tag`/`edge_link_style`/
+  `edge_label`, `control_status_map` and `legend_lines`; the terminal
+  label reuses `render_attack_paths._terminal_label` (including the
+  `no graph asset` disclosure) and node-id sanitization reuses
+  `render_dfd.sanitise_id`. The `:::cheapest` class from the per-path
+  cards is kept on any chain's `cheapest_break.step_finding_id`.
+
+OUT-10 updated (the section now opens with the combined figure);
+report-template.md, mermaid-conventions.md, the threat-model-qa
+profile/SKILL and the report-qa checklist were kept in sync.
+
+### 59. Spec #88 Phase 3 — rendered-edge consistency + claim gates in the validator (ticket #106)
+
+Phase 3 closes spec #88's deterministic-gate scope inside
+`validate_report.py` rather than new scripts — the gates are report
+checks, so they live where the other checks do. Three pieces:
+
+- **Rendered-edge consistency.** `check_rendered_edge_consistency`
+  re-parses every mermaid block inside the deterministic marked figures
+  and replays each figure's projection to compare edge sets both ways.
+  The DFD figure (`arch-graph-diagram`) replays `render_dfd`'s
+  filter+collapse over `--arch-graph` (same exclusion kinds, deployable
+  collapse, test-component exclusion the splice used); each
+  `attack-path-diagram:AP-<id>` card replays the chain's
+  `actor -> s1 -> ... -> term` traversal from `findings.json`; the
+  `attack-graph-diagram` union replays
+  `render_attack_graph.build_union`'s transition set. A phantom drawn
+  edge or a projection edge that never rendered is an error — the
+  deterministic figures can no longer drift from the register/graph they
+  claim to depict. Node *ids* are compared, not labels: the renderers
+  own label wording, the gate owns topology.
+- **Claim gates on the keyed extractors (ticket #101 signals).**
+  `check_fact_claim_gates` scans report prose for container-runtime and
+  proxy-header claims and adjudicates them against `repo-facts.json`:
+  a runs-as-root / no-USER-directive claim about a container file
+  absent from `dockerfiles_missing_user` (the file declares a final-stage
+  USER — the claim is wrong) errors, as does a non-root claim about a
+  file the extractor listed; a does-not-handle-proxy-headers claim about
+  a file anchored by a `proxy_header_signals` `file:line` key errors,
+  while a handles-proxy-headers claim with no matching signal warns —
+  the bounded scan is presence-only, so absence of signal is never
+  treated as proof of absence. Container-file coverage derives from
+  `--repo-index` `categories.container_files` union `files[]` — the
+  category view is SAMPLE_SIZE-capped, so `files[]` is the recovery
+  source and a missing `--repo-index` degrades the gate to a warning.
+  `--repo-index` is a new validator arg wired through both invokers
+  (`sec_review.py` Step 6, `finalize_report.py`'s `validate_cmd`).
+- **Mermaid structural lint.** `check_mermaid` grew beyond the prior
+  fence/diagram checks: unrecognised or empty diagram blocks and
+  `linkStyle` indices out of range for the block's edge count error;
+  `sequenceDiagram` with 3+ messages and no `autonumber` warns; and
+  non-ASCII lines are counted per block — an error inside the
+  deterministic marked figures (a sanitizer regression there is a
+  defect) but only a warning on authored prose-diagram blocks. Per spec:
+  lint accepts, never rewrites; non-ASCII is reported, not repaired;
+  zero new required artifacts.
+
+Dev harness `tests/test_mermaid_render.py` renders report-extracted
+mermaid blocks through `npx @mermaid-js/mermaid-cli` when available and
+skips cleanly without npx/network — a render check for developers, not
+a gate. OUT-17's enumeration gained the two gate families;
+`plugin/docs/scripts.md` documents `--repo-index` and the new checks.
+Deferred (not built): route-liveness (410) gates and RBAC-map gates.
+
+### 60. Spec #88 wrap-up — derived_units producer, unit scoring, compose corpus, 0.11.0 (ticket #107)
+
+The wrap-up closes the last unwired seam the exploration map flagged and
+ships the spec as v0.11.0:
+
+- **`derived_units[]` gains its producer in `findings_state.py`.** The
+  schema field existed since 3.0 and `evaluate.py` reported every
+  `expected_units` corpus check UNSCORED because nothing wrote it. The
+  delta script is the sole register authority, so it owns the field: it
+  reads `deployable-units.json` (default `<out-dir>/`, overridable via
+  `--deployable-units` — the same convention scout_repo.py uses for the
+  same file, no new driver wiring needed) and rewrites the register's
+  `derived_units[]` from `units[].id` whenever the file is readable. An
+  authored value never survives the mechanical signal — the same
+  determinism discipline as finding IDs — and a present-but-empty units
+  file drops the field outright, matching the schema's "absent means
+  derivation did not run or produced nothing" reading. An absent or
+  unreadable file confers no authority either way: the register is left
+  untouched.
+- **`evaluate.py` scores unit coverage instead of only noting absence.**
+  `expected_units` entries must appear in `derived_units[]` and a
+  declared `expected_unit_count` must reconcile exactly; results land in
+  a `unit_checks` section that feeds the hard gate and prints under its
+  own "Unit coverage" heading. Units derived beyond the expected set
+  warn rather than fail — honest extra coverage is not a defect, though
+  a declared count still catches the divergence. A register without the
+  field stays UNSCORED, never failed, so pre-producer corpora results
+  are unaffected.
+- **The `compose-services` corpus proves the P2 chain end to end.**
+  `evaluation/corpora/compose-services/` is a synthetic three-unit
+  compose repo (build-context gateway/api/worker plus an image-only
+  Postgres — deliberately *not* a unit). `tests/test_compose_corpus.py`
+  materialises it and drives derive_units → scout_repo → render_dfd,
+  asserting every compose service renders as a declared node taking part
+  in drawn edges — the "181 edges → 5 nodes, 0 drawn" failure class —
+  plus the producer and the scoring above. Ground truth asserts a
+  committed AWS documentation-example key pair (placeholder-class, never
+  live) and unpinned service-to-service exposure on the unsegmented
+  default network; `baseline.json` carries a pending entry and the stale
+  `unmeasured` note for derived_units is retired.
+- **`tests/test_pipeline_enhancements_p.py` aggregates the spec.**
+  Following the `test_pipeline_defects_b768cb84.py` convention, one test
+  per adopted item (P1–P10) re-composes the landed tickets' fixtures,
+  including a mermaid-conventions doc-token drift check and the corpus
+  exercise above; both new files are registered in the validator's
+  hardcoded smoke tuple.
+- **Version surfaces → 0.11.0** (`plugin.json`, `CHANGELOG.md` section
+  covering all spec-88 work, `README.md`, every SKILL.md `version`,
+  requirements-doc status). OUT-2 records the mechanical `derived_units[]`
+  register contract; OUT-20 records the deployable-unit coverage gate.
 
 ## Open Items
 

@@ -61,6 +61,7 @@ import binascii
 import json
 import math
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -373,6 +374,48 @@ HIGH_RISK_CODE_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("disabled_validation", re.compile(r"(?i)(ValidateAudience\s*=\s*false|InsecureSkipVerify|rejectUnauthorized\s*:\s*false|verify\s*=\s*False|Verify\s*=\s*false|requireSSL\s*=\s*false)")),
     ("sql_concat", re.compile(r"(?i)(\$\s*['\"].*SELECT|\.format\(.*SELECT|sql\s*\+\s*[^\n]{0,80}request|\+\s*['\"].*FROM)")),
 ]
+
+# Container build-stage parsing for extract_dockerfiles_missing_user().
+# Dockerfile instructions are case-insensitive; stage boundaries and USER
+# directives are line-anchored so `# USER app` comments never count.
+_DOCKERFILE_STAGE_BOUNDARY_RE = re.compile(r"^\s*FROM\s+\S", re.M | re.I)
+_DOCKERFILE_USER_RE = re.compile(r"^\s*USER\s+\S", re.M | re.I)
+
+# Proxy-header / proxy-trust presence signals for extract_proxy_headers().
+# `forwarded` deliberately requires 'Forwarded' NOT preceded by '-' or a word
+# char so `X-Forwarded-For` does not double-count under two keys; it still
+# catches the RFC 7239 `Forwarded:` header and Traefik's forwardedHeaders /
+# forwardedAllowIps camelCase options.
+PROXY_HEADER_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("x_forwarded_for", re.compile(r"(?i)x[-_]forwarded[-_]for|\bforwardfor\b")),
+    ("x_real_ip", re.compile(r"(?i)x[-_]real[-_]ip")),
+    ("forwarded", re.compile(r"(?i)(?<![-\w])forwarded")),
+    ("trusted_proxies", re.compile(r"(?i)trusted[_-]?prox(y|ies)\b|trusted[_-]?ips?\b")),
+    ("proxy_protocol", re.compile(r"(?i)proxy[\s_-]*protocol|send[-_]?proxy\b|accept[-_]?proxy\b")),
+]
+
+# Bounded file set for extract_proxy_headers(): config-shaped categories
+# plus the code categories where proxy-header trust is typically wired
+# (auth/middleware, route handlers). Everything else is reached through the
+# filename hint below -- the extractor never does an all-file content scan.
+PROXY_HEADER_SCAN_CATEGORIES: tuple[str, ...] = (
+    "runtime_config_files", "app_config_files", "config_directories",
+    "container_files", "compose_files", "iac_files", "ci_cd_files",
+    "auth_and_middleware_files", "route_and_handler_files",
+)
+
+# Filename hints for files that carry proxy-header/proxy-trust config but
+# land in no category: proxy-server configs (nginx conf.d snippets,
+# haproxy/envoy/traefik/apache configs) and the common application entry
+# points where forwarded-header trust is set (settings.py, config/*,
+# server/app/main/startup/program/wsgi/asgi).
+_PROXY_HEADER_NAME_HINT_RE = re.compile(
+    r"(?i)(^|/)[^/]+\.(conf|cfg|cnf|inc|vcl)$"
+    r"|(^|/)[^/]*(nginx|haproxy|envoy|traefik|httpd|apache|caddy|varnish)[^/]*$"
+    r"|(^|/)(local_)?settings\.py$"
+    r"|(^|/)config/[^/]+\.(py|js|jsx|ts|tsx|cs|go|java|kt|rb|php|rs)$"
+    r"|(^|/)(server|app|main|startup|program|wsgi|asgi)\.(py|js|jsx|ts|tsx|cs|go|java|kt|rb|php|rs)$"
+)
 
 UNPINNED_LOCKFILE_MAP: dict[str, list[str]] = {
     "package.json": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml"],
@@ -1181,6 +1224,91 @@ def extract_runtime_security_settings(repo: Path, files: list[str], categories: 
                         "line": i,
                         "setting": key,
                         "value_preview": line.strip()[:200],
+                    })
+    return findings
+
+
+def extract_dockerfiles_missing_user(repo: Path, files: list[str], categories: dict[str, list[str]]) -> list[dict]:
+    """Signal container files whose FINAL build stage has no USER directive.
+
+    One entry per Dockerfile*/Containerfile* (the `container_files`
+    category) whose last `FROM` stage carries no `USER` line -- the image
+    then runs as the base image's default user, which is root for most
+    bases. Only the final stage counts: Docker treats `USER` as
+    per-stage state, so a `USER` in a builder stage does not set the
+    runtime user (`user_in_non_final_stage` records exactly that shape,
+    which a naive whole-file grep would miss). Explicit `USER root` is a
+    different, observed signal owned by scan_hygiene.py's
+    `container-user-root` fact and is deliberately not duplicated here --
+    this category reports *absence* only, keyed by `file`.
+    """
+    missing: list[dict] = []
+    for rel in categories.get("container_files", []):
+        lines = read_text_lines(repo / rel, max_bytes=200_000)
+        if lines is None:
+            continue
+        text = "\n".join(lines)
+        stage_starts = [m.start() for m in _DOCKERFILE_STAGE_BOUNDARY_RE.finditer(text)]
+        final_stage = text[stage_starts[-1]:] if stage_starts else text
+        if _DOCKERFILE_USER_RE.search(final_stage):
+            continue
+        missing.append({
+            "file": rel,
+            "stage_count": len(stage_starts),
+            "user_in_non_final_stage": bool(
+                len(stage_starts) > 1
+                and _DOCKERFILE_USER_RE.search(text[:stage_starts[-1]])
+            ),
+            "final_from_line": (
+                text[:stage_starts[-1]].count("\n") + 1 if stage_starts else 0
+            ),
+        })
+    return missing
+
+
+def extract_proxy_headers(repo: Path, files: list[str], categories: dict[str, list[str]], category_map: dict[str, str]) -> list[dict]:
+    """Detect proxy-header / proxy-trust signals in config and code files.
+
+    One entry per (file, line, matched marker) for the five marker
+    families in PROXY_HEADER_PATTERNS: `x_forwarded_for` (incl. HAProxy
+    `option forwardfor`), `x_real_ip`, `forwarded` (RFC 7239 `Forwarded`
+    plus Traefik forwardedHeaders/forwardedAllowIps), `trusted_proxies`
+    (trustedProxies/trustedIPs-style declarations) and `proxy_protocol`
+    (incl. haproxy `accept-proxy`/`send-proxy`).
+
+    The scanned file set is bounded, never an all-file scan: the
+    PROXY_HEADER_SCAN_CATEGORIES categories plus a filename hint
+    (_PROXY_HEADER_NAME_HINT_RE) for uncategorized proxy configs and
+    common app entry points. Presence is a positive signal only --
+    absence means "not observed in the scanned set", not proof of
+    non-use; a repo could declare proxy trust in an oddly named file.
+    """
+    findings: list[dict] = []
+    targets: list[str] = []
+    seen: set[str] = set()
+    for cat in PROXY_HEADER_SCAN_CATEGORIES:
+        for rel in categories.get(cat, []):
+            if rel not in seen:
+                seen.add(rel)
+                targets.append(rel)
+    for rel in files:
+        if rel not in seen and _PROXY_HEADER_NAME_HINT_RE.search(rel):
+            seen.add(rel)
+            targets.append(rel)
+    for rel in targets:
+        if should_skip_content_scan(rel, category_map.get(rel)):
+            continue
+        lines = read_text_lines(repo / rel, max_bytes=300_000)
+        if lines is None:
+            continue
+        for i, line in enumerate(lines, start=1):
+            for key, pattern in PROXY_HEADER_PATTERNS:
+                if pattern.search(line):
+                    findings.append({
+                        "file": rel,
+                        "line": i,
+                        "signal": key,
+                        "context": line.strip()[:200],
                     })
     return findings
 
@@ -2762,7 +2890,312 @@ def _detect_datastore_compose_services(repo: Path, categories: dict[str, list[st
                     )
 
 
-def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str], index: dict, facts: dict, categories: dict[str, list[str]] | None = None) -> dict:
+# ---------------------------------------------------------------------------
+# Compose runtime projection (deployable-units wiring)
+# ---------------------------------------------------------------------------
+#
+# When `deployable-units.json` (derive_units.py) exists, compose files become
+# the deterministic source for runtime edges too: `depends_on:`/`links:` and
+# connection-string env URIs are projected onto the graph as depends_on /
+# http / rpc / queue / read / write edges between the services' graph nodes.
+# This is layer 1 wiring -- declared topology only, resolved statically with
+# no runtime inspection; agents enrich it later with semantic edge data.
+
+COMPOSE_SVC_HEADER_RE = re.compile(r"^  ([A-Za-z0-9_.\-]+):\s*$")
+COMPOSE_BUILD_SCALAR_RE = re.compile(r'^\s*build:[ \t]*(\S.*)$', re.MULTILINE)
+COMPOSE_BUILD_BLOCK_RE = re.compile(r'^\s*build:\s*$', re.MULTILINE)
+COMPOSE_BUILD_CONTEXT_RE = re.compile(r'^\s*context:[ \t]*(\S.*)$', re.MULTILINE)
+COMPOSE_IMAGE_RE = re.compile(r'^\s*image:\s*[\'\"]?([^\'\"\n#]+)', re.MULTILINE)
+COMPOSE_URI_RE = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9+.-]*)://(?:[^@/\s'\"]+@)?([A-Za-z0-9_.\-]+)")
+COMPOSE_HOST_KEY_ENV_RE = re.compile(
+    r"^\s*-?\s*[A-Za-z_][A-Za-z0-9_]*"
+    r"(?:_URL|_URI|_HOST|_HOSTNAME|_ENDPOINT|_ADDR|_SERVER|_DSN|_BROKER|_TARGET)"
+    r"\s*=\s*[\"']?([A-Za-z0-9_.\-]+)[\"']?\s*$",
+    re.IGNORECASE,
+)
+
+HTTP_URI_SCHEMES = {"http", "https", "ws", "wss"}
+QUEUE_URI_SCHEMES = {"amqp", "amqps", "mqtt", "kafka", "nats"}
+DATASTORE_URI_SCHEMES = {
+    "postgres", "postgresql", "mysql", "mariadb", "mongodb", "mongodb+srv",
+    "redis", "rediss", "elasticsearch", "cassandra", "mssql", "sqlserver",
+    "dynamodb",
+}
+FILEISH_URI_SCHEMES = {"unix", "file", "sqlite", "sqlite3", "jar"}
+
+
+def _is_local_host(host: str) -> bool:
+    return host in ("localhost", "0.0.0.0", "::1") or host.startswith("127.")
+
+
+def _compose_service_blocks(text: str) -> list[tuple[str, int, list[tuple[int, str]]]]:
+    """Return [(service_name, header_line, [(line_no, line)])] for the
+    `services:` section of a compose file -- a line-scan, not a YAML parse,
+    consistent with derive_units.parse_compose_services."""
+    out: list[tuple[str, int, list[tuple[int, str]]]] = []
+    in_services = False
+    current: str | None = None
+    header_line = 0
+    block: list[tuple[int, str]] = []
+    for i, line in enumerate(text.splitlines(), start=1):
+        if re.match(r"^services:\s*$", line):
+            in_services = True
+            continue
+        if not in_services:
+            continue
+        header = COMPOSE_SVC_HEADER_RE.match(line)
+        if header:
+            if current is not None:
+                out.append((current, header_line, block))
+            current, header_line, block = header.group(1), i, []
+            continue
+        if line.strip() and re.match(r"^\S", line):
+            # Dedented to column 0: the services: section has ended.
+            if current is not None:
+                out.append((current, header_line, block))
+            current, in_services = None, False
+            continue
+        if current is not None:
+            block.append((i, line))
+    if current is not None:
+        out.append((current, header_line, block))
+    return out
+
+
+def _compose_build_path(block_text: str) -> str | None:
+    """`build:`/`build.context:` path for a service block (scalar or map form)."""
+    m = COMPOSE_BUILD_SCALAR_RE.search(block_text)
+    if m:
+        return m.group(1).strip().strip('"\'')
+    if COMPOSE_BUILD_BLOCK_RE.search(block_text):
+        m2 = COMPOSE_BUILD_CONTEXT_RE.search(block_text)
+        if m2:
+            return m2.group(1).strip().strip('"\'')
+    return None
+
+
+def _compose_source_root(compose_dir: str, build_path: str) -> str:
+    combined = build_path if compose_dir in (".", "") else f"{compose_dir}/{build_path}"
+    return posixpath.normpath(combined) or "."
+
+
+def _compose_dep_refs(block_lines: list[tuple[int, str]]) -> list[tuple[str, int]]:
+    """Collect `depends_on:`/`links:` target service names with the line each
+    came from. Handles the list form (`- svc`), the map form (`svc:`) and the
+    inline form (`depends_on: [a, b]`)."""
+    refs: list[tuple[str, int]] = []
+    i = 0
+    n = len(block_lines)
+    while i < n:
+        line_no, line = block_lines[i]
+        stripped = line.strip()
+        m = re.match(r"^(depends_on|links):\s*(.*)$", stripped)
+        if not m:
+            i += 1
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        inline = m.group(2).strip()
+        if inline:
+            for part in inline.strip("[]").split(","):
+                name = part.strip().strip("'\"")
+                if name:
+                    refs.append((name, line_no))
+            i += 1
+            continue
+        j = i + 1
+        while j < n:
+            lno, follow = block_lines[j]
+            fs = follow.strip()
+            if not fs or fs.startswith("#"):
+                j += 1
+                continue
+            f_indent = len(follow) - len(follow.lstrip(" "))
+            if f_indent <= indent:
+                break
+            li = re.match(r"^-\s*([A-Za-z0-9_.\-]+)\s*$", fs)
+            mk = re.match(r"^([A-Za-z0-9_.\-]+):\s*$", fs)
+            if li:
+                refs.append((li.group(1), lno))
+            elif mk:
+                refs.append((mk.group(1), lno))
+            # Lines that are neither (e.g. `condition: service_healthy` under
+            # a map entry) are skipped, not terminators.
+            j += 1
+        i = j
+    return refs
+
+
+def _emit_deployable_unit_nodes(deployable_units: dict | None, add_node) -> None:
+    """Seed one `kind: "deployable"` node per derived deployable unit.
+
+    `deployable-units.json` (derive_units.py) is the authoritative unit list;
+    wiring it into the graph here is what lets downstream renderers project
+    runtime edges onto deployables instead of manifest-shaped component
+    nodes. This detector runs first so a directory-shaped id also claimed by
+    a workspace/module detector (go.work use dir, Gradle module) keeps the
+    deployable kind -- the unit's source root IS that directory. Carries the
+    unit's internet-facing hint and default-deployment signals
+    (`replicas: 0`/`profiles:` -> `default_deployed: false`) onto the node.
+    """
+    for unit in (deployable_units or {}).get("units") or []:
+        if not isinstance(unit, dict):
+            continue
+        uid = unit.get("id")
+        evidence = unit.get("entry_point_evidence") or []
+        if not isinstance(uid, str) or not uid or not evidence:
+            continue
+        hint = unit.get("internet_facing_hint")
+        add_node(
+            uid, "deployable", str(unit.get("name") or uid),
+            [str(e) for e in evidence],
+            trust_zone="public" if hint else None,
+            internet_facing=hint if isinstance(hint, bool) else None,
+            owner=unit.get("owner") if isinstance(unit.get("owner"), str) else None,
+            default_deployed=unit.get("default_deployed", True),
+        )
+
+
+def _project_compose_runtime(repo: Path, categories: dict[str, list[str]], deployable_units: dict | None, add_node, add_edge) -> None:
+    """Project compose-declared runtime relationships onto the graph.
+
+    For every compose file, services map onto graph nodes: a `build:` context
+    that resolves to a derived unit is that deployable node; an image-only
+    service matching `DATASTORE_IMAGE_PATTERN` anchors on the existing
+    `datastore:compose:` node; any other image-only service becomes a
+    `compose:`-prefixed `component` node. Edges:
+
+    - `depends_on:`/`links:` and host-key env values naming another service
+      (`DB_HOST=db`) project as `depends_on` edges -- declared service
+      dependencies.
+    - `scheme://service` URIs project as `http`/`rpc`/`queue` edges by scheme
+      family, or `read`+`write` for a datastore URI; `protocol` records the
+      observed scheme.
+    - `scheme://host` URIs naming no service in the file project as an
+      `external_service` node plus a boundary-crossing edge -- declared
+      egress.
+
+    Only runs when deployable units exist: without `deployable-units.json`
+    the graph keeps the shape the other detectors produced.
+    """
+    unit_ids = {
+        u.get("id") for u in (deployable_units or {}).get("units") or []
+        if isinstance(u, dict) and isinstance(u.get("id"), str)
+    }
+    if not unit_ids:
+        return
+    for rel in categories.get("compose_files", []):
+        lines = read_text_lines(repo / rel, max_bytes=200_000)
+        if not lines:
+            continue
+        services = _compose_service_blocks("\n".join(lines))
+        if not services:
+            continue
+        compose_dir = rel.rsplit("/", 1)[0] if "/" in rel else "."
+        service_names = {name for name, _, _ in services}
+        blocks_by_name = {name: (hdr, blk) for name, hdr, blk in services}
+
+        def node_for(name: str) -> str:
+            hdr, blk = blocks_by_name[name]
+            block_text = "\n".join(l for _, l in blk)
+            build = _compose_build_path(block_text)
+            if build is not None:
+                source_root = _compose_source_root(compose_dir, build)
+                if source_root in unit_ids:
+                    return source_root
+                # A build service the units file did not count (e.g. produced
+                # from a different revision): still repo-owned runtime code.
+            m_img = COMPOSE_IMAGE_RE.search(block_text)
+            if m_img and DATASTORE_IMAGE_PATTERN.search(m_img.group(1)):
+                node_id = f"datastore:compose:{rel}:{name}"
+                add_node(
+                    node_id, "data_store", name, [f"{rel}:{hdr}"],
+                    confidence="inferred", trust_zone="data",
+                )
+                return node_id
+            node_id = f"compose:{rel}:{name}"
+            add_node(node_id, "component", name, [f"{rel}:{hdr}"], confidence="inferred")
+            return node_id
+
+        for name, _hdr, blk in services:
+            src_id = node_for(name)
+            # Structural service dependencies.
+            for target, ev_line in _compose_dep_refs(blk):
+                if target == name or target not in service_names:
+                    continue
+                add_edge(src_id, node_for(target), "depends_on", [f"{rel}:{ev_line}"])
+            # Env values: host-key vars naming a service (`DB_HOST=db`), and
+            # scheme://host URIs (`DB_URL=postgres://x@db:5432/app`).
+            for lno, line in blk:
+                for hm in COMPOSE_HOST_KEY_ENV_RE.finditer(line):
+                    host = hm.group(1)
+                    if host != name and host in service_names:
+                        add_edge(src_id, node_for(host), "depends_on", [f"{rel}:{lno}"])
+                for um in COMPOSE_URI_RE.finditer(line):
+                    scheme, host = um.group(1).lower(), um.group(2)
+                    if scheme in FILEISH_URI_SCHEMES or _is_local_host(host):
+                        continue
+                    if host in service_names and host != name:
+                        dst_id = node_for(host)
+                        if scheme in DATASTORE_URI_SCHEMES:
+                            for kind in ("write", "read"):
+                                add_edge(src_id, dst_id, kind, [f"{rel}:{lno}"], protocol=scheme)
+                        elif scheme in QUEUE_URI_SCHEMES:
+                            add_edge(src_id, dst_id, "queue", [f"{rel}:{lno}"], protocol=scheme)
+                        elif scheme in HTTP_URI_SCHEMES:
+                            add_edge(src_id, dst_id, "http", [f"{rel}:{lno}"], protocol=scheme)
+                        else:
+                            add_edge(src_id, dst_id, "rpc", [f"{rel}:{lno}"], protocol=scheme)
+                    else:
+                        # Egress: a URI naming a host outside this compose
+                        # model is declared external connectivity.
+                        dst_id = f"external:{host}"
+                        add_node(
+                            dst_id, "external_service", host, [f"{rel}:{lno}"],
+                            confidence="inferred",
+                        )
+                        kind = "http" if scheme in HTTP_URI_SCHEMES else "rpc"
+                        add_edge(
+                            src_id, dst_id, kind, [f"{rel}:{lno}"],
+                            protocol=scheme, crosses_boundary=True,
+                        )
+
+
+def _assign_component_deployable_units(nodes: dict[str, dict], deployable_units: dict | None) -> None:
+    """Point `component` nodes at the deployable node whose `source_roots`
+    contain their path id (longest prefix wins), so renderers can collapse
+    project-shaped nodes into their deployable unit. Deployable nodes and
+    non-component kinds are untouched; workspace-assigned `deployable_unit`
+    values pointing at a workspace root are repointed at the unit root,
+    which is the node renderers actually collapse onto."""
+    prefixes: list[tuple[str, str]] = []  # (normalized source-root, unit id)
+    for unit in (deployable_units or {}).get("units") or []:
+        if not isinstance(unit, dict):
+            continue
+        uid = unit.get("id")
+        if not isinstance(uid, str) or uid not in nodes:
+            continue
+        for root in unit.get("source_roots") or []:
+            if isinstance(root, str) and root:
+                prefixes.append((posixpath.normpath(root), uid))
+    if not prefixes:
+        return
+    prefixes.sort(key=lambda t: len(t[0]), reverse=True)
+    for node in nodes.values():
+        if node.get("kind") != "component":
+            continue
+        nid = node.get("id") or ""
+        if ":" in nid:
+            # Prefixed synthetic ids (datastore:..., compose:...) are not
+            # repo paths.
+            continue
+        for prefix, uid in prefixes:
+            if nid == prefix or nid.startswith(prefix + "/"):
+                node["deployable_unit"] = uid
+                break
+
+
+def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str], index: dict, facts: dict, categories: dict[str, list[str]] | None = None, deployable_units: dict | None = None) -> dict:
     """Seed `arch-graph.json` with structural nodes/edges.
 
     Emits `project_ref` edges for workspace/monorepo membership (npm/yarn/pnpm,
@@ -2774,6 +3207,17 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
     empty -- they are populated by later Discovery/DFD/Threat-model phases.
     Every detector is best-effort and failure-isolated: a malformed or
     unusually-shaped manifest is skipped, never allowed to abort the script.
+
+    When `deployable_units` (derive_units.py's `deployable-units.json`) is
+    supplied, each unit also becomes a `kind: "deployable"` node -- carrying
+    the unit's `internet_facing_hint` and default-deployment signals -- and
+    docker-compose files project runtime edges onto the deployable/datastore
+    nodes: `depends_on:`/`links:` and service-naming env values as
+    `depends_on` edges, `scheme://` URIs as `http`/`rpc`/`queue`/`read`/`write`
+    edges by scheme family, and URIs naming a host outside the compose model
+    as `external_service` egress nodes with `crosses_boundary: true`. With no
+    units file the projection is skipped entirely and the graph keeps the
+    shape the other detectors produced.
 
     Every workspace/solution/module member node produced by the detectors
     above also carries `deployable_unit`, pointing at its workspace root's
@@ -2813,14 +3257,17 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
         node.update(extra)
         nodes[node_id] = node
 
-    def add_edge(from_id: str, to_id: str, kind: str, evidence: list[str]) -> None:
+    def add_edge(from_id: str, to_id: str, kind: str, evidence: list[str], **extra) -> None:
         key = (from_id, to_id, kind)
         if key in edges:
             edges[key]["evidence"] = sorted(set(edges[key]["evidence"]) | set(evidence))
             return
-        edges[key] = {"from": from_id, "to": to_id, "kind": kind, "evidence": sorted(set(evidence))}
+        edge = {"from": from_id, "to": to_id, "kind": kind, "evidence": sorted(set(evidence))}
+        edge.update(extra)
+        edges[key] = edge
 
     detectors = [
+        lambda: _emit_deployable_unit_nodes(deployable_units, add_node),
         lambda: _detect_npm_pnpm_workspaces(repo, files, files_set, add_node, add_edge),
         lambda: _detect_dotnet_solutions(repo, categories, add_node, add_edge),
         lambda: _detect_go_work(repo, files, files_set, add_node, add_edge),
@@ -2833,6 +3280,7 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
         lambda: _detect_cargo_lockfile_deps(repo, categories, add_node, add_edge),
         lambda: _detect_datastore_env_vars(repo, files, category_map, add_node, add_edge),
         lambda: _detect_datastore_compose_services(repo, categories, add_node, add_edge),
+        lambda: _project_compose_runtime(repo, categories, deployable_units, add_node, add_edge),
     ]
     for detector in detectors:
         try:
@@ -2845,6 +3293,10 @@ def build_arch_graph(repo: Path, files: list[str], category_map: dict[str, str],
     # After all package nodes exist: annotate observed import/require
     # usage onto their coordinates for the SBOM's reachability signal.
     _annotate_package_usage(repo, files, category_map, nodes)
+
+    # Point component nodes under a unit's source roots at their deployable
+    # node, so renderers can collapse monorepo projects onto the deployable.
+    _assign_component_deployable_units(nodes, deployable_units)
 
     # Default `trust_zone` for any component/deployable a detector above did
     # not already place in one -- see the "trust_zone is seeded
@@ -2981,12 +3433,11 @@ def rank_candidates(repo: Path, facts: dict, arch_graph: dict | None, deployable
     ranking factors are simply skipped, never penalised as if the candidate
     were confirmed low-priority).
 
-    NOTE: `build_index()` does not currently load `deployable-units.json`
-    (produced independently by `derive_units.py`, which runs after
-    `scout_repo.py` in the current orchestration order) so every caller today
-    passes `deployable_units=None`. A future orchestration change could
-    thread real deployable-unit data through once the invocation order
-    allows it; that is out of scope here.
+    `build_index()` callers pass the contents of `deployable-units.json`
+    (produced independently by `derive_units.py`, which runs before
+    `scout_repo.py` in the sec_review orchestration order) when it exists in
+    the work dir; absent or malformed input degrades to the same behavior as
+    passing None.
 
     Ranking never drops or truncates a candidate -- lists are re-sorted by
     `rank_score` descending in place, not filtered.
@@ -3282,6 +3733,8 @@ def build_index(
         "iac_exposure_keys": extract_iac_exposure_keys(repo, files, categories),
         "mfe_boundaries": extract_mfe_boundaries(repo, files, categories),
         "runtime_security_settings": extract_runtime_security_settings(repo, files, categories),
+        "dockerfiles_missing_user": extract_dockerfiles_missing_user(repo, files, categories),
+        "proxy_header_signals": extract_proxy_headers(repo, files, categories, category_map),
         "api_contracts": extract_api_contracts(repo, categories),
         "high_risk_code_patterns": extract_high_risk_code_patterns(repo, scan_files, category_map),
         "large_or_binary_files": extract_large_and_binary_files(repo, files),
@@ -3326,12 +3779,12 @@ def build_index(
     # Architecture graph: uses the full (unsampled) `categories` dict so
     # workspace/lockfile detection is not limited by the SAMPLE_SIZE cap
     # applied to `index["categories"]` above.
-    arch_graph = build_arch_graph(repo, files, category_map, index, facts, categories=categories)
+    arch_graph = build_arch_graph(repo, files, category_map, index, facts, categories=categories, deployable_units=deployable_units)
 
     # Re-scope repo-facts.json's ranked-candidate categories into a ranked
-    # candidate set. `deployable_units`
-    # is threaded through as an optional parameter -- see `rank_candidates`'s
-    # docstring for why every current caller passes None.
+    # candidate set. `deployable_units` is threaded through to both the graph
+    # seeding (deployable nodes + compose runtime projection) and the ranking
+    # (source-root boosts); it is simply absent on older work dirs.
     facts = rank_candidates(repo, facts, arch_graph, deployable_units)
 
     return index, facts, arch_graph
@@ -3358,6 +3811,14 @@ def main(argv: list[str]) -> int:
         "--max-content-scan-files", type=int, default=20_000,
         help="only enforced when --mode sampled; ignored in full mode (default: 20000)",
     )
+    ap.add_argument(
+        "--deployable-units",
+        help="path to deployable-units.json (derive_units.py output); defaults to "
+             "<work-dir>/deployable-units.json when present. Wires deployable "
+             "nodes and compose-projected runtime edges into arch-graph.json; "
+             "absent or unreadable means the graph keeps the shape the other "
+             "detectors produce.",
+    )
     args = ap.parse_args(argv[1:])
 
     repo = Path(args.repo).expanduser().resolve()
@@ -3373,9 +3834,17 @@ def main(argv: list[str]) -> int:
         print(f"[scout_repo] {exc}", file=sys.stderr)
         return 2
 
+    # derive_units.py runs before this script in sec_review.py, so
+    # deployable-units.json is already in the work dir when it exists; a
+    # missing or malformed file is fail-soft -- the graph simply keeps the
+    # shape the other detectors produce.
+    units_path = Path(args.deployable_units).expanduser() if args.deployable_units else work_dir / "deployable-units.json"
+    deployable_units = read_json_safe(units_path)
+
     index, facts, arch_graph = build_index(
         repo, files,
         mode=args.mode, max_content_scan_files=args.max_content_scan_files,
+        deployable_units=deployable_units,
     )
 
     out_index = work_dir / "repo-index.json"

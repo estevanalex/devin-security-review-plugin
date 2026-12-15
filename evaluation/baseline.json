@@ -177,6 +177,18 @@
     "diff": "pending",
     "sampled": "pending"
    }
+  },
+  "compose-services": {
+   "gate": "pending",
+   "recall": "pending",
+   "false_positives": "pending",
+   "findings": "pending",
+   "by_rating": "pending",
+   "explanation": "Corpus authored under spec #88 (ticket #107) — no plugin run yet, so every score is pending the first real run; pending means not measured, never zero. Ground truth asserts the compose half of the deployable-unit wiring: expected_units names exactly the three build-context services (the image-only db is a datastore node, not a unit), MF-1 is a committed AWS documentation-example key pair (placeholder-class; MNF-1 asserts it is never reported live), and MF-2 is unpinned service-to-service exposure (no networks: segmentation + host-published Postgres port). tests/test_compose_corpus.py exercises the derive_units -> scout_repo -> render_dfd chain and the findings_state derived_units producer mechanically, ahead of any real run. budget.max_total_findings=12 in expected.json is a provisional envelope pending measurement.",
+   "modes": {
+    "diff": "pending",
+    "sampled": "pending"
+   }
   }
  },
  "mode_gates": {
@@ -202,7 +214,7 @@
   }
  },
  "unmeasured": [
-  "expected_units / derived_units \u2014 findings.json does not carry the field the harness reads (WP-B schema 3.0)"
+  "expected_blast_radius / expected_attack_paths / egress.forbidden_hosts \u2014 findings.json fields (blast_radius, attack_paths, egress_log) the harness reports as UNSCORED when absent; expected_units/derived_units moved off this list under spec #88 (ticket #107) when findings_state.py became the mechanical producer"
  ],
  "pipeline_defects_found": [
   "findings_state.py never remaps cheapest_break.step_finding_id \u2014 dangling SR-PENDING refs in every run with attack paths (3/5 corpora needed manual repair)",

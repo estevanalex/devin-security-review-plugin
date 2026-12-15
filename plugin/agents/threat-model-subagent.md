@@ -516,9 +516,24 @@ Mandatory sidecar output. Read the scoped architecture graph and identify:
 - One or more `controls[]` for each boundary you can cite evidence for. Use
   the pre-seeded controls in `arch_graph_path` as a starting point: confirm
   them, reject them, or add new ones with real `evidence`.
+- `edges[]` entries annotating the edges your findings and controls travel.
+  Each entry keys on an existing edge by `from`/`to`/`kind` — the
+  `enforces_edges` composite — and carries the `finding_ids` (SR-PENDING-\*)
+  attributed to it, `evidence` citations, and, where you classified the
+  crossing, a `boundary_class` (`enforced`/`partial`/`unverified`/`unpinned`/
+  `disabled`/`absent`). An entry may also carry `data_classes`, `protocol`,
+  `crosses_boundary`, or a `control` record. An annotation whose endpoints
+  both resolve to graph nodes may introduce a new edge; one whose endpoints
+  do not resolve is dropped. Every entry must carry at least one `evidence`
+  citation — an evidence-less edge annotation is rejected as an assertion,
+  and so is a `boundary_class` or `kind` outside the schema enum. These
+  annotations are what the shipped trust-boundary diagram renders: the
+  deterministic render tags every edge `[OK|PART|UNVER|ABSENT]` from the
+  `boundary_class`/`control` status you write and prints the `finding_ids`
+  on non-OK edges — an edge you never classify ships as `[UNVER]`.
 
 Write them in the shape expected by `references/arch-graph-schema.json`'s
-`controls[]` and `actors[]`:
+`controls[]`, `actors[]` and `edges[]`:
 
 ```json
 {
@@ -535,7 +550,7 @@ Write them in the shape expected by `references/arch-graph-schema.json`'s
         "evidence": ["src/auth/middleware.cs:45-58"]
       },
       "evidence": ["src/auth/middleware.cs:45"],
-      "enforces_edges": ["public->api:https"]
+      "enforces_edges": ["public->api:http"]
     }
   ],
   "actors": [
@@ -543,6 +558,17 @@ Write them in the shape expected by `references/arch-graph-schema.json`'s
       "id": "anon_internet",
       "starts_in": "public",
       "credentials_held": []
+    }
+  ],
+  "edges": [
+    {
+      "from": "api",
+      "to": "datastore:db",
+      "kind": "write",
+      "finding_ids": ["SR-PENDING-..."],
+      "evidence": ["src/api/orders.cs:88"],
+      "boundary_class": "unverified",
+      "data_classes": ["pii"]
     }
   ]
 }
@@ -572,9 +598,10 @@ one. Actors must use one of the eight canonical `id` values from
 `references/threat-actors.md`.
 
 If the group genuinely has no reachable trust boundary, write an empty
-`{"controls": [], "actors": []}` object. For every other group, an empty sidecar
-is a contract violation: the graph has trust zones, so there must be actors,
-and there are boundary edges, so there must be controls.
+`{"controls": [], "actors": [], "edges": []}` object. For every other group,
+an empty sidecar is a contract violation: the graph has trust zones, so there
+must be actors, and there are boundary edges, so there must be controls —
+and findings that travel an edge belong on that edge as `finding_ids`.
 
 ### 5. Self-check before responding
 

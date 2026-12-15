@@ -1,6 +1,6 @@
 ---
 name: threat-model
-version: "0.10.2"
+version: "0.11.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"

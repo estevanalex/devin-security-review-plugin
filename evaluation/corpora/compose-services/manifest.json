@@ -1,0 +1,10 @@
+{
+  "name": "compose-services",
+  "description": "Three Docker Compose services with build contexts plus an image-only Postgres. Proves the deployable-units -> arch-graph -> deterministic DFD wiring end to end.",
+  "materialise": {
+    "git": {
+      "init": true,
+      "commits": [{ "message": "Initial commit", "include_all": true }]
+    }
+  }
+}

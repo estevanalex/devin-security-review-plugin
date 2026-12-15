@@ -10,6 +10,11 @@ Headings must match exactly — the validator matches on them.
 ```markdown
 # Security Architecture Review — <repo-name>
 
+<!-- The Classification line is guaranteed mechanically: finalize_report.py
+inserts it directly under the title when the authored header lacks a
+CONFIDENTIAL line. If you write it yourself, keep the wording verbatim. -->
+**Classification:** CONFIDENTIAL — this report contains security-sensitive findings; do not commit it to a repository or publish it outside the authorized review audience.
+
 **Repository:** `<absolute-repo-path>`
 **Review date:** <YYYY-MM-DD>
 **Commit:** `<short-sha>`
@@ -41,7 +46,8 @@ evidenced in a section below.>
 mechanically by finalize_report.py from scripts/residual_risk_rollup.py's
 computation over findings.json — counts by current risk_rating vs expected
 risk_after_mitigation if every mitigation lands. It is never
-hand-written; an unset risk_after_mitigation counts at the current rating. -->
+hand-written; an unset risk_after_mitigation lands in the visible
+`Not assessed` column, never in an expected rating. -->
 
 ## Scope and Context
 
@@ -95,11 +101,15 @@ instance for downstream steps. -->
 ### Secrets and Credentials
 ### Deployment and Configuration Plane
 ### High-level Component and Trust-boundary Diagram
-<!-- One diagram: the supplementary trust-boundary diagram (zones, boundary
-crossings, and the control enforcing each one, or its absence). The
-mechanically rendered structural graph is not embedded here — it carries no
-enforcement detail — so its node/edge and omitted/collapsed counts are folded
-into a sentence of prose instead. See agents/discovery-subagent.md rule 12. -->
+<!-- One diagram: the deterministic trust-boundary diagram, rendered by
+render_dfd.py from the post-merge arch-graph.json (numbered trust zones,
+control-class edge tags [OK|PART|UNVER|ABSENT], finding ids on non-OK edges,
+legend) and spliced mechanically by finalize_report.py between
+arch-graph-diagram markers — no hand-drawn substitute. Discovery authors the
+surrounding prose: node/edge counts and omitted/collapsed counts from the
+preview render, plus what the figure reveals. See
+agents/discovery-subagent.md rule 12 and
+references/dfd/mermaid-conventions.md "Canonical visual grammar". -->
 ### Layered Technology and Dependency Architecture
 <!-- One row per layer (Backend, Frontend, Middleware if present, Data,
 Infrastructure, CI/CD, AI/ML if present). Fixed column order:
@@ -155,8 +165,13 @@ agents/discovery-subagent.md DFD rule D8. -->
 ### Attack Paths
 <!-- One subsection per confirmed attack path: actor, numbered
 steps citing finding IDs, terminal asset (or terminal data class, when no
-arch-graph.json asset models the destination), blast radius, and cheapest
-break. Confirmed paths are identified by the threat-model QA subagent while
+arch-graph.json asset models the destination), blast radius, cheapest
+break, and the card fields the chain record carries -- preconditions,
+attack technique, per-step and chain rating, detection point, and the
+mechanically-derived default-deployment flag. The section also opens with
+the combined attack graph -- the union of every confirmed chain, injected
+under this heading by render_attack_graph.py at assembly. Confirmed paths are
+identified by the threat-model QA subagent while
 correlating findings against the code -- there is no deterministic
 candidate walk (retired; see decisions.md). A run with zero confirmed
 attack paths is a legitimate "None identified" outcome -- say so
@@ -397,12 +412,27 @@ of a rejected chain must still be accounted for — either a surviving finding
 ID or a stated not-a-defect reason — and the rejection line states that
 accounting where it is not obvious from the register.
 
+Where the chain record carries them (`attack_paths[]` card fields —
+`references/findings-schema.json`), the subsection also states the chain's
+**preconditions** (what must hold for the path to be viable), the **attack
+technique** (a bundled-corpus ATT&CK/ATLAS technique id with its name), the
+chain's own **risk rating** and a rating on each step (the combination may
+outscore every step), the **detection point** (where the walk surfaces in
+telemetry, naming the step it lands on), and **default deployment** — the
+`default_deployed` flag `qa_consolidate_findings.py` derives mechanically
+from the terminal asset's deployable signal: `yes`/`no` when a signal
+resolved, "no deployment signal" when it did not.
+
 Each `#### AP-<id>` subsection gets a `flowchart LR` diagram of its chain,
 injected under the heading at assembly time by `render_attack_paths.py` —
 the drawing is generated from `attack_paths[]` so every node and edge stays
-inside the register's evidence. Do not author Mermaid in this section, and
-keep the `#### AP-<id>` heading exactly in that form: the injector and the
-QA gate both key on it.
+inside the register's evidence. The section itself opens with the combined
+attack graph — one `flowchart LR` union of every confirmed chain (nodes
+deduplicated by finding id, choke points carrying their path count),
+injected under the `### Attack Paths` heading by `render_attack_graph.py`
+between `attack-graph-diagram` markers. Do not author Mermaid in this
+section, and keep the `#### AP-<id>` heading exactly in that form: the
+injector and the QA gate both key on it.
 
 ```markdown
 #### AP-3a7c02f19b — ci_principal to Financial Data Store

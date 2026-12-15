@@ -9,6 +9,7 @@ Usage
     findings_state.py --findings <path> [--baseline <path>] [--previous <path>]
                       --out <path> [--review-date YYYY-MM-DD]
                       [--update-baseline] [--diff-scope <path>]
+                      [--deployable-units <path>]
 
 Exit codes
 ----------
@@ -65,6 +66,18 @@ not an error, and skips the pass entirely. `pending-to-stable-id.json` gains a
 new `attack_path_id_map` top-level key alongside the existing flat finding-ID
 map, so `remap_pending_ids.py` can rewrite both placeholder families from the
 one file.
+
+The register's top-level `derived_units[]` is a mechanical field, not an
+authored one: when `deployable-units.json` (derive_units.py's output, already
+in the work dir from step 0c) is present, this script rewrites the field from
+`units[].id` so the evaluation harness can score unit coverage. An authored
+value never survives the mechanical signal -- the same determinism
+discipline as finding IDs -- and a present-but-empty units file drops the
+field entirely, matching the schema's "absent means derivation did not run
+or produced nothing" reading. When the file is absent or unreadable the
+register is left untouched: no signal confers no authority either way.
+`--deployable-units` overrides the default `<out-dir>/deployable-units.json`
+lookup (same convention as `scout_repo.py`).
 
 Standard library only. No third-party dependencies.
 """
@@ -580,6 +593,12 @@ def main() -> int:
         help="append newly-seen IDs to the baseline as untriaged stubs. "
              "Never modifies or removes an existing decision.",
     )
+    ap.add_argument(
+        "--deployable-units",
+        help="deployable-units.json (derive_units.py output); defaults to "
+             "<out-dir>/deployable-units.json when present. Populates the "
+             "register's top-level derived_units[] mechanically.",
+    )
     args = ap.parse_args()
 
     review_date = args.review_date or _dt.date.today().isoformat()
@@ -821,6 +840,15 @@ def main() -> int:
                 cb_fid = str(cheapest.get("step_finding_id", "") or "")
                 if cb_fid:
                     cheapest["step_finding_id"] = pending_to_stable.get(cb_fid, cb_fid)
+
+            # detection.at_step_finding_id is the same citation shape --
+            # remap it through the same lookup (ticket #102 card fields).
+            detection = attack_path.get("detection")
+            if isinstance(detection, dict):
+                det_fid = str(detection.get("at_step_finding_id", "") or "")
+                if det_fid:
+                    detection["at_step_finding_id"] = pending_to_stable.get(
+                        det_fid, det_fid)
 
             supplied_ap_id = str(attack_path.get("id", "") or "")
             ap_id = compute_attack_path_id(attack_path, resolved_step_finding_ids)
@@ -1172,6 +1200,39 @@ def main() -> int:
             by_rating.get(f.get("risk_rating", "Unrated"), 0) + 1
         )
     data["rating_summary"] = by_rating
+
+    # ---- derived_units: mechanical register field ---------------------------
+    # deployable-units.json is written by derive_units.py into the work dir at
+    # step 0c -- long before this script runs. The register carries its unit
+    # ids as derived_units[] so the evaluation harness can score unit coverage
+    # (schema 3.0). The field is rewritten from the units file whenever that
+    # file is readable: an authored value never survives the mechanical
+    # signal, and a present-but-empty units file drops the field so the
+    # register cannot claim a unit list that was not derived (the schema
+    # reads absence as "did not run or produced nothing"). An absent or
+    # unreadable file leaves the register untouched.
+    units_path = (
+        Path(args.deployable_units).expanduser()
+        if args.deployable_units
+        else Path(args.out).parent / "deployable-units.json"
+    )
+    units_doc = (
+        load_json(units_path, "deployable units", required=False)
+        if units_path.is_file()
+        else None
+    )
+    if isinstance(units_doc, dict):
+        unit_ids = sorted(
+            {
+                u["id"]
+                for u in units_doc.get("units") or []
+                if isinstance(u, dict) and u.get("id")
+            }
+        )
+        if unit_ids:
+            data["derived_units"] = unit_ids
+        else:
+            data.pop("derived_units", None)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

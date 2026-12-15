@@ -142,6 +142,7 @@ PASSTHROUGH_KEYS = (
     "repo_path", "file_count", "content_scan_coverage",
     "package_source_credentials", "unpinned_dependency_manifests",
     "iac_exposure_keys", "mfe_boundaries", "runtime_security_settings",
+    "dockerfiles_missing_user", "proxy_header_signals",
     "api_contracts", "large_or_binary_files", "sensitive_material_files",
     "route_and_handler_files", "auth_and_middleware_files",
     "test_and_fixture_files", "rest_and_http_test_files",

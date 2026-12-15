@@ -19,7 +19,8 @@ previously doing by hand and with ad-hoc helpers:
 2. Compute the list of components assessed without surviving findings.
 3. Insert that list into the `## Findings Register` section.
 4. Compute the residual-risk roll-up and insert it into the
-   `## Executive Summary` section.
+   `## Executive Summary` section, and guarantee the CONFIDENTIAL
+   classification marker in the report header.
 5. Insert the exec-call telemetry disclosure (count or explicit
    "unavailable") into the Appendix's `### Coverage and Limitations`.
 6. Copy the final findings register to `<out_dir>/findings.json`.
@@ -185,6 +186,55 @@ def _insert_prior_findings(work_dir: Path, fragment_path: Path) -> bool:
         body = existing.rstrip()
         extra.write_text(
             (body + "\n\n" if body else "") + fragment, encoding="utf-8")
+    return True
+
+
+# The report's classification line (ticket #100). Kept as a module
+# constant so the template and tests pin the exact wording; every
+# generated report carries it because the report discloses
+# security-sensitive findings.
+CONFIDENTIAL_MARKER = (
+    "**Classification:** CONFIDENTIAL — this report contains "
+    "security-sensitive findings; do not commit it to a repository or "
+    "publish it outside the authorized review audience."
+)
+
+
+def _insert_confidential_marker(summary_path: Path) -> bool:
+    """Guarantee the CONFIDENTIAL classification line in the report header
+    of `00-title-and-summary.md`.
+
+    The marker goes directly under the `# ` title, ahead of the
+    `**Repository:**`/`**Review date:**` metadata block — the standard
+    position for a document classification. Idempotent: a header already
+    carrying a confidential line (the template instructs the author to
+    write it verbatim) satisfies the contract and is left byte-for-byte
+    intact. A missing marker is a generated-report defect repaired here,
+    not an authored-prose judgment.
+    """
+    if not summary_path.is_file():
+        return False
+    original = summary_path.read_text(encoding="utf-8")
+
+    # The header region is everything before the first `## ` section.
+    section_start = re.search(r"^## ", original, re.MULTILINE)
+    header = original[:section_start.start()] if section_start else original
+    if "confidential" in header.lower():
+        return True
+
+    title = re.search(r"^#\s.*$", original, re.MULTILINE)
+    if not title:
+        new_text = CONFIDENTIAL_MARKER + "\n\n" + original
+    else:
+        head, tail = original[:title.end()], original[title.end():]
+        # Keep one blank line between the marker and whatever followed
+        # the title (normally the **Repository:** metadata block).
+        if not tail:
+            tail = "\n"
+        elif tail.startswith("\n") and not tail.startswith("\n\n"):
+            tail = "\n" + tail
+        new_text = head + "\n\n" + CONFIDENTIAL_MARKER + tail
+    summary_path.write_text(new_text, encoding="utf-8")
     return True
 
 
@@ -1294,6 +1344,13 @@ def main(argv: list[str] | None = None) -> int:
         _err(f"regenerated {n_bnd} trust-boundary header count(s) in "
              "dfd-summary.md")
 
+    # 4f. Confidential classification marker into the report header
+    # (ticket #100) — every generated report is marked as containing
+    # security-sensitive findings. Idempotent; an authored marker is kept
+    # verbatim. Runs on 00-title-and-summary.md before assembly so the
+    # shipped report always carries it.
+    _insert_confidential_marker(work_dir / "00-title-and-summary.md")
+
     # 5. Stamp model_used on manifests, then copy final artifacts.
     _stamp_model_used(work_dir, out_dir, plugin_root)
     _copy_artifacts(work_dir, out_dir, findings)
@@ -1340,6 +1397,41 @@ def main(argv: list[str] | None = None) -> int:
     if arch_graph.is_file():
         ap_cmd += ["--arch-graph", str(arch_graph)]
     _run(ap_cmd, "render_attack_paths")
+
+    # 7a0b. Splice the combined attack graph — the union of every confirmed
+    # chain, nodes deduplicated by finding id with choke-point path counts —
+    # directly under the `### Attack Paths` heading, ahead of the per-path
+    # cards (ticket #105). Same inputs and fail-soft contract as the card
+    # renderer: a missing heading is left for the QA gate, not hidden.
+    ag_cmd = [
+        sys.executable, str(scripts / "render_attack_graph.py"),
+        "--report", str(report_path),
+        "--findings", str(findings_out if findings_out.is_file() else findings),
+    ]
+    if arch_graph.is_file():
+        ag_cmd += ["--arch-graph", str(arch_graph)]
+    _run(ag_cmd, "render_attack_graph")
+
+    # 7a1. Splice the deterministic trust-boundary diagram under the
+    # '### High-level Component and Trust-boundary Diagram' heading of the
+    # Architecture Discovery section. The graph is re-rendered at assembly
+    # so the shipped figure carries the post-merge data (Discovery
+    # graph_additions, threat-model edge annotations/finding_ids) — no
+    # hand-drawn substitute is needed. arch-graph-diagram.md is refreshed
+    # to the same final render. Non-fatal: a missing graph or section
+    # leaves the report for the QA gate to report, not hidden.
+    if arch_graph.is_file():
+        dfd_cmd = [
+            sys.executable, str(scripts / "render_dfd.py"),
+            "--graph", str(arch_graph),
+            "--out", str(work_dir / "arch-graph-diagram.md"),
+            "--title", "Component and Trust-boundary Diagram",
+            "--report", str(report_path),
+        ]
+        _run(dfd_cmd, "render_dfd")
+    else:
+        _err("no arch-graph.json -- the high-level trust-boundary diagram "
+             "cannot be rendered; the section ships without it")
 
     # 7a. Normalize table row widths before the QA gate scores them.
     _normalise_report_tables(report_path)
@@ -1400,6 +1492,7 @@ def main(argv: list[str] | None = None) -> int:
             "--findings", str(out_dir / "findings.json"),
             "--repo", str(repo),
             "--repo-facts", str(work_dir / "repo-facts.json"),
+            "--repo-index", str(work_dir / "repo-index.json"),
             "--discovery-manifest", str(work_dir / "discovery-manifest.json"),
             "--threat-model-manifest", str(out_dir / "threat-model-manifest.json"),
             "--findings-delta", str(work_dir / "findings-delta.json"),
