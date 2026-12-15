@@ -1701,6 +1701,35 @@ inferred-findings count (from the register's `inferred` flags, manifest
 authored-count drift class under the same ticket-#71 refresh-anchor
 discipline.
 
+### 46. Spec #87 defect remediation — signal dispositions merged, flow ids pinned at the task file (ticket #93)
+
+Three contract unifications from the same run-b768cb84 defect set:
+
+- **`signal_disposition[]` joins `MERGED_GROUP_LIST_KEYS`.** D13's fix is
+  a new per-signal manifest array — one row per scoped repo-facts signal
+  keyed `{signal_class, signal_key}` (`secret-candidate`, `code-pattern`,
+  `iac-key`, `runtime-setting`), dispositioned
+  `finding`/`candidate`/`cleared`/`deferred` — emitted by each group and
+  carried upward by the ticket-#89 merge machinery rather than by authored
+  merge. The unpartitioned categories (IaC keys, runtime settings) reach
+  every group's scoped file, so the same signal can be dispositioned more
+  than once: `_merge_signal_rows` collapses to one row per key keeping the
+  strongest claim (`finding`/`candidate` over `cleared` over `deferred`) —
+  a defect one group confirmed is not 'cleared' because another dismissed
+  it, and a 'deferred' never masks an adjudication. Per-family
+  `sweep_disposition[]` deliberately keeps its own grain.
+- **D3 pinned prompt-side.** `prepare_threat_tasks.py` now writes the
+  discovery manifest's `flows[].flow_id` list into every group task as
+  `canonical_flow_ids`, and the group profile requires
+  `flow_checks[].flow_id` verbatim from it — descriptive aliases are a
+  contract violation at authoring time, not just normalized at merge.
+- **`recommendation_gaps[]` and the `asset_id` rule.** QA now declares
+  `{finding_id, reason}` for every active Critical/High/Medium finding no
+  recommendation names (D12 — 'no fix worth recommending' vs 'forgot'),
+  and `rationale.asset_id` stays `null` whenever the analysis itself
+  declares no modeled asset (D5's prompt half; the validator cross-check
+  is the other ticket's).
+
 ## Open Items
 
 None.

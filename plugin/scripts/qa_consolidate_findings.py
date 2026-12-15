@@ -93,7 +93,8 @@ Output contracts
   stable content-hash IDs.
 - Optional `threat-model-summary.md` and `threat-model-manifest.json`: only
   written when requested. On multi-group runs the manifest additionally
-  carries the merged `flow_checks[]`/`sweep_disposition[]` records from
+  carries the merged `flow_checks[]`/`sweep_disposition[]`/
+  `signal_disposition[]` records from
   every `threat-groups/*/threat-model-manifest.json` (with `flow_id`
   canonicalized); the QA subagent completes the manifest's remaining
   fields and must keep the merged rows verbatim.
@@ -133,12 +134,11 @@ CANONICAL_ACTOR_IDS = {
 
 # Manifest list fields the consolidated manifest carries upward from the
 # per-group manifests. Multi-group runs merge every
-# ``threat-groups/*/threat-model-manifest.json`` (defects D2/D10 — the QA
-# subagent's authored merge kept not happening); the single-group
+# ``threat-groups/*/threat-model-manifest.json`` (defects D2/D10/D13 — the
+# QA subagent's authored merge kept not happening); the single-group
 # ``--group-manifest`` fast path inherits the same keys. This set is the
-# single place the merge is defined — a later ticket adds
-# ``signal_disposition`` here without touching either path.
-MERGED_GROUP_LIST_KEYS = ("flow_checks", "sweep_disposition")
+# single place the merge is defined.
+MERGED_GROUP_LIST_KEYS = ("flow_checks", "sweep_disposition", "signal_disposition")
 
 # Scalar/record fields the single-group fast path additionally inherits
 # verbatim — on multi-group runs the QA subagent carries the same fields
@@ -154,6 +154,20 @@ _GROUP_INHERIT_KEYS = (
 # outcome outranks an unchecked one — a family some group actually swept
 # is not 'not-swept' just because another group skipped it.
 _SWEEP_CHECKED = {"hits", "none"}
+
+# signal_disposition precedence for one {signal_class, signal_key} across
+# groups: a row asserting a defect or an open candidate outranks a bare
+# clearance, and any adjudicated outcome outranks 'deferred' (signal not
+# assessed). Non-partitioned repo-facts categories (iac_exposure_keys,
+# runtime_security_settings) reach every group, so the same signal can be
+# dispositioned more than once — keep the strongest claim so the
+# consolidated manifest stays one row per signal.
+_SIGNAL_DISPOSITION_RANK = {
+    "finding": 3,
+    "candidate": 2,
+    "cleared": 1,
+    "deferred": 0,
+}
 
 
 _TITLE_STOP = {
@@ -607,15 +621,46 @@ def _merge_sweep_rows(rows: list) -> list:
     return out
 
 
+def _merge_signal_rows(rows: list) -> list:
+    """Apply the per-signal precedence to already-deduped ``rows``: for
+    one ``{signal_class, signal_key}`` the strongest disposition survives
+    (``finding`` > ``candidate`` > ``cleared`` > ``deferred``). The
+    unpartitioned repo-facts categories are copied to every group's
+    scoped file, so two groups can legitimately record the same signal —
+    a defect another group confirmed is not 'cleared' just because this
+    group dismissed it, and an unassessed 'deferred' never masks an
+    adjudication. Rows without both key fields pass through verbatim so
+    the downstream shape checks can see them."""
+    by_key: dict[tuple, list] = {}
+    passthrough: list = []
+    for row in rows:
+        if isinstance(row, dict) and row.get("signal_class") and row.get("signal_key"):
+            by_key.setdefault(
+                (str(row["signal_class"]), str(row["signal_key"])), []).append(row)
+        else:
+            passthrough.append(row)
+    out: list = []
+    for key_rows in by_key.values():
+        best = max(
+            key_rows,
+            key=lambda r: _SIGNAL_DISPOSITION_RANK.get(
+                str(r.get("disposition") or ""), -1))
+        out.append(best)
+    out.extend(passthrough)
+    return out
+
+
 def _merge_group_list_fields(work_dir: Path) -> dict:
     """Union MERGED_GROUP_LIST_KEYS across the per-group manifests.
 
     Reads ``<work_dir>/threat-groups/*/threat-model-manifest.json`` in
     sorted order so the merge is deterministic regardless of group count.
     Rows are copied, ``flow_id`` is canonicalized, identical rows
-    deduplicate (two groups can legitimately check the same flow), and
+    deduplicate (two groups can legitimately check the same flow),
     ``sweep_disposition`` gets the checked-over-unchecked family
-    precedence. Returns only keys with at least one merged row — an absent
+    precedence, and ``signal_disposition`` collapses to one row per
+    ``{signal_class, signal_key}`` keeping the strongest disposition.
+    Returns only keys with at least one merged row — an absent
     key stays absent so the validator's missing-key warning still means
     "the groups never emitted this".
     """
@@ -640,6 +685,9 @@ def _merge_group_list_fields(work_dir: Path) -> dict:
     if merged.get("sweep_disposition"):
         merged["sweep_disposition"] = _merge_sweep_rows(
             merged["sweep_disposition"])
+    if merged.get("signal_disposition"):
+        merged["signal_disposition"] = _merge_signal_rows(
+            merged["signal_disposition"])
     return {k: v for k, v in merged.items() if v}
 
 
@@ -705,7 +753,7 @@ def main(argv: list[str] | None = None) -> int:
                          "consolidated manifest (single-group fast path)")
     ap.add_argument("--out-manifest", help="optional handoff manifest file; "
                     "multi-group runs also merge flow_checks[]/"
-                    "sweep_disposition[] from "
+                    "sweep_disposition[]/signal_disposition[] from "
                     "threat-groups/*/threat-model-manifest.json into it")
     ap.add_argument("--repo",
                     help="optional target repo path; when given, the written "
