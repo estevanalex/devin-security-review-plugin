@@ -1,5 +1,62 @@
 # Changelog
 
+## v0.12.0 — recall-regression hardening: wider mechanical coverage, noticed defects cannot vanish
+
+A cross-run review (v0.10.1 vs v0.11.1 on the same codebase) verified
+13–15 findings the newer pipeline never produced — none generated-then-
+rejected, all lost to mechanical gaps in what the deterministic spine
+enumerated and what the ledger contracts forced agents to account for.
+This release widens mechanical coverage wherever detection can be proven
+and keeps model judgment for adjudication.
+
+- `scout_repo.py`: new `defect_patterns` repo-facts signal — one class
+  with a `pattern` discriminator covering the verified-miss defect shapes
+  (unbounded-io, missing-timeout, ws-unbounded-frame, unbraked-route,
+  unclamped-remote-knob, url-userinfo-unchecked, raw-url-check,
+  host-header-derivation, arbitrary-secret-fallback, env-inheritance,
+  dead-lint-script, job-no-timeout, published-binary). File-level
+  patterns emit one row per file; test/fixture/mock paths are excluded;
+  `unbraked-route` balances registration parens so a neighbouring braked
+  route cannot suppress the row.
+- `signal_disposition[]` now covers **every** enumerable signal class —
+  `scope_group_facts.py` partitions the full signal-bearing set and
+  `verify_threat_groups.py`, `validate_report.py` and
+  `check_adjudication_coverage.py` gate the same set. A scoped file
+  never looked at must show as `deferred`, not silence.
+- `handoff_to` on ledger rows delegates adjudication to the owning
+  group; `aggregate_threat_groups.py` reconciles each delegation and
+  emits `dropped_handoffs[]` into the QA task when the delegate never
+  covered it. Groups may also file `spillover_findings[]` (out-of-scope
+  defects QA assigns) and `almost_filed[]` (near-misses QA confirms or
+  permanently rejects) — silent discards become visible adjudications.
+- Lapsed-findings hard gate: under `--previous`,
+  `aggregate_threat_groups.py` emits `lapsed_findings.json` (baseline
+  anchors not reproduced, matched on the `defect_class|anchor` identity
+  basis); new `check_lapsed_adjudication.py` requires one
+  `lapsed_adjudications[]` row per entry (`fixed`/`not-observed`/
+  `still-present`); the driver re-drives QA once on failure, then
+  records mechanical `not-observed` defaults disclosed as a noted
+  defect. `qa_consolidate_findings.py` writes
+  `lapsed-adjudications.json` and re-adds `still-present` findings;
+  `findings_state.py` resolves `fixed` as `retired`.
+- `findings_state.py`: same-basis ID collisions now salt from each
+  finding's secondary evidence anchor (content-derived, reproducible);
+  a baseline ID claimed by a divergent finding is flagged
+  `id_reassigned`; `delta_summary` gains `rating_changed[]` and
+  `id_reassigned` counts.
+- `--challenge-sweep` init flag: opts each threat-model group into a
+  second adversarial "what did this group miss?" pass recorded as
+  `challenge_sweep[]` in its manifest — opt-in because it roughly
+  doubles per-group cost.
+- Threat-model agent contract: rule 6j's disposition table now lists
+  all fourteen signal classes; new rule 6k adds a post-contract hunting
+  pass (dead controls, missing resource bounds, secrets/PII crossing
+  boundaries) with "ledgers are a floor, not a ceiling" and the
+  almost-filed exit question.
+- `tests/test_recall_regressions.py`: 34-test regression suite over the
+  new machinery; schemas `lapsed-findings-schema.json` and
+  `lapsed-adjudications-schema.json` added.
+
 ## v0.11.1 — write-guard coverage for `apply_patch` (codex tool set)
 
 Sessions whose orchestrator uses the Codex tool set (`agent.codex_tools`,

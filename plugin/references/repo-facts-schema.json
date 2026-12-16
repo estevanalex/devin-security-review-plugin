@@ -10,7 +10,7 @@
     "iac_exposure_keys", "mfe_boundaries", "runtime_security_settings",
     "dockerfiles_missing_user", "proxy_header_signals",
     "api_contracts", "high_risk_code_patterns", "large_or_binary_files",
-    "sensitive_material_files", "route_and_handler_files",
+    "defect_patterns", "sensitive_material_files", "route_and_handler_files",
     "auth_and_middleware_files", "test_and_fixture_files",
     "rest_and_http_test_files", "generated_and_build_output",
     "gitignored_but_tracked", "ai_agentic_signals", "ai_agentic_detected",
@@ -249,6 +249,22 @@
         }
       }
     },
+    "defect_patterns": {
+      "type": "array",
+      "description": "Ranked-candidate category. The recall-gap signal class (extract_defect_patterns() in scripts/scout_repo.py): mechanically detectable defect shapes that historically slipped through when left to per-group diligence. One class with a 'pattern' discriminator -- line-level DEFECT_LINE_PATTERNS (raw-url-check, host-header-derivation, arbitrary-secret-fallback), file-level absence checks DEFECT_FILE_PATTERNS (missing-timeout, unbounded-io, ws-unbounded-frame, unbraked-route, unclamped-remote-knob, url-userinfo-unchecked; one row per file, file contains call sites but no compensating bound), YAML-only env-inheritance, and three structured checks (dead-lint-script, job-no-timeout, published-binary under a served/published directory). Scanned only against code extensions (.ts/.js/.py/... plus .yml/.yaml for env-inheritance); test/fixture/mock paths are excluded.",
+      "items": {
+        "type": "object",
+        "required": ["file", "pattern", "signal_key"],
+        "additionalProperties": true,
+        "properties": {
+          "file": { "type": "string" },
+          "line": { "type": ["integer", "null"], "description": "Anchor line; null for file-level entries (dead-lint-script) -- file-level patterns emit one row per file." },
+          "pattern": { "type": "string", "enum": ["unbounded-io", "missing-timeout", "ws-unbounded-frame", "unbraked-route", "unclamped-remote-knob", "url-userinfo-unchecked", "raw-url-check", "host-header-derivation", "arbitrary-secret-fallback", "env-inheritance", "dead-lint-script", "job-no-timeout", "published-binary"], "description": "Which defect signature matched." },
+          "signal_key": { "type": "string", "description": "The disposition key: '<pattern>@<file>:<line>' for line-level entries, '<pattern>@<file>' for file-level ones." },
+          "context": { "type": "string", "maxLength": 220, "description": "The matching line or a file-level summary ('N site(s) without a bound in this file; first: ...')." }
+        }
+      }
+    },
     "sensitive_material_files": {
       "type": "array",
       "description": "NOT a ranked-candidate category -- a plain list of repo-relative paths (not objects) matching the 'sensitive_material_files' CATEGORY_PATTERNS bucket (.env*, .htpasswd, .netrc, private key files, cloud credential files, *.pem/*.key/*.pfx/*.jks, *.tfstate, *.tfvars, etc.). Passed through unchanged from index['categories']['sensitive_material_files'] (the untruncated full list, not the SAMPLE_SIZE-capped copy in repo-index.json).",
@@ -325,5 +341,5 @@
     }
   },
 
-  "$comment": "Ranked-candidate categories: the six categories named in RANKED_CANDIDATE_CATEGORIES (scripts/scout_repo.py) -- secret_candidates, unpinned_dependency_manifests, iac_exposure_keys, package_source_credentials, high_risk_code_patterns, runtime_security_settings -- are passed through rank_candidates() after extraction, which mutates each dict item IN PLACE to add three common fields on top of whatever category-specific fields extraction produced: 'confidence' (string; an existing per-category confidence value is kept, otherwise defaults to \"medium\"), 'rank_source' (string; currently always the literal \"scout_repo\" from this script), and 'rank_score' (number, 0.0-1.0 inclusive, rounded to 4 decimal places; higher means more worth a reviewer's attention first -- test-path candidates are scored down, candidates under an internet-facing/deployable-unit source root are scored up). The annotation is deliberately named 'rank_source', not 'source': package_source_credentials items already carry their own 'source' field with a different, category-specific meaning (which config mechanism declared the credential), and an earlier version of this ranking pass used the key 'source' for both, silently destroying the category's own value on every item -- renaming the ranking annotation removed the collision permanently rather than requiring every category's own fields to avoid a reserved name. If ranking raises for a specific candidate (rank_candidates() wraps each item in its own try/except and 'continue's past the failure -- 'ranking is best-effort context, not a security control'), that one candidate is left WITHOUT confidence/rank_source/rank_score altogether (the keys are simply absent, not null) while every other candidate in the same category is still ranked normally; this is a rare, best-effort degradation path, not a documented field with a fixed shape, which is why 'confidence'/'rank_source'/'rank_score' are not listed in each category's 'required' array above. Lists are re-sorted by rank_score descending in place; ranking never drops or truncates a candidate."
+  "$comment": "Ranked-candidate categories: the seven categories named in RANKED_CANDIDATE_CATEGORIES (scripts/scout_repo.py) -- secret_candidates, unpinned_dependency_manifests, iac_exposure_keys, package_source_credentials, high_risk_code_patterns, defect_patterns, runtime_security_settings -- are passed through rank_candidates() after extraction, which mutates each dict item IN PLACE to add three common fields on top of whatever category-specific fields extraction produced: 'confidence' (string; an existing per-category confidence value is kept, otherwise defaults to \"medium\"), 'rank_source' (string; currently always the literal \"scout_repo\" from this script), and 'rank_score' (number, 0.0-1.0 inclusive, rounded to 4 decimal places; higher means more worth a reviewer's attention first -- test-path candidates are scored down, candidates under an internet-facing/deployable-unit source root are scored up). The annotation is deliberately named 'rank_source', not 'source': package_source_credentials items already carry their own 'source' field with a different, category-specific meaning (which config mechanism declared the credential), and an earlier version of this ranking pass used the key 'source' for both, silently destroying the category's own value on every item -- renaming the ranking annotation removed the collision permanently rather than requiring every category's own fields to avoid a reserved name. If ranking raises for a specific candidate (rank_candidates() wraps each item in its own try/except and 'continue's past the failure -- 'ranking is best-effort context, not a security control'), that one candidate is left WITHOUT confidence/rank_source/rank_score altogether (the keys are simply absent, not null) while every other candidate in the same category is still ranked normally; this is a rare, best-effort degradation path, not a documented field with a fixed shape, which is why 'confidence'/'rank_source'/'rank_score' are not listed in each category's 'required' array above. Lists are re-sorted by rank_score descending in place; ranking never drops or truncates a candidate."
 }

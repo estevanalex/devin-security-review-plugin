@@ -54,13 +54,29 @@ from pathlib import Path
 
 # signal_disposition[] contract (agents/threat-model-subagent.md rule 6j):
 # one row per scoped repo-facts signal keyed `{signal_class, signal_key}`,
-# `signal_key` being the entry's `file:line`. The four classes map onto the
-# repo-facts categories every group's `repo-facts-scoped.json` carries.
+# `signal_key` being the entry's `file:line` (or its own `signal_key` field
+# when one is carried, e.g. `pattern@file:line` for defect-pattern rows).
+# The classes map onto every enumerable signal category in repo-facts.json
+# -- a signal in any of them that reaches a group's scoped file must have a
+# row. Pure file-inventory lists (route_and_handler_files, auth_and_middleware_files,
+# test_and_fixture_files, rest_and_http_test_files, generated_and_build_output)
+# are hunting context, not signals, and stay undispositioned on purpose --
+# a row per inventory file would be bookkeeping, not adjudication.
 SIGNAL_CLASS_SOURCES = {
     "secret-candidate": "secret_candidates",
     "code-pattern": "high_risk_code_patterns",
+    "defect-pattern": "defect_patterns",
     "iac-key": "iac_exposure_keys",
     "runtime-setting": "runtime_security_settings",
+    "package-credential": "package_source_credentials",
+    "unpinned-manifest": "unpinned_dependency_manifests",
+    "dockerfile-no-user": "dockerfiles_missing_user",
+    "proxy-header": "proxy_header_signals",
+    "api-contract": "api_contracts",
+    "ai-signal": "ai_agentic_signals",
+    "large-binary": "large_or_binary_files",
+    "sensitive-file": "sensitive_material_files",
+    "gitignored-tracked": "gitignored_but_tracked",
 }
 SIGNAL_DISPOSITIONS = {"finding", "candidate", "cleared", "deferred"}
 
@@ -156,11 +172,25 @@ def verify_aggregation_no_loss(
 
 def _signal_key(item) -> str | None:
     """`file:line` key for one scoped repo-facts signal entry (rule 6j's
-    `signal_key`); `file` alone when the entry carries no line."""
+    `signal_key`); `file` alone when the entry carries no line. An entry's
+    own `signal_key` field wins when present (defect-pattern and ai-signal
+    entries carry `pattern@file:line`-style keys so two patterns or two AI
+    signal kinds on one file cannot collapse into a single row). A plain
+    string item is a path and is its own key."""
+    if isinstance(item, str):
+        key = item.strip().replace("\\", "/")
+        while key.startswith("./"):
+            key = key[2:]
+        return key or None
     if not isinstance(item, dict):
         return None
+    explicit = str(item.get("signal_key") or "").strip().replace("\\", "/")
+    if explicit:
+        while explicit.startswith("./"):
+            explicit = explicit[2:]
+        return explicit
     f = str(item.get("file") or item.get("path") or item.get("reference")
-            or "").strip().replace("\\", "/")
+            or item.get("evidence") or "").strip().replace("\\", "/")
     while f.startswith("./"):
         f = f[2:]
     if not f:

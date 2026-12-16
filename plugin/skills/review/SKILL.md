@@ -1,6 +1,6 @@
 ---
 name: review
-version: "0.11.1"
+version: "0.12.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -12,7 +12,7 @@ description: >
   STRIDE review, security design review, DFD and trust boundaries, secure architecture
   assessment. Does NOT trigger for: fixing a vulnerability, dependency CVE triage,
   penetration testing, live environment scanning, or writing security code.
-argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--model-preset swe-2-high|swe-2-medium|auto | --subagent-model <alias>] [--model-<discovery|threat-model|threat-model-qa|report-qa> <preset|alias>] [--orchestrator-model <alias>|auto] [<repo-path>]"
+argument-hint: "[--interactive] [--out <path>] [--since <ref>] [--sampled | --full] [--challenge-sweep] [--model-preset swe-2-high|swe-2-medium|auto | --subagent-model <alias>] [--model-<discovery|threat-model|threat-model-qa|report-qa> <preset|alias>] [--orchestrator-model <alias>|auto] [<repo-path>]"
 user-invocable: true
 model: swe-2-high
 triggers:
@@ -95,7 +95,7 @@ not to decide what runs next.
 3. Run the driver:
 
 ```
-python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--model-preset "<preset>" | --subagent-model "<alias>"] [--model-discovery "<preset|alias>"] [--model-threat-model "<preset|alias>"] [--model-threat-model-qa "<preset|alias>"] [--model-report-qa "<preset|alias>"] [--orchestrator-model "<alias>"] [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full]
+python "<this-plugin>/scripts/sec_review.py" init --repo "<repo_path>" [--model-preset "<preset>" | --subagent-model "<alias>"] [--model-discovery "<preset|alias>"] [--model-threat-model "<preset|alias>"] [--model-threat-model-qa "<preset|alias>"] [--model-report-qa "<preset|alias>"] [--orchestrator-model "<alias>"] [--interactive] [--out "<path>"] [--since [<ref>]] [--sampled | --full] [--challenge-sweep]
 ```
 
 It prints `<work_dir>` and the resolved model for each specialist role on
@@ -314,11 +314,12 @@ legitimate narrowing is preflight's own `mode: sampled` (`file_count >
 150,000` or `service_count > 20`), an explicit `--sampled` request, an
 explicit `--since` diff scope, or an explicit user request.
 
-Symmetrically, never pass `--full` yourself: scanning above the caps is an
-explicit user request and nothing else — it lifts every cost bound the
-pipeline has (unbounded history scan, no fact caps, no subagent budgets),
-so a run that tripped the scale thresholds is *supposed* to stay sampled
-unless the user asked for the expensive thing.
+Symmetrically, never pass `--full` or `--challenge-sweep` yourself: both
+are explicit user requests and nothing else — `--full` lifts every cost
+bound the pipeline has (unbounded history scan, no fact caps, no subagent
+budgets) and `--challenge-sweep` roughly doubles per-group threat-model
+cost, so a run that tripped the scale thresholds is *supposed* to stay
+sampled unless the user asked for the expensive thing.
 
 **Context discipline — the core design constraint.** Subagents write section
 files and return short manifests. Never read a full section file into context;

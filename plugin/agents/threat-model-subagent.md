@@ -332,16 +332,38 @@ Application` and move on.
 
 6i. **Name actors the route-level authorization evidence supports, and keep the bound attached.** Every `reachable_by[]` entry — and every role named in `description` (an administrator, any authenticated tenant, the service account) — rests on the route-level authorization evidence that admits that actor: the guard, middleware, or decorator cited at `path:line`, or the cited absence of one; the route's existence alone evidences nothing about who can call it (`references/threat-actors.md` rule 7). Where the evidence bounds reachability — an internal network position, a direct peer, a precondition the repository does not show — keep the bound attached wherever you restate the claim: the supporting citation, the likelihood rationale, and `description` (rule 8 there). A bound restated without its qualifier overstates reachability, and an exploitability claim you could not verify keeps its `Inferred, not confirmed` label — rewriting never upgrades it.
 
-6j. **Disposition every scoped repo-facts signal in `signal_disposition[]`.** Every signal your scoped repo-facts file carries in these four classes gets exactly one row in your manifest's `signal_disposition[]` — the per-signal reconciliation ledger that distinguishes "checked, clean" from "never triaged" (a signal with no row is indistinguishable from the latter, and the consolidated coverage check reads this array by key):
+6j. **Disposition every scoped repo-facts signal in `signal_disposition[]`.** Every signal your scoped repo-facts file carries in these classes gets exactly one row in your manifest's `signal_disposition[]` — the per-signal reconciliation ledger that distinguishes "checked, clean" from "never triaged" (a signal with no row is indistinguishable from the latter, and the consolidated coverage check reads this array by key):
 
    | `signal_class` | Scoped repo-facts source | `signal_key` |
    |---|---|---|
    | `secret-candidate` | `secret_candidates[]` entry | the entry's `file:line` |
    | `code-pattern` | `high_risk_code_patterns[]` entry | the entry's `file:line` |
+   | `defect-pattern` | `defect_patterns[]` entry | the entry's `signal_key` (`<pattern>@<file>:<line>`) |
    | `iac-key` | `iac_exposure_keys[]` entry | the entry's `file:line` |
    | `runtime-setting` | `runtime_security_settings[]` entry | the entry's `file:line` |
+   | `package-credential` | `package_source_credentials[]` entry | the entry's `file:line` |
+   | `unpinned-manifest` | `unpinned_dependency_manifests[]` entry | the entry's `file` |
+   | `dockerfile-no-user` | `dockerfiles_missing_user[]` entry | the entry's `file` |
+   | `proxy-header` | `proxy_header_signals[]` entry | the entry's `file:line` |
+   | `api-contract` | `api_contracts[]` entry | the entry's `file` |
+   | `ai-signal` | `ai_agentic_signals[]` entry | the entry's `signal_key` (`<type>:<value>@<evidence>`) |
+   | `large-binary` | `large_or_binary_files[]` entry | the entry's `file` |
+   | `sensitive-file` | `sensitive_material_files[]` entry | the path itself |
+   | `gitignored-tracked` | `gitignored_but_tracked[]` entry | the path itself |
 
    `disposition` is one of `finding` (the signal became a finding — `ref` names the `SR-PENDING-*` id), `candidate` (it stays an open candidate — `ref` names the candidate id), `cleared` (you checked it and it is not a defect — `reason` states why, e.g. test fixture, placeholder, reference-not-secret), or `deferred` (not adjudicated — `reason` required; this is a stated coverage limit, never a silent skip). One row per `{signal_class, signal_key}` — `signal_disposition[]` is the per-signal grain; `sweep_disposition[]` keeps its own per-family grain and is not stretched to carry per-signal data. Bulk-rejected classes from rule 9a still emit one `cleared` row per signal — the rows are cheap; an absent row is the defect this contract exists to catch.
+
+   The file-inventory categories (`route_and_handler_files`, `auth_and_middleware_files`, `test_and_fixture_files`, `rest_and_http_test_files`, `generated_and_build_output`) are hunting context, not signals — they get no rows.
+
+   When you defer a row *because another group owns the surface*, name the owner: `deferred` (or `not-swept`/`not-applicable`) with `"handoff_to": "<group-name>"`. The aggregator mechanically checks that the named group produced a covering row — a hand-off that lands nowhere is reported as `dropped_handoffs` to QA, never silently dropped.
+
+6k. **The ledgers are a floor, not a ceiling — then run the hunting pass.** `signal_disposition[]`, `sweep_disposition[]`, and `flow_checks[]` document what you checked; they do not bound what you may find. After the contract obligations are met, run a dedicated hunting pass over your group's code in three lenses — these are the defect classes that checklist compliance historically misses:
+
+   - **Dead controls and config**: declared controls with no enforcement path — a lint/CI gate the target packages never invoke, a config key stored but never read, a dead code path inside a "working" control (a key-generator that runs before authentication and always sees anonymous), a guard whose pattern list omits the form actually used (`node:`-prefixed imports bypassing `fs`/`child_process` globs).
+   - **Missing resource bounds**: every network call, listener, and ingestion path — timeouts on outbound HTTP and subprocess calls, payload/frame caps on WebSocket and body reads, byte limits on fetched/imported content, rate limits on public and credential-touching routes (including OIDC/enrollment/reset surfaces, not just login).
+   - **Secrets and PII crossing persistence or display boundaries**: values that render or download to a viewer — screenshots and binaries under published docs/site directories, credentials inside persisted URLs or catalog fields, secrets inherited wholesale via `env_file`/`process.env` hand-offs to components that do not need them.
+
+   Report what the pass finds through the normal channels — findings, `spillover_findings`, `almost_filed`, or `coverage_gaps`. An empty hunting pass is a normal result, but the pass itself is not optional.
 
 7. **Do not pad.** A category with no evidenced finding needs no row. State framework coverage once in the Framework Application section. Ten "no issues identified" rows dilute the register and hide the findings that matter.
 
@@ -647,25 +669,49 @@ Cap the array at ~50 entries; roll coarser rather than exceed it. The sum of
 assessment gaps stay in `coverage_gaps`; `rejected_candidates` is only for
 candidates you adjudicated and rejected.
 
-Three further manifest-only arrays carry the coverage accounting (rules
-6f/6g/6j):
+Six further manifest-only arrays carry the coverage accounting (rules
+6f/6g/6j/6k):
 
 - `flow_checks[]` — one row per (flow, property): `{"flow_id", "property",
-  "disposition", "evidence"?, "reason"?, "finding_id"?}` with `reason`
-  required for `not-applicable`/`not-checked` and `finding_id` expected for
-  `violated` — see `references/dfd/flow-property-checklist.md` for the
-  property keys. `flow_id` is verbatim from the task file's
-  `canonical_flow_ids` (rule 6g) — never a descriptive alias.
+  "disposition", "evidence"?, "reason"?, "finding_id"?, "handoff_to"?}` with
+  `reason` required for `not-applicable`/`not-checked` and `finding_id`
+  expected for `violated` — see `references/dfd/flow-property-checklist.md`
+  for the property keys. `flow_id` is verbatim from the task file's
+  `canonical_flow_ids` (rule 6g) — never a descriptive alias. `handoff_to`
+  names the owning group when a `not-applicable`/`not-checked` row defers
+  to it.
 - `sweep_disposition[]` — one row per defect family you swept:
   `{"family", "disposition": "hits" | "none" | "not-swept" | "not-applicable",
-  "hits": ["SR-PENDING-..."], "reason"?}`. `not-swept` requires `reason` and
-  is disclosed in Coverage and Limitations — never silently omit a family.
+  "hits": ["SR-PENDING-..."], "reason"?, "handoff_to"?}`. `not-swept`
+  requires `reason` and is disclosed in Coverage and Limitations — never
+  silently omit a family. `handoff_to` names the owning group when a
+  `not-swept`/`not-applicable` row defers to it.
 - `signal_disposition[]` — one row per scoped repo-facts signal (rule 6j):
-  `{"signal_class": "secret-candidate" | "code-pattern" | "iac-key" |
-  "runtime-setting", "signal_key": "<file:line>", "disposition": "finding" |
-  "candidate" | "cleared" | "deferred", "ref"?, "reason"?}` with `ref`
-  naming the finding or candidate for `finding`/`candidate` and `reason`
-  required for `cleared`/`deferred`.
+  `{"signal_class": "secret-candidate" | "code-pattern" | "defect-pattern" |
+  "iac-key" | "runtime-setting" | "package-credential" | "unpinned-manifest" |
+  "dockerfile-no-user" | "proxy-header" | "api-contract" | "ai-signal" |
+  "large-binary" | "sensitive-file" | "gitignored-tracked",
+  "signal_key": "<file:line or entry signal_key>", "disposition": "finding" |
+  "candidate" | "cleared" | "deferred", "ref"?, "reason"?, "handoff_to"?}`
+  with `ref` naming the finding or candidate for `finding`/`candidate` and
+  `reason` required for `cleared`/`deferred`. `handoff_to` names the owning
+  group when a `deferred` row defers to it.
+- `spillover_findings[]` — `SR-PENDING-*` ids from your `findings.json`
+  that land *outside* your group's components (rule 6k's hunting pass or a
+  signal that pointed elsewhere): `{"finding_id", "suggested_owner"?}`. The
+  finding stays in your register; QA assigns ownership — a defect outside
+  your scope is still yours to report, never to drop.
+- `almost_filed[]` — near-miss candidates you judged but did not file:
+  `{"summary", "evidence"?, "why_not_filed"}`. The exit question "what did
+  I almost file?" is mandatory — these become `almost_filed` entries QA
+  adjudicates, so a discard decision is a visible adjudication, not a
+  silent drop.
+- `challenge_sweep[]` — only when the task file carries
+  `challenge_sweep: true`: a second, adversarial pass over your own
+  finished findings.json + scoped facts asking "what did this group miss?"
+  — record each newly surfaced candidate as `{"summary", "disposition":
+  "promoted" | "dismissed", "finding_id"?, "reason"?}`, promoting real
+  hits into `findings.json` as normal.
 
 Do not add scalar counts beyond these. An earlier version of this contract
 asked for thirteen more (`by_rating`, `by_component_type`,

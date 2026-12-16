@@ -1162,7 +1162,18 @@ def compute_action(state: dict) -> dict:
             ["--repo-facts", str(facts),
              "--discovery-manifest", str(disc_manifest),
              "--component-groups", str(groups_json),
-             "--work-dir", str(W)],
+             "--work-dir", str(W),
+             # Partition every signal-bearing, file-anchored category so each
+             # signal lands in exactly one owning group's scoped file
+             # (unassigned items still duplicate to every group): one owner
+             # must disposition it, not every group duplicating the ledger.
+             "--categories",
+             "secret_candidates,high_risk_code_patterns,defect_patterns,"
+             "iac_exposure_keys,runtime_security_settings,api_contracts,"
+             "dockerfiles_missing_user,proxy_header_signals,"
+             "package_source_credentials,unpinned_dependency_manifests,"
+             "large_or_binary_files,sensitive_material_files,"
+             "gitignored_but_tracked,ai_agentic_signals"],
             on_fail="note")
 
     if not _done(state, "prepare_tasks"):
@@ -1185,6 +1196,8 @@ def compute_action(state: dict) -> dict:
                 "--coverage", coverage,
                 "--auto-scope",
                 "--applicable-frameworks", json.dumps(frameworks)]
+        if (state.get("config") or {}).get("challenge_sweep"):
+            args += ["--challenge-sweep"]
         if has_diff:
             args += ["--diff-scope", str(diff_scope_path)]
         scope = _file_scope(state)
@@ -1538,6 +1551,118 @@ def compute_action(state: dict) -> dict:
                      "will be empty")
         state["done"]["findings-missing"] = {"ts": _now()}
 
+    # ---- lapsed-findings gate (hard) ----------------------------------------
+    # aggregate_threat_groups.py emitted lapsed_findings.json when a previous
+    # register was present; every entry needs one qa-decisions
+    # lapsed_adjudications[] row ('fixed' / 'not-observed:reason' /
+    # 'still-present:finding'). An unadjudicated lapsed finding is a dropped
+    # finding — the failure this contract exists to catch.
+    lapsed_gate_out = W / "lapsed-gate.json"
+    if (W / "lapsed_findings.json").is_file() and findings.is_file() \
+            and not _done(state, "lapsed_gate"):
+        return _run_action(
+            state, "lapsed_gate", "check_lapsed_adjudication.py",
+            ["--work-dir", str(W)],
+            capture_stdout=lapsed_gate_out, on_fail="note")
+    # After the QA lapsed-retry, re-verify the gate before anything else
+    # reads its output -- the recheck overwrites lapsed-gate.json.
+    if _done(state, "threat-qa-lapsed-retry") \
+            and not _done(state, "lapsed_gate_recheck"):
+        return _run_action(
+            state, "lapsed_gate_recheck", "check_lapsed_adjudication.py",
+            ["--work-dir", str(W)],
+            capture_stdout=lapsed_gate_out, on_fail="note")
+    lapsed_result = _load_json(lapsed_gate_out) or {}
+    lapsed_bad = int(lapsed_result.get("unadjudicated") or 0)
+    if lapsed_bad and not _done(state, "lapsed_gate_resolved"):
+        if _done(state, "threat_qa") \
+                and not _done(state, "threat-qa-lapsed-retry"):
+            # One QA re-drive: the gate output names the exact prior_ids to
+            # disposition, so this is a fixup, not a re-run. The subagent
+            # edits qa-decisions.json and re-runs its own
+            # qa_consolidate_findings.py (same task-file command).
+            problems = [
+                p for p in (lapsed_result.get("problems") or [])
+                if isinstance(p, dict)
+            ]
+            bad_ids = [str(p.get("prior_id") or "?") for p in problems]
+            fixup = {
+                "repo_path": str(R), "work_dir": str(W),
+                "plugin_root": str(P),
+                "task": "lapsed-adjudication fixup",
+                "lapsed_findings_path": str(W / "lapsed_findings.json"),
+                "qa_decisions_path": str(qa_decisions),
+                "findings_aggregated_path": str(
+                    anchored if anchored.is_file() else agg),
+                "unadjudicated_prior_ids": bad_ids,
+                "problems": problems,
+            }
+            _write_task(W / "threat-qa-lapsed-task.json", fixup)
+            profile = _agent_profile(state, "threat-model-qa-subagent")
+            prompt = (
+                f"The lapsed-findings gate failed: {lapsed_bad} baseline "
+                "finding(s) left the register without a QA adjudication. "
+                f"Read {W / 'threat-qa-lapsed-task.json'} and "
+                f"{W / 'lapsed_findings.json'}; for every prior_id listed, "
+                f"add one lapsed_adjudications[] row to {qa_decisions}: "
+                "'fixed' (defect verified fixed — reason required), "
+                "'not-observed' (cannot confirm it persists — reason "
+                "required), or 'still-present' (the defect persists — carry "
+                "the full prior finding object under 'finding' so it is "
+                "re-added). Then re-run the qa_consolidate_findings.py "
+                "command from your original task file so findings.json and "
+                "lapsed-adjudications.json are regenerated."
+            )
+            return _subagent_action(
+                state, "threat-qa-lapsed-retry", profile,
+                W / "threat-qa-lapsed-task.json", prompt,
+                [qa_decisions, findings],
+                progress_before="▸ Threat Model QA (lapsed adjudication "
+                                f"retry) — {profile}")
+        # Retry spent or QA never ran: adjudicate mechanically as
+        # 'not-observed' — the honest default findings_state.py would
+        # compute anyway, now recorded explicitly. Re-running consolidate
+        # regenerates lapsed-adjudications.json so the register shows it.
+        if not _done(state, "lapsed_defaults"):
+            doc = _load_json(qa_decisions) or {}
+            rows = doc.setdefault("lapsed_adjudications", [])
+            have = {str(r.get("prior_id") or "")
+                    for r in rows if isinstance(r, dict)}
+            lapsed_entries = (_load_json(W / "lapsed_findings.json") or {}
+                              ).get("lapsed") or []
+            for e in lapsed_entries:
+                pid = str(e.get("prior_id") or "")
+                if pid and pid not in have:
+                    rows.append({
+                        "prior_id": pid,
+                        "adjudication": "not-observed",
+                        "reason": "unadjudicated by QA after one re-drive; "
+                                  "recorded mechanically by the driver",
+                    })
+            try:
+                qa_decisions.write_text(
+                    json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+            except OSError as exc:
+                _note(state, f"lapsed gate: could not write mechanical "
+                             f"adjudications: {exc}")
+            _note(state, f"lapsed gate: {lapsed_bad} prior finding(s) left "
+                         "the register unadjudicated; recorded "
+                         "not-observed defaults — list in Outstanding QA "
+                         "Defects")
+            state["done"]["lapsed_defaults"] = {"ts": _now()}
+            return compute_action(state)
+        if not _done(state, "lapsed_consolidate"):
+            return _run_action(
+                state, "lapsed_consolidate", "qa_consolidate_findings.py",
+                ["--findings-aggregated",
+                 str(anchored if anchored.is_file() else agg),
+                 "--arch-graph", str(graph), "--work-dir", str(W),
+                 "--repo", R, "--qa-decisions", str(qa_decisions),
+                 "--out-findings", str(findings)],
+                required_writes=[findings], on_fail="note")
+        state["done"]["lapsed_gate_resolved"] = {"ts": _now()}
+        return compute_action(state)
+
     # ---- Step 3f: stable IDs, remap, sort, tenancy links -------------------------
     findings_delta = W / "findings-delta.json"
     if not _done(state, "repair_citations"):
@@ -1557,6 +1682,9 @@ def compute_action(state: dict) -> dict:
             args += ["--baseline", str(baseline)]
         if previous.is_file():
             args += ["--previous", str(previous)]
+        if (W / "lapsed-adjudications.json").is_file():
+            args += ["--lapsed-adjudications",
+                     str(W / "lapsed-adjudications.json")]
         return _run_action(state, "findings_state", "findings_state.py",
                            args, required_writes=[findings_delta],
                            on_fail="abort")
@@ -1680,6 +1808,9 @@ def compute_action(state: dict) -> dict:
                 args += ["--baseline", str(baseline)]
             if previous.is_file():
                 args += ["--previous", str(previous)]
+            if (W / "lapsed-adjudications.json").is_file():
+                args += ["--lapsed-adjudications",
+                         str(W / "lapsed-adjudications.json")]
             return _run_action(state, "findings_state_rerun",
                                "findings_state.py", args, on_fail="note")
         if decisions and not _done(state, "repair_citations_delta_rerun"):
@@ -2115,6 +2246,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             "since": args.since,
             "sampled": bool(args.sampled),
             "full": bool(args.full),
+            "challenge_sweep": bool(args.challenge_sweep),
             "model_preset": model_preset,
             "subagent_model": args.subagent_model,
             "subagent_models": overrides or None,
@@ -2325,6 +2457,11 @@ def main(argv: list[str] | None = None) -> int:
                         "(unbounded history scan, no hygiene fact cap, "
                         "subagent budgets disabled). Explicit-request "
                         "uncapping — significantly higher cost")
+    p.add_argument("--challenge-sweep", action="store_true",
+                   help="opt each threat group into a second, adversarial "
+                        "'what did this group miss?' pass after its contract "
+                        "work (extra subagent cost; recorded per group as "
+                        "challenge_sweep[] in its manifest)")
     p.add_argument("--force", action="store_true",
                    help="overwrite an existing driver state (restart the run)")
 

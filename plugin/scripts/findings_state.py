@@ -417,8 +417,34 @@ def _first_evidence(finding: dict) -> str:
     return ref
 
 
+def _secondary_anchor(finding: dict) -> str:
+    """A second normalized evidence anchor used as collision salt material.
+
+    Preferring a content anchor over a positional index keeps a salted ID
+    reproducible across re-runs: the same defect re-derived from the same
+    evidence hashes identically, so a collision-salted finding can still
+    match its own baseline entry instead of drifting with sort order.
+    """
+    evidence = finding.get("evidence") or []
+    if not isinstance(evidence, list) or len(evidence) < 2:
+        return ""
+    for extra in evidence[1:]:
+        ref = extra.get("reference", "") if isinstance(extra, dict) else str(extra)
+        ref = ref.strip().replace("\\", "/")
+        if "#" not in ref:
+            ref = _LINE_TAIL_RE.sub("", ref)
+        if ref:
+            return _normalise(ref)
+    return ""
+
+
 def _normalise(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+def _risk_band(rating) -> str:
+    """Normalized risk band, with emphasis markers stripped ('**High**' -> 'high')."""
+    return re.sub(r"\*+", "", str(rating or "")).strip().lower()
 
 
 # Public names for the ID-basis helpers. tools/measure_id_stability.py
@@ -599,6 +625,14 @@ def main() -> int:
              "<out-dir>/deployable-units.json when present. Populates the "
              "register's top-level derived_units[] mechanically.",
     )
+    ap.add_argument(
+        "--lapsed-adjudications",
+        help="lapsed-adjudications.json written by "
+             "qa_consolidate_findings.py: QA's per-anchor disposition of "
+             "lapsed baseline findings. 'fixed' resolves as retired; "
+             "'not-observed' and 'still-present' follow the normal "
+             "absent-prior paths.",
+    )
     args = ap.parse_args()
 
     review_date = args.review_date or _dt.date.today().isoformat()
@@ -739,17 +773,28 @@ def main() -> int:
             )
         )
         for index, member in enumerate(group):
-            salts[id(member)] = index
+            if index == 0:
+                # The first member keeps the plain basis digest -- salting it
+                # too would churn the ID every finding derived before this
+                # change, and (worse) when all members share the secondary
+                # anchor every salted digest would be identical anyway.
+                continue
+            # Salt material is content-derived, not positional: a secondary
+            # evidence anchor reproduces the same salted ID when the same
+            # finding is re-derived next run; an integer would flip whenever
+            # ordering changed, making both colliders read as 'changed'.
+            salts[id(member)] = _secondary_anchor(member) or str(index)
     for finding in findings:
         supplied = str(finding.get("id", "") or "")
         basis = bases[id(finding)]
-        salt = salts.get(id(finding), 0)
+        salt = salts.get(id(finding))
         if salt:
             digest = hashlib.sha256(
                 f"{basis}|{salt}".encode("utf-8")
             ).hexdigest()[:10]
             fid = f"SR-{digest}"
             collisions += 1
+            finding["id_reassigned"] = True
             warn(
                 f"ID collision on "
                 f"SR-{hashlib.sha256(basis.encode('utf-8')).hexdigest()[:10]} "
@@ -777,7 +822,6 @@ def main() -> int:
         if fid in seen:
             collisions += 1
             base = fid
-            suffix = 1
             # Re-hash a salted basis rather than mutating the digest's characters:
             # substituting a literal decimal suffix into the last hex position only
             # stays valid hex for suffix 1-9. A tenth collision on the same basis --
@@ -785,12 +829,18 @@ def main() -> int:
             # splice in "10" and produce an 11-character id that fails the schema's
             # ^SR-[0-9a-f]{10}$ pattern. Salting the basis before re-hashing always
             # yields a valid 10-hex-character digest, however many collisions occur.
+            # The first salt tried is the finding's secondary evidence anchor --
+            # content-derived, so it reproduces across re-runs.
+            secondary = _secondary_anchor(finding)
+            suffix = 0
             while finding["id"] in seen:
+                salt = secondary if suffix == 0 and secondary else str(max(suffix, 1))
                 digest = hashlib.sha256(
-                    f"{basis}|{suffix}".encode("utf-8")
+                    f"{basis}|{salt}".encode("utf-8")
                 ).hexdigest()[:10]
                 finding["id"] = f"SR-{digest}"
                 suffix += 1
+            finding["id_reassigned"] = True
             warn(
                 f"ID collision on {base} ('{finding.get('title', '')[:60]}') "
                 f"-- reassigned to {finding['id']}"
@@ -885,11 +935,43 @@ def main() -> int:
     # ---- apply baseline and compute delta status --------------------------
     counts = {"New": 0, "Persisting": 0, "Resolved": 0, "Accepted": 0}
     changed_findings = []
+    rating_changes = []
+    reassigned_ids = []
     for finding in findings:
         fid = finding["id"]
         prev = prev_by_id.get(fid)
         if not is_rerun or not prev or _fingerprint(finding) != _fingerprint(prev):
             changed_findings.append(fid)
+
+        if prev:
+            # Rating drift: a persisting finding whose band moved is a
+            # visible signal, not silent churn.
+            prev_band = _risk_band(prev.get("risk_rating", ""))
+            cur_band = _risk_band(finding.get("risk_rating", ""))
+            if prev_band != cur_band:
+                rating_changes.append(
+                    {"id": fid, "from": prev_band, "to": cur_band})
+            # Reassignment: an incoming finding claimed an ID the baseline
+            # attributed to a semantically different finding (title AND
+            # description both diverge — the basis match is coincidental or
+            # the defect at that anchor was re-reported as a different one).
+            # The ID continuity is broken either way, so mark it rather
+            # than letting it read as an ordinary "persisting" carry-over.
+            if (
+                _normalise(finding.get("title", ""))
+                != _normalise(prev.get("title", ""))
+                and _normalise(finding.get("description", ""))
+                != _normalise(prev.get("description", ""))
+            ):
+                finding["id_reassigned"] = True
+                reassigned_ids.append(fid)
+                warn(
+                    f"finding {fid} reuses a baseline ID but its title and "
+                    f"description both diverge from the previous "
+                    f"'{prev.get('title', '')[:60]}' -- flagged "
+                    "id_reassigned; adjudicate whether this is the same "
+                    "defect or a different one claiming the anchor"
+                )
 
         decision = decisions.get(fid)
         if decision and decision.get("decision") in ("accepted-risk", "false-positive"):
@@ -999,6 +1081,14 @@ def main() -> int:
                 cur["supersedes"] = kept_hints
             else:
                 cur.pop("supersedes", None)
+
+    lapsed_adjudications = {}
+    if args.lapsed_adjudications:
+        la = load_json(Path(args.lapsed_adjudications),
+                       "lapsed adjudications", required=False)
+        if isinstance(la, dict) and isinstance(
+                la.get("adjudications"), dict):
+            lapsed_adjudications = la["adjudications"]
 
     resolved = []
     carried_forward = []
@@ -1120,7 +1210,26 @@ def main() -> int:
                 # candidate for transparency without honoring the link (no
                 # superseded_by, no supersedes back-write).
                 entry["inferred_successor"] = inferred["id"]
+        elif (lapsed_adjudications.get(fid) or {}).get("adjudication") == "fixed":
+            # QA adjudicated this absence: the defect was verified fixed.
+            # That is a `retired` resolution (the fix claim), with the QA
+            # rationale preserved on the entry.
+            entry["resolution_kind"] = RESOLUTION_RETIRED
+            entry["resolved_on"] = review_date
+            entry["lapsed_adjudication"] = {
+                "adjudication": "fixed",
+                "reason": lapsed_adjudications[fid].get("reason"),
+            }
+            if inferred is not None:
+                entry["inferred_successor"] = inferred["id"]
         else:
+            lapsed_adj = lapsed_adjudications.get(fid) or {}
+            if lapsed_adj.get("adjudication") == "still-present":
+                warn(
+                    f"QA adjudicated {fid} 'still-present' but its carried "
+                    "finding did not reproduce the basis -- recording "
+                    "not-observed"
+                )
             entry["resolution_kind"] = RESOLUTION_NOT_OBSERVED
             entry.pop("resolved_on", None)
             entry["not_observed_since"] = (
@@ -1179,6 +1288,13 @@ def main() -> int:
         "not_observed": kind_counts[RESOLUTION_NOT_OBSERVED],
         "accepted": counts["Accepted"],
         "changed": len(changed_findings),
+        # Persisting findings whose risk band moved between runs -- each
+        # entry is {id, from, to}.
+        "rating_changed": rating_changes,
+        # Findings that claimed a baseline ID while title AND description
+        # diverged -- a different defect wearing a known ID, not a silent
+        # carry-over. Entries carry id_reassigned=true in the register.
+        "id_reassigned": reassigned_ids,
         "ids_assigned": assigned,
         "id_collisions": collisions,
         # Non-zero means something upstream invented a computed-looking ID. The

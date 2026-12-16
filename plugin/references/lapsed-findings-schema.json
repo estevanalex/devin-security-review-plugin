@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:lapsed-findings-schema.json",
+  "title": "Lapsed Findings",
+  "description": "Written to <work_dir>/lapsed_findings.json by scripts/aggregate_threat_groups.py when a previous register (--previous) was supplied: the baseline anchors this run's aggregated findings did not reproduce, matched on the findings_state.py v3 ID basis (normalized defect_class | first-evidence anchor, not the SR- id itself, since current findings still carry SR-PENDING-* placeholders). Every entry is a MANDATORY QA adjudication -- the threat-model-qa-subagent dispositions each via qa-decisions.json lapsed_adjudications[] ('fixed' / 'not-observed' / 'still-present') and scripts/check_lapsed_adjudication.py gates the run on full coverage. Priors already terminally resolved (Resolved with a resolution_kind other than not-observed) are excluded.",
+  "type": "object",
+  "required": ["schema_version", "lapsed"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0-lapsed"
+    },
+    "previous_findings_path": {
+      "type": ["string", "null"],
+      "description": "The --previous path the aggregate step was given (null when absent -- lapsed[] is then empty)."
+    },
+    "adjudication": {
+      "type": "string",
+      "description": "Human-readable restatement of the adjudication contract; informational only."
+    },
+    "lapsed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["prior_id", "anchor"],
+        "additionalProperties": true,
+        "properties": {
+          "prior_id": {
+            "type": ["string", "null"],
+            "description": "The prior register's stable SR-<10-hex> id -- the key lapsed_adjudications[] rows reference."
+          },
+          "title": { "type": ["string", "null"] },
+          "defect_class": { "type": ["string", "null"] },
+          "risk_rating": { "type": ["string", "null"] },
+          "anchor": {
+            "type": "string",
+            "description": "The normalized first-evidence anchor (line numbers stripped, '#key' fragments kept) whose absence from the current register lapsed this prior."
+          },
+          "unobserved_runs": {
+            "type": ["integer", "null"],
+            "description": "Carried from the prior entry -- how many consecutive runs have already not-observed it."
+          }
+        }
+      }
+    }
+  }
+}

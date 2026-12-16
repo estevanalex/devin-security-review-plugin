@@ -3625,13 +3625,28 @@ def check_sweep_disposition(threat: dict | None, findings_data: dict | None,
 # security-architecture-review-plugin-requirements.md "Repo-facts signal
 # reconciliation"): one row per scoped repo-facts signal keyed
 # `{signal_class, signal_key}`, where `signal_key` is the entry's
-# `file:line`. The four classes map onto the repo-facts.json categories the
-# scoped group files carry.
+# `file:line` -- or its own `signal_key` field when carried (defect-pattern
+# and ai-signal entries use `pattern@file:line`-style keys). Every
+# enumerable signal category in repo-facts.json is dispositioned; the pure
+# file-inventory lists (route_and_handler_files, auth_and_middleware_files,
+# test_and_fixture_files, rest_and_http_test_files,
+# generated_and_build_output) are hunting context, not signals, and stay
+# undispositioned on purpose.
 SIGNAL_CLASS_SOURCES = {
     "secret-candidate": "secret_candidates",
     "code-pattern": "high_risk_code_patterns",
+    "defect-pattern": "defect_patterns",
     "iac-key": "iac_exposure_keys",
     "runtime-setting": "runtime_security_settings",
+    "package-credential": "package_source_credentials",
+    "unpinned-manifest": "unpinned_dependency_manifests",
+    "dockerfile-no-user": "dockerfiles_missing_user",
+    "proxy-header": "proxy_header_signals",
+    "api-contract": "api_contracts",
+    "ai-signal": "ai_agentic_signals",
+    "large-binary": "large_or_binary_files",
+    "sensitive-file": "sensitive_material_files",
+    "gitignored-tracked": "gitignored_but_tracked",
 }
 SIGNAL_DISPOSITIONS = {"finding", "candidate", "cleared", "deferred"}
 # Dispositions that must carry a `reason`; dispositions that must carry a
@@ -3658,11 +3673,21 @@ def _norm_signal_key(value: object) -> str:
 
 def _signal_key(item: object) -> str | None:
     """`file:line` key for one repo-facts signal entry (rule 6j's
-    `signal_key`). `file` alone when the entry carries no line."""
+    `signal_key`). `file` alone when the entry carries no line; the entry's
+    own `signal_key` field wins when present (defect-pattern and ai-signal
+    entries carry `pattern@file:line`-style keys); a plain string item is a
+    path and is its own key."""
+    if isinstance(item, str):
+        key = _norm_signal_file(item)
+        return key or None
     if not isinstance(item, dict):
         return None
+    explicit = _norm_signal_file(item.get("signal_key"))
+    if explicit:
+        return explicit
     f = _norm_signal_file(
-        item.get("file") or item.get("path") or item.get("reference"))
+        item.get("file") or item.get("path") or item.get("reference")
+        or item.get("evidence"))
     if not f:
         return None
     line = item.get("line")

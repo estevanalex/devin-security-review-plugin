@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:sec-review:references:lapsed-adjudications-schema.json",
+  "title": "Lapsed Adjudications",
+  "description": "Written to <work_dir>/lapsed-adjudications.json by scripts/qa_consolidate_findings.py from qa-decisions.json's lapsed_adjudications[] rows -- the QA subagent's per-anchor disposition of the entries in lapsed_findings.json. scripts/findings_state.py reads it via --lapsed-adjudications: 'fixed' resolves the absent prior as 'retired' (the fix claim); 'not-observed' follows the normal absent-prior path; 'still-present' entries are re-added to the active register by qa_consolidate_findings.py itself (their carried 'finding' object is never part of this file's contract).",
+  "type": "object",
+  "required": ["schema_version", "adjudications"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0-lapsed-adjudications"
+    },
+    "adjudications": {
+      "type": "object",
+      "description": "Keyed by prior_id (SR-<10-hex>); each value is the qa-decisions lapsed_adjudications[] row verbatim.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["prior_id", "adjudication"],
+        "properties": {
+          "prior_id": { "type": "string", "pattern": "^SR-[0-9a-f]{10}$" },
+          "adjudication": {
+            "type": "string",
+            "enum": ["fixed", "not-observed", "still-present"]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Required for 'fixed' and 'not-observed'."
+          },
+          "finding": {
+            "type": "object",
+            "description": "Required for 'still-present' -- the full prior finding re-added to the active register."
+          }
+        }
+      }
+    }
+  }
+}

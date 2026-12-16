@@ -404,6 +404,312 @@ PROXY_HEADER_SCAN_CATEGORIES: tuple[str, ...] = (
     "auth_and_middleware_files", "route_and_handler_files",
 )
 
+# Line-level defect patterns for extract_defect_patterns(): one `pattern`
+# discriminator per regex, emitted as {file, line, pattern, context}. These
+# are the cheap line-scoped signatures; file-level absence checks (a call
+# site whose *file* never names a compensating bound) live in
+# DEFECT_FILE_PATTERNS below.
+DEFECT_LINE_PATTERNS: list[tuple[str, re.Pattern]] = [
+    # Security checks applied to the raw, unnormalized request URL rather
+    # than a resolved route object (prefix-match bypass class).
+    ("raw-url-check", re.compile(
+        r"\b(req|request|ctx)\.raw\.(url|querystring)\b|\brawUrl\b|\boriginalUrl\b")),
+    # URL/host derived from the request's Host header or declared protocol
+    # instead of a configured public base URL (Host-header poisoning class).
+    ("host-header-derivation", re.compile(
+        r"\b(req|request|ctx)\s*\.\s*(protocol|hostname)\b"
+        r"|\b(req|request|ctx)\s*\.\s*headers\s*\.\s*(host|\[['\"]host['\"]\])"
+        r"|\bx-forwarded-(host|proto)\b")),
+    # Secret resolution that falls back to an arbitrary positional value of
+    # an object/map -- the first value may not be the intended credential.
+    ("arbitrary-secret-fallback", re.compile(
+        r"(\?\?|\|\|)\s*Object\.values|Object\.values\s*\([^)]*\)\s*\[\s*0\s*\]"
+        r"|\blist\s*\(\s*\w+\.values\s*\(\s*\)\s*\)\s*\[\s*0\s*\]")),
+]
+
+# `env_file:` is a YAML-shaped signature (compose files), not a code
+# signature -- it is checked separately, only against .yml/.yaml paths.
+_ENV_INHERITANCE_RE = re.compile(r"^\s*env_file\s*:")
+
+# Code-file extensions the line/file defect patterns run against. Docs,
+# specs, and markdown are excluded -- a `resp.json()` inside a skills
+# README or a plan document is prose, not a defect, and it flooded the
+# ledger in testing (hundreds of rows).
+_DEFECT_CODE_RE = re.compile(
+    r"\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|py|go|rs|java|kt|kts|rb|php|cs|"
+    r"sh|bash|zsh|ps1|pl|c|cc|cpp|h|hpp|swift|scala|lua|dart|ex|exs|erl|"
+    r"hrl|vue|svelte)$", re.IGNORECASE)
+
+# Test/fixture/mock paths are excluded from defect-pattern scanning: a
+# `setTimeout` or `resp.json()` in a spec or mock server is harness
+# mechanics, not a production defect -- scanning them buried the signal
+# (unclamped-remote-knob was 10 real rows under 60 test rows).
+_DEFECT_TEST_PATH_RE = re.compile(
+    r"(?i)(^|/)(test|tests|__tests__|e2e|spec|fixtures?|mocks?|testdata)(/|$)"
+    r"|\.(test|spec)\.[a-z0-9]+$")
+
+# File-level absence patterns: (key, site_regex, bound_regex). Every line
+# matching site_regex is flagged when the FILE contains no bound_regex hit
+# -- the site is there but no compensating bound exists anywhere in it.
+DEFECT_FILE_PATTERNS: list[tuple[str, re.Pattern, re.Pattern]] = [
+    # fetch/exec/http calls in a file with no timeout/abort mechanism at all.
+    ("missing-timeout",
+     re.compile(r"\b(fetch|axios\.(get|post|put|delete|patch|request)|execFile?|spawn|spawnSync|http\.(get|post|request)|requests\.(get|post|put|delete|head|request)|subprocess\.(run|call|Popen|check_output)|urlopen)\s*\("),
+     re.compile(r"(?i)(AbortSignal|AbortController|signal\s*[:=]|timeout|deadline|killSignal|connectTimeout|requestTimeout|maxBuffer|ctx\.WithTimeout|context\.WithTimeout)")),
+    # Reading a response body into memory in a file with no size bound:
+    # resp.json()/.text()/.arrayBuffer()/.blob(), requests' .content/.text,
+    # Go's io.ReadAll on an http response. Deliberately NOT `res.`/`r.` --
+    # `res.json(payload)` in Express/Fastify *sends* a response, it does
+    # not buffer a remote body. The bound is size-specific on purpose: a
+    # file carrying only a timeout still buffers the whole remote body.
+    ("unbounded-io",
+     re.compile(
+         r"\b(resp|response|stream)\s*\.\s*(json|text|arrayBuffer|blob|content|body|read)\s*\("
+         r"|\bio\.ReadAll\s*\(|\bioutil\.ReadAll\s*\("
+         r"|\b(resp|response)\s*\.\s*(content|text|data)\b"),
+     re.compile(r"(?i)(bodyLimit|payloadLimit|maxPayload|maxBody|"
+                r"maxBuffer|maxBytes|maxSize|sizeLimit|maxContentLength|"
+                r"content-length|contentLength|content_length)")),
+    # WebSocket accept/connect code with no frame/payload bound.
+    ("ws-unbounded-frame",
+     re.compile(r"(?i)(new\s+(WebSocket|WS)\s*\(|websocket\.(register|upgrade|listen)|WebSocketServer|fastify-websocket|@fastify/websocket|websockets\.serve)"),
+     re.compile(r"(?i)(maxPayload|max_payload|maxFrame|frame.{0,12}(limit|cap|size)|payload.{0,12}(limit|cap|size)|maxMessage|message.{0,12}(size|limit))")),
+    # Route registrations in a file with no rate-limiting marker at all.
+    # Files that brake only SOME routes are handled procedurally below
+    # (a per-registration window check), not by this file-level rule.
+    ("unbraked-route",
+     re.compile(r"\b(server|app|fastify|router|route|self)\s*\.\s*(get|post|put|patch|delete|all|route)\s*\(\s*['\"`]"),
+     re.compile(r"(?i)(rateLimit|rate_limit|rate-limit|throttle|Limiter|bucket|requestsPerMinute|windowMs|max.{0,10}requests|limiter)")),
+    # Timer cadences set in a file with no clamp at all: a peer-supplied
+    # interval (e.g. a hub-advertised heartbeatIntervalMs) or a config
+    # delay adopted verbatim is an unclamped remote knob -- the delay can
+    # sit several lines from the call, so a same-line check misses it.
+    ("unclamped-remote-knob",
+     re.compile(r"\bset(Interval|Timeout)\s*\("),
+     re.compile(r"(?i)(Math\.(min|max)\s*\(|clamp)")),
+    # URL parsing/validation code that never inspects userinfo fields --
+    # a validator accepting `user:pass@host` URLs silently embeds creds.
+    # Only actual parse sites count -- a file that merely *mentions* a
+    # URL validator isn't a parsing boundary.
+    ("url-userinfo-unchecked",
+     re.compile(r"\bnew URL\s*\(|url\.parse\s*\(|urlparse|urllib\.parse"),
+     re.compile(r"(?i)(\.username\b|\.password\b|userinfo|user_info|user:pass)")),
+]
+
+# Directories whose contents are served/published rather than just stored:
+# a binary here (screenshots, PDFs, archives) renders or downloads to
+# readers, so PII or credential hints inside it cross a display boundary.
+_PUBLISHED_BINARY_DIR_RE = re.compile(
+    r"(?i)(^|/)(docs?|docs-site|documentation|website|site|public|static|assets|resources|screenshots?|images?|img|media)(/|$)")
+
+# A package.json without a `lint` script inside a repo that has lint
+# configuration: any glob-scoped lint gate silently skips the package --
+# the dead-gate shape (a declared control with no enforcement path).
+def _lint_config_present(files: list[str]) -> bool:
+    for rel in files:
+        name = Path(rel).name.lower()
+        if name.startswith((".eslintrc", "eslint.config", "biome.json",
+                            "biome.jsonc", "tslint.json", ".pylintrc",
+                            "ruff.toml", ".rubocop")):
+            return True
+    return False
+
+
+def extract_defect_patterns(repo: Path, files: list[str], scan_files: list[str],
+                            categories: dict[str, list[str]],
+                            category_map: dict[str, str],
+                            large_or_binary_files: list[dict] | None = None) -> list[dict]:
+    """Emit `defect_patterns` -- the recall-gap signal class.
+
+    One signal class, one shape ({file, line, pattern, context}), with the
+    `pattern` field discriminating which defect signature matched -- the
+    schema stays identical to the other file:line categories, so signal_key
+    and partitioning machinery need nothing new. The class exists because
+    these defects are mechanically detectable (missing timeouts, unbounded
+    body reads, unbraked routes, env-file inheritance, binaries sitting in
+    published directories) yet kept slipping through when detection was left
+    to per-group diligence: a deterministic signal plus a mandatory
+    disposition row makes the miss visible rather than silent.
+
+    Two emit styles share the class: line-level DEFECT_LINE_PATTERNS fire on
+    a single line, and file-level DEFECT_FILE_PATTERNS fire on each site
+    line only when the whole file lacks the pattern's compensating bound
+    (the absence *is* the defect -- a file with a timeout marker somewhere
+    is suppressed wholesale, which keeps this cheap rather than precise;
+    the subagent adjudicates the row either way).
+
+    Three structured checks don't fit the regex style and are emitted by
+    hand: package.json files without a `lint` script while lint config
+    exists in the repo (`dead-lint-script`), workflow jobs without
+    `timeout-minutes` (`job-no-timeout`), and binaries under a published
+    directory (`published-binary` -- this is why the screenshots-PII
+    finding disappeared in one run: nothing forced an image in a served
+    docs directory to be looked at).
+    """
+    findings: list[dict] = []
+
+    for rel in scan_files:
+        if should_skip_content_scan(rel, category_map.get(rel)):
+            continue
+        if _DEFECT_TEST_PATH_RE.search(rel):
+            continue
+        is_code = bool(_DEFECT_CODE_RE.search(rel))
+        is_yaml = rel.lower().endswith((".yml", ".yaml"))
+        if not (is_code or is_yaml):
+            continue
+        lines = read_text_lines(repo / rel, max_bytes=300_000)
+        if lines is None:
+            continue
+        if is_yaml:
+            for i, line in enumerate(lines, start=1):
+                if _ENV_INHERITANCE_RE.search(line):
+                    findings.append({
+                        "file": rel, "line": i, "pattern": "env-inheritance",
+                        "signal_key": f"env-inheritance@{rel}:{i}",
+                        "context": line.strip()[:200],
+                    })
+        if not is_code:
+            continue
+        for i, line in enumerate(lines, start=1):
+            for key, pattern in DEFECT_LINE_PATTERNS:
+                if pattern.search(line):
+                    findings.append({
+                        "file": rel, "line": i, "pattern": key,
+                        "signal_key": f"{key}@{rel}:{i}",
+                        "context": line.strip()[:200],
+                    })
+        text = "\n".join(lines)
+        for key, site, bound in DEFECT_FILE_PATTERNS:
+            # One row per (file, pattern): the defect shape is "this file has
+            # call sites and no compensating bound" -- a per-file judgment,
+            # so per-site rows would only multiply ledger volume.
+            unbounded_site_rows: list[tuple[int, str]] = []
+            if key == "unbraked-route":
+                # A file that brakes some routes still leaves the rest
+                # exposed: flag each registration whose own options object
+                # carries no rate-limit marker. The window runs from the
+                # registration line until its parens balance (an adjacent
+                # braked route must not mask an unbraked one), capped at a
+                # few lines for registrations that never close cleanly.
+                for i, line in enumerate(lines, start=1):
+                    if not site.search(line):
+                        continue
+                    window_lines = [line]
+                    depth = line.count("(") - line.count(")")
+                    j = i
+                    while depth > 0 and j < len(lines) and j < i + 8:
+                        window_lines.append(lines[j])
+                        depth += lines[j].count("(") - lines[j].count(")")
+                        j += 1
+                    if not bound.search("\n".join(window_lines)):
+                        unbounded_site_rows.append((i, line))
+            elif bound.search(text):
+                continue
+            else:
+                for i, line in enumerate(lines, start=1):
+                    if site.search(line):
+                        unbounded_site_rows.append((i, line))
+            if unbounded_site_rows:
+                first_line, first_src = unbounded_site_rows[0]
+                findings.append({
+                    "file": rel, "line": first_line, "pattern": key,
+                    "signal_key": f"{key}@{rel}",
+                    "context": (
+                        f"{len(unbounded_site_rows)} site(s) without a bound "
+                        f"in this file; first: {first_src.strip()[:150]}"),
+                })
+
+    # Structured check: package.json files lacking a `lint` script while
+    # lint configuration exists in the repo. A glob-scoped gate (eslint
+    # flat config `files:` patterns, turbo `run lint`) silently skips these
+    # packages -- the control is declared but never reaches them.
+    if _lint_config_present(files):
+        for rel in categories.get("node_package_manifests", []):
+            if Path(rel).name != "package.json":
+                continue
+            data = read_json_safe(repo / rel)
+            if not isinstance(data, dict):
+                continue
+            scripts = data.get("scripts")
+            script_names = set(scripts) if isinstance(scripts, dict) else set()
+            if not any(s == "lint" or s.startswith("lint:") for s in script_names):
+                findings.append({
+                    "file": rel, "line": None,
+                    "pattern": "dead-lint-script",
+                    "signal_key": f"dead-lint-script@{rel}",
+                    "context": "package.json has no 'lint' script while lint "
+                               "configuration exists in the repo -- any "
+                               "glob-scoped lint gate silently skips it",
+                })
+
+    # Structured check: CI/workflow YAML files whose jobs lack
+    # `timeout-minutes`. A runaway job without a wall-clock bound can burn
+    # the runner pool or hold credentials checked out in memory.
+    for rel in categories.get("ci_cd_files", []):
+        if not rel.lower().endswith((".yml", ".yaml")):
+            continue
+        lines = read_text_lines(repo / rel, max_bytes=300_000)
+        if lines is None:
+            continue
+        in_jobs = False
+        job_indent = None
+        job_name = None
+        job_line = 0
+        job_has_timeout = False
+        def _flush():
+            nonlocal job_has_timeout
+            if job_name is not None and not job_has_timeout:
+                findings.append({
+                    "file": rel, "line": job_line,
+                    "pattern": "job-no-timeout",
+                    "signal_key": f"job-no-timeout@{rel}:{job_line}",
+                    "context": f"job '{job_name}' has no timeout-minutes",
+                })
+        for i, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            indent = len(line) - len(line.lstrip())
+            if not stripped or stripped.startswith("#"):
+                continue
+            if indent == 0:
+                in_jobs = stripped.rstrip(":") == "jobs"
+                if not in_jobs and job_name is not None:
+                    _flush()
+                    job_name = None
+                continue
+            if not in_jobs:
+                continue
+            if job_indent is None and stripped.endswith(":"):
+                job_indent = indent
+            if indent == job_indent and stripped.endswith(":"):
+                _flush()
+                job_name = stripped[:-1]
+                job_line = i
+                job_has_timeout = False
+                continue
+            if job_name is not None and stripped.startswith("timeout-minutes"):
+                job_has_timeout = True
+        _flush()
+
+    # Structured check: binaries under a published directory. Anything
+    # rendered or downloadable by docs/site output crosses a display
+    # boundary -- an unreviewed screenshot can ship live PII or credential
+    # hints with zero code changes required.
+    for item in large_or_binary_files or []:
+        if not isinstance(item, dict):
+            continue
+        f = str(item.get("file") or item.get("path") or "")
+        if f and _PUBLISHED_BINARY_DIR_RE.search(f):
+            findings.append({
+                "file": f, "line": None,
+                "pattern": "published-binary",
+                "signal_key": f"published-binary@{f}",
+                "context": "binary file under a published directory -- "
+                           "verify it carries no live PII, credential "
+                           "hints, or internal data",
+            })
+    return findings
+
+
 # Filename hints for files that carry proxy-header/proxy-trust config but
 # land in no category: proxy-server configs (nginx conf.d snippets,
 # haproxy/envoy/traefik/apache configs) and the common application entry
@@ -3413,6 +3719,7 @@ RANKED_CANDIDATE_CATEGORIES: tuple[str, ...] = (
     "iac_exposure_keys",
     "package_source_credentials",
     "high_risk_code_patterns",
+    "defect_patterns",
     "runtime_security_settings",
 )
 
@@ -3737,14 +4044,22 @@ def build_index(
         "proxy_header_signals": extract_proxy_headers(repo, files, categories, category_map),
         "api_contracts": extract_api_contracts(repo, categories),
         "high_risk_code_patterns": extract_high_risk_code_patterns(repo, scan_files, category_map),
-        "large_or_binary_files": extract_large_and_binary_files(repo, files),
+    }
+
+    # Computed before `defect_patterns` so its `published-binary` check can
+    # reuse the already-enumerated binary list instead of rescanning.
+    facts["large_or_binary_files"] = extract_large_and_binary_files(repo, files)
+    facts["defect_patterns"] = extract_defect_patterns(
+        repo, files, scan_files, categories, category_map,
+        large_or_binary_files=facts["large_or_binary_files"])
+    facts.update({
         "sensitive_material_files": categories.get("sensitive_material_files", []),
         "route_and_handler_files": categories.get("route_and_handler_files", []),
         "auth_and_middleware_files": categories.get("auth_and_middleware_files", []),
         "test_and_fixture_files": categories.get("test_and_fixture_files", []),
         "rest_and_http_test_files": categories.get("rest_and_http_test_files", []),
         "generated_and_build_output": categories.get("generated_and_build_output", []),
-    }
+    })
 
     sensitive_paths = [rel for rel in categories.get("sensitive_material_files", []) if rel not in SKIP_CONTENT_SCAN_CATEGORIES]
     facts["gitignored_but_tracked"] = extract_gitignored_but_tracked(repo, files, sensitive_paths)
@@ -3757,6 +4072,14 @@ def build_index(
     # judgment, so a missed LangChain/LangGraph/MCP dependency during
     # Discovery's sweep does not silently skip the whole framework family.
     facts["ai_agentic_signals"] = extract_ai_agentic_signals(repo, files, categories)
+    # One evidence file can carry many ai signals (e.g. a requirements.txt
+    # with several AI deps): give each a `signal_key` so every signal needs
+    # its own disposition row instead of collapsing onto the shared path.
+    for _sig in facts["ai_agentic_signals"]:
+        if isinstance(_sig, dict) and not _sig.get("signal_key"):
+            _sig["signal_key"] = (
+                f"{_sig.get('signal_type')}:{_sig.get('value')}"
+                f"@{_sig.get('evidence')}")
     facts["ai_agentic_detected"] = bool(facts["ai_agentic_signals"])
 
     # Tracked symlinks: content scans never follow them (every reader

@@ -1,6 +1,6 @@
 ---
 name: threat-model
-version: "0.11.1"
+version: "0.12.0"
 created: "August 2026"
 updated: "November 2026"
 author: "Security Architecture Review contributors"
@@ -49,6 +49,7 @@ The argument is the path to a task file written by the orchestrator, e.g.
 | `arch_graph_path` | `<work_dir>/arch-graph.json` — optional input for positioning canonical actors and identifying controls |
 | `pending_id_suffix` | Short, filesystem-safe slug unique to this component group (e.g. `authsvc`). Use it as the group part of every `SR-PENDING` ID. |
 | `canonical_flow_ids` | The discovery manifest's `flows[].flow_id` list, verbatim and in authored order. Every `flow_checks[].flow_id` must be drawn from this list exactly — never a descriptive alias (`F1-password-login`), which cannot reconcile against the rendered flow inventory (step 2b). |
+| `challenge_sweep` | Boolean (absent or `false` unless `sec_review init --challenge-sweep` set it). When `true`, run the optional second adversarial "what did this group miss?" pass after the contract work and record its outcome in the manifest's `challenge_sweep[]` (step 2e). |
 
 ## Key terms
 
@@ -264,15 +265,25 @@ no sweep records as starved.
 ### 2d. Repo-facts signal disposition
 
 Every signal in the group's scoped repo-facts (`repo_facts_scoped_path`, or
-`repo_facts_path` when unset) from these four classes gets exactly one
+`repo_facts_path` when unset) from these classes gets exactly one
 `signal_disposition[]` row in `threat-model-manifest.json`:
 
 | `signal_class` | Source category | `signal_key` |
 |---|---|---|
 | `secret-candidate` | `secret_candidates[]` | the entry's `file:line` |
 | `code-pattern` | `high_risk_code_patterns[]` | the entry's `file:line` |
+| `defect-pattern` | `defect_patterns[]` | the entry's `signal_key` (`<pattern>@<file>:<line>`) |
 | `iac-key` | `iac_exposure_keys[]` | the entry's `file:line` |
 | `runtime-setting` | `runtime_security_settings[]` | the entry's `file:line` |
+| `package-credential` | `package_source_credentials[]` | the entry's `file:line` |
+| `unpinned-manifest` | `unpinned_dependency_manifests[]` | the entry's `file` |
+| `dockerfile-no-user` | `dockerfiles_missing_user[]` | the entry's `file` |
+| `proxy-header` | `proxy_header_signals[]` | the entry's `file:line` |
+| `api-contract` | `api_contracts[]` | the entry's `file` |
+| `ai-signal` | `ai_agentic_signals[]` | the entry's `signal_key` (`<type>:<value>@<evidence>`) |
+| `large-binary` | `large_or_binary_files[]` | the entry's `file` |
+| `sensitive-file` | `sensitive_material_files[]` | the path itself |
+| `gitignored-tracked` | `gitignored_but_tracked[]` | the path itself |
 
 `disposition` is `finding` (it became a finding — `ref` names the
 `SR-PENDING-*` id), `candidate` (it stays an open candidate — `ref` names
@@ -282,6 +293,53 @@ limit, not a silent skip). This is the per-signal reconciliation ledger:
 a signal with no row is indistinguishable from never triaged. Bulk-rejected
 classes still emit one `cleared` row per signal. Keep `sweep_disposition[]`
 at its per-family grain — it is not stretched to carry per-signal data.
+
+The file-inventory categories (`route_and_handler_files`,
+`auth_and_middleware_files`, `test_and_fixture_files`,
+`rest_and_http_test_files`, `generated_and_build_output`) are hunting
+context, not signals — no rows.
+
+When a row defers *because another group owns the surface*, name the owner:
+`"handoff_to": "<group-name>"` on the `deferred`/`not-swept`/
+`not-applicable` row. The aggregator mechanically verifies the named group
+produced a covering row — a hand-off that lands nowhere becomes a
+`dropped_handoffs` entry QA must adjudicate.
+
+### 2e. Hunting pass — the ledgers are a floor, not a ceiling
+
+`sweep_disposition[]`, `signal_disposition[]`, and `flow_checks[]` document
+what you checked; they do not bound what you may find. After the contract
+obligations are met, run a dedicated hunting pass over the group's code in
+three lenses — the classes checklist compliance historically misses:
+
+- **Dead controls and config** — a declared control with no enforcement
+  path: a lint/CI gate the target packages never invoke, a config key
+  stored but never read, dead code inside a "working" control (a key
+  generator that always sees anonymous), a guard whose patterns omit the
+  form actually used.
+- **Missing resource bounds** — timeouts on outbound HTTP and subprocess
+  calls, payload/frame caps on WebSocket and body reads, byte limits on
+  fetched content, rate limits on public and credential-touching routes
+  (OIDC, enrollment, reset — not just login).
+- **Secrets/PII crossing persistence or display boundaries** — screenshots
+  and binaries under published docs/site directories, credentials inside
+  persisted URLs or catalog fields, secrets inherited wholesale via
+  `env_file`/`process.env` into components that do not need them.
+
+Report what the pass finds through the normal channels: findings,
+`spillover_findings` for defects outside your group's components,
+`almost_filed` for near-misses, or `coverage_gaps` for what you could not
+assess. Before finishing, answer the exit question "what did I almost
+file?" and record each near-miss in the manifest's `almost_filed[]` —
+a discard decision is a visible adjudication, never a silent drop. An
+empty pass is a normal result; the pass itself is not optional.
+
+When the task file carries `challenge_sweep: true`, run a second,
+adversarial pass over your finished findings.json and scoped facts asking
+"what did this group miss?" — record each surfaced candidate in the
+manifest's `challenge_sweep[]` (`{"summary", "disposition": "promoted" |
+"dismissed", "finding_id"?, "reason"?}`), promoting real hits into
+`findings.json` normally.
 
 ### 3. Apply frameworks per component
 

@@ -4,7 +4,7 @@
 
 - **Target platform:** Devin CLI plugin (`.devin-plugin/` manifest, `skills/`, `agents/`, `references/`, `scripts/`, `hooks.json`).
 - **Plugin root:** `plugin/` inside this repository — see the directory-split decision below.
-- **Current version:** `0.11.1`.
+- **Current version:** `0.12.0`.
 
 ## Decisions Taken
 
@@ -2306,6 +2306,65 @@ the review unstartable, and any `apply_patch` write uncontained.
   failed sessions, platform logs showing 3 plugin hooks loaded, and a
   live dispatch test proving `write`/`edit`/`exec` receipts work on the
   same machine — isolating `apply_patch` as the sole gap.
+
+### 62. Recall-regression hardening — mechanical coverage widened, noticed defects cannot vanish (v0.12.0)
+
+A cross-run review (0.10.1 vs 0.11.1 on componode, verified 13–15 missed
+findings) traced every miss to one of four mechanical gaps, so the fixes
+land mechanism-side wherever detection can be proven and keep the models'
+judgment for adjudication:
+
+- **`defect_patterns` joins `scout_repo.py`'s signal set.** One new
+  enumerable class with a `pattern` discriminator — unbounded-io,
+  missing-timeout, ws-unbounded-frame, unbraked-route,
+  unclamped-remote-knob, url-userinfo-unchecked, raw-url-check,
+  host-header-derivation, arbitrary-secret-fallback, env-inheritance,
+  dead-lint-script, job-no-timeout, published-binary — covering the
+  verified-miss defect shapes without schema churn per future pattern.
+  File-level patterns emit one row per file (disposition is a per-file
+  judgment), test/fixture/mock paths are excluded, and `unbraked-route`
+  balances the registration's parens so a neighbouring braked route
+  cannot suppress the row — the suppression window was the exact shape
+  of the componode miss.
+- **`signal_disposition[]` covers every enumerable class, not four.**
+  `scope_group_facts.py` partitions the full signal-bearing set (ranked
+  categories plus api_contracts, dockerfiles_missing_user,
+  proxy_header_signals, large_or_binary_files,
+  sensitive_material_files, gitignored_but_tracked, ai_agentic_signals —
+  with an `evidence` fallback for key derivation), and the coverage
+  gates (`verify_threat_groups.py`, `validate_report.py`,
+  `check_adjudication_coverage.py`) check the same widened set. A file
+  never looked at must now show as `deferred` — the screenshots-PII
+  miss vanished precisely because `large_or_binary_files` carried no
+  ledger obligation.
+- **Hand-offs are reconciled, not trusted.** `handoff_to` lets a
+  ledger row delegate adjudication to the owning group;
+  `aggregate_threat_groups.py` verifies each delegation landed and
+  emits `dropped_handoffs[]` into the QA task when it did not — the
+  CSRF raw-prefix miss died exactly in that gap. Groups also file
+  `spillover_findings[]` (defects outside their scope, QA assigns
+  ownership) and `almost_filed[]` (near-misses QA confirms or
+  permanently rejects), turning silent discards into visible
+  adjudications.
+- **Lapsed findings are a hard gate.** Under `--previous`,
+  `aggregate_threat_groups.py` emits `lapsed_findings.json` — baseline
+  anchors the run did not reproduce (matched on the v3
+  `defect_class|anchor` basis since current findings still carry
+  `SR-PENDING-*` ids). `check_lapsed_adjudication.py` requires one
+  `lapsed_adjudications[]` row per entry; failure re-drives QA once,
+  then records mechanical `not-observed` defaults disclosed as a noted
+  defect. `findings_state.py` honors `fixed` as `retired`.
+- **Identity drift is flagged, not smoothed.** Same-basis collisions
+  now salt from each finding's secondary evidence anchor —
+  content-derived, so the salt reproduces across re-runs — and a
+  baseline ID claimed by a divergent finding is flagged `id_reassigned`
+  rather than reading as a clean carry-over. `delta_summary` gains
+  `rating_changed[]` so a persisting finding that got softer is
+  visible.
+- **`--challenge-sweep` is opt-in.** The second adversarial
+  'what did this group miss?' pass roughly doubles per-group cost, so
+  it is an explicit-request flag threading init → task files → the
+  group manifest's `challenge_sweep[]` ledger, not a default.
 
 ## Open Items
 
