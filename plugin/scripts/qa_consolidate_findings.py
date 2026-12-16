@@ -955,6 +955,87 @@ def main(argv: list[str] | None = None) -> int:
             supersedes.append(prior_id)
         applied_supersessions += 1
 
+    # Lapsed-findings adjudications: QA's mandatory per-anchor disposition
+    # of baseline findings this run did not reproduce (lapsed_findings.json
+    # emitted by aggregate_threat_groups.py). Each row is
+    # {"prior_id": "SR-<10-hex>", "adjudication": "fixed" | "not-observed" |
+    # "still-present", "reason": "...", "finding": {...}?}. `still-present`
+    # re-adds the defect to the active register under a pending id;
+    # `fixed`/`not-observed` carry no finding -- they are recorded to
+    # lapsed-adjudications.json for findings_state.py, which turns `fixed`
+    # into a `retired` resolution and leaves `not-observed` as the honest
+    # default it already computes. Coverage of every lapsed entry is
+    # enforced by check_lapsed_adjudication.py, not here.
+    lapsed_adjudications: dict[str, dict] = {}
+    readded = 0
+    for i, a in enumerate(decisions.get("lapsed_adjudications") or []):
+        if not isinstance(a, dict):
+            return _die(f"lapsed_adjudications[{i}] is not an object")
+        prior_id = str(a.get("prior_id") or "").strip()
+        adj = str(a.get("adjudication") or "").strip()
+        if not re.fullmatch(r"SR-[0-9a-f]{10}", prior_id):
+            return _die(
+                f"lapsed_adjudications[{i}].prior_id {prior_id!r} is not a "
+                "stable SR-<10-hex> id")
+        if adj not in ("fixed", "not-observed", "still-present"):
+            return _die(
+                f"lapsed_adjudications[{i}].adjudication {adj!r} must be "
+                "'fixed', 'not-observed', or 'still-present'")
+        if adj in ("fixed", "not-observed") and not str(
+                a.get("reason") or "").strip():
+            return _die(
+                f"lapsed_adjudications[{i}] ({prior_id}) needs 'reason' for "
+                f"'{adj}' -- the disposition is the record of why a prior "
+                "finding left the register")
+        lapsed_adjudications[prior_id] = a
+        if adj == "still-present":
+            carried = a.get("finding")
+            if not isinstance(carried, dict):
+                return _die(
+                    f"lapsed_adjudications[{i}] ({prior_id}) is "
+                    "'still-present' but carries no 'finding' object")
+            carried = dict(carried)
+            carried.setdefault("title", a.get("title") or prior_id)
+            if not str(carried.get("id") or "").startswith("SR-PENDING"):
+                carried["id"] = f"SR-PENDING-LAPSED-{prior_id[3:]}"
+            _, carried = _normalise_finding(carried, len(out_findings) + i)
+            error = _validate_finding(carried)
+            if error:
+                return _die(
+                    f"lapsed_adjudications[{i}] carried finding invalid: "
+                    f"{error}")
+            out_findings.append(carried)
+            readded += 1
+
+    # Coverage warning -- the hard gate is check_lapsed_adjudication.py.
+    lapsed_path = Path(args.work_dir).expanduser() / "lapsed_findings.json"
+    if lapsed_path.is_file():
+        lapsed_doc = _load_json(lapsed_path, "lapsed findings",
+                                required=False) or {}
+        unadjudicated = [
+            e.get("prior_id")
+            for e in (lapsed_doc.get("lapsed") or [])
+            if isinstance(e, dict)
+            and e.get("prior_id") not in lapsed_adjudications
+        ]
+        if unadjudicated:
+            print(f"[qa_consolidate] {len(unadjudicated)} lapsed prior "
+                  "finding(s) have no adjudication in qa-decisions.json: "
+                  + ", ".join(str(u) for u in unadjudicated)
+                  + " -- check_lapsed_adjudication.py gates on this",
+                  file=sys.stderr)
+
+    if lapsed_adjudications:
+        adj_out = Path(args.work_dir).expanduser() / "lapsed-adjudications.json"
+        try:
+            adj_out.write_text(json.dumps({
+                "schema_version": "1.0-lapsed-adjudications",
+                "adjudications": lapsed_adjudications,
+            }, indent=2) + "\n", encoding="utf-8")
+        except OSError as exc:
+            print(f"[qa_consolidate] could not write "
+                  f"lapsed-adjudications.json: {exc}", file=sys.stderr)
+
     frameworks_applied = args.frameworks_applied or aggregated.get("frameworks_applied") or []
     if frameworks_applied == "auto":
         frameworks_applied = aggregated.get("frameworks_applied") or []

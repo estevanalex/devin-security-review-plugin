@@ -84,6 +84,10 @@ It contains at least:
 | `output.manifest_file` | Where to write the final `threat-model-manifest.json` |
 | `control_conflicts` | Mechanically detected overlaps between enforced-claimed control evidence and finding evidence — adjudicate each (step 4b) |
 | `peer_groups` | Findings clustered by (defect class, `reachable_by`, data class) for the severity-calibration pass (step 6) |
+| `dropped_handoffs` | Cross-group delegations (`handoff_to` rows) the named group never picked up — adjudicate each (step 3a) |
+| `spillover_findings` | `SR-PENDING-*` findings groups filed outside their own scope — assign ownership (step 3a) |
+| `almost_filed` | Per-group near-miss candidates — confirm or permanently reject each (step 3a) |
+| `lapsed_findings` / `lapsed_findings_path` | Baseline anchors this run did not reproduce — adjudicate each via `lapsed_adjudications[]` (step 3a; gated) |
 | `actor_consistency_path` | Optional sidecar from `check_actor_consistency.py` listing actor-vs-boundary contradictions (step 5) |
 | `output.recommendations_file` | Where to write the `## So What? — Recommendations` section (`recommendations.md`) |
 
@@ -125,6 +129,11 @@ The `qa-decisions.json` file may contain any or all of:
   accounted for (see step 4; the consolidation script fails on unaccounted
   defects)
 - `asset_id_overrides`: object mapping finding id to a specific `asset_id`
+- `lapsed_adjudications`: one row per entry in the task file's
+  `lapsed_findings[]` — `{"prior_id": "SR-<10-hex>", "adjudication":
+  "fixed"|"not-observed"|"still-present", "reason": "...",
+  "finding": {...}?}` (step 3a; `reason` required for `fixed`/`not-observed`,
+  `finding` required for `still-present`)
 
 Call the script exactly as:
 
@@ -280,6 +289,41 @@ narrative section to place them in instead:
 An exhaustive-scope finding's affected-locations table (placed directly below the
 register, not in a narrative section) is usually clearer than six separate rows
 for the same remediation across many components.
+
+### 3a. Adjudicate hand-offs, spillover, near-misses, and lapsed findings
+
+Four mechanically collected lists in the task file are mandatory
+adjudications — each converts a historically silent drop into a recorded
+decision:
+
+- **`dropped_handoffs[]`** — a group's ledger row said "owned by group X"
+  (`handoff_to`) but X produced no covering row. For each: confirm the
+  defect was genuinely assessed (the other group's findings cover it — no
+  action needed beyond noting), or assess it yourself now, or record it in
+  `coverage_gaps`. A hand-off that landed nowhere is never silently dropped.
+- **`spillover_findings[]`** — `SR-PENDING-*` ids a group filed outside its
+  own components. Keep the finding; assign the owning component in
+  `components[]` via a `qa-decisions.json` rewrite if `suggested_owner`
+  names a real component. A defect outside the reporting group's scope is
+  still the review's finding.
+- **`almost_filed[]`** — near-miss candidates groups judged but did not
+  file. For each, either promote it (write the finding, `SR-PENDING-QA*`),
+  or permanently reject it via `rejected_findings` with the group's own
+  `why_not_filed` as the reason. Unadjudicated entries are recorded in the
+  manifest — an empty adjudication is acceptable when the group was right.
+- **`lapsed_findings[]`** — baseline anchors this run did not reproduce.
+  **Every entry requires one `lapsed_adjudications[]` row** in
+  `qa-decisions.json`: `{"prior_id": "SR-<10-hex>", "adjudication": "fixed",
+  "reason": "..."}` when you verified the defect is gone,
+  `"not-observed"` + `reason` when you cannot confirm it persists, or
+  `"still-present"` + the full prior `finding` object (keep its evidence
+  anchor first — that reproduces its stable ID) when the defect persists
+  and the run simply missed it. `qa_consolidate_findings.py` re-adds
+  `still-present` findings to the register and writes
+  `lapsed-adjudications.json`; `findings_state.py` resolves `fixed` as
+  `retired`. `check_lapsed_adjudication.py` gates the run on full coverage —
+  an unadjudicated lapsed finding is a contract failure, and the driver
+  will re-drive you to fix it.
 
 ### 4. Identify confirmed attack paths while correlating findings
 
@@ -644,6 +688,9 @@ Express every consolidation decision in `<qa_decisions_path>`:
   optional card fields (`preconditions[]`, `attack_technique`, chain and
   per-step `risk_rating`, `detection`) — `default_deployed` is written
   mechanically by the script, not authored.
+- `lapsed_adjudications[]` — mandatory one row per `lapsed_findings[]`
+  entry (step 3a). `check_lapsed_adjudication.py` fails the run when any
+  prior_id is missing a row.
 
 Then run:
 

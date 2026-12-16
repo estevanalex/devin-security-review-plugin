@@ -106,13 +106,22 @@ from pathlib import Path
 
 from test_scope import has_test_marker
 
-DEFAULT_PARTITIONED_CATEGORIES = ("secret_candidates", "high_risk_code_patterns")
+# `defect_patterns` shares the {file, line, ...} shape of the original two:
+# scout_repo.py added it in 0.12.0 as a new partitionable signal class --
+# it is defaulted here (not gated on the extended-set evaluation) because
+# it is a brand-new category with no prior passthrough behavior to regress.
+DEFAULT_PARTITIONED_CATEGORIES = (
+    "secret_candidates", "high_risk_code_patterns", "defect_patterns",
+)
 
 # Categories whose items are [{"file": ..., ...}, ...] -- the same shape as
 # the two default categories. Supported by --categories today; not defaulted
 # on pending the evaluation gate described in the module docstring.
 EXTENDED_OBJECT_SHAPED_CATEGORIES = (
     "runtime_security_settings", "api_contracts", "large_or_binary_files",
+    "iac_exposure_keys", "dockerfiles_missing_user", "proxy_header_signals",
+    "package_source_credentials", "unpinned_dependency_manifests",
+    "ai_agentic_signals",
 )
 
 # Categories whose items are plain path strings, ["path/a.ts", ...], not
@@ -147,7 +156,7 @@ PASSTHROUGH_KEYS = (
     "route_and_handler_files", "auth_and_middleware_files",
     "test_and_fixture_files", "rest_and_http_test_files",
     "generated_and_build_output", "gitignored_but_tracked",
-    "ai_agentic_signals", "ai_agentic_detected",
+    "ai_agentic_signals", "ai_agentic_detected", "defect_patterns",
 )
 
 
@@ -242,7 +251,7 @@ def partition_category(
         if isinstance(item, str):
             file_path = item
         elif isinstance(item, dict):
-            file_path = item.get("file")
+            file_path = item.get("file") or item.get("evidence")
         else:
             file_path = None
         owning_component = find_owning_component(file_path, components) if file_path else None
@@ -259,7 +268,7 @@ def _item_file(item) -> str | None:
     if isinstance(item, str):
         return item
     if isinstance(item, dict):
-        f = item.get("file")
+        f = item.get("file") or item.get("evidence")
         return str(f) if f else None
     return None
 

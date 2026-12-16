@@ -51,6 +51,22 @@ _Avoid_: exploit chain, attack tree
 **Delta status**:
 A finding's re-run state: `New`, `Persisting`, `Resolved`, or `Accepted`.
 
+**Lapsed finding**:
+A prior-register finding whose `defect_class|anchor` identity the current
+run did not reproduce — enumerated in `lapsed_findings.json` and
+adjudicated by QA (`fixed` / `not-observed` / `still-present`) under a
+hard gate, never silently dropped.
+_Avoid_: dropped finding, regression
+
+**Repo-facts signal**:
+A mechanically detected item in `repo-facts.json` (a secret candidate,
+code pattern, defect pattern, IaC key, runtime setting, or file-level
+signal) scoped to a component group and dispositioned once per
+`{signal_class, signal_key}` in `signal_disposition[]` — `finding`,
+`candidate`, `cleared`, `deferred`, or `handoff_to:<group>`. A signal
+with no row is indistinguishable from never triaged.
+_Avoid_: clue, hint, heuristic
+
 **Discovery mode**:
 How much of the repository the review covers: `full`, `sampled` (above
 the documented scale threshold, or forced by the explicit `--sampled`

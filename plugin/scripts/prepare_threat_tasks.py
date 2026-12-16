@@ -126,6 +126,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--file-scope", default=None, help="JSON list of paths to scope the group to")
     ap.add_argument("--auto-scope", action="store_true",
                     help="call scope_graph.py for any missing scoped graph before writing task files")
+    ap.add_argument("--challenge-sweep", action="store_true",
+                    help="mark each task file challenge_sweep=true so the "
+                         "threat-model subagent runs the optional second "
+                         "adversarial 'what did this group miss?' pass")
     args = ap.parse_args(argv)
 
     work_dir = Path(args.work_dir).expanduser().resolve()
@@ -244,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             "applicable_frameworks": frameworks,
             "pending_id_suffix": name,
             "canonical_flow_ids": canonical_flow_ids,
+            "challenge_sweep": bool(args.challenge_sweep),
         }
 
         if isinstance(diff_scope, dict):

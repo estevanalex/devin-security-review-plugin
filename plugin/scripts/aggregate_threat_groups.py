@@ -284,6 +284,158 @@ def _duplicate_clusters(findings: list) -> list:
     return clusters
 
 
+_LAPSED_LINE_TAIL_RE = re.compile(r":\d+(-\d+)?$")
+
+
+def _lapsed_norm(text) -> str:
+    return re.sub(r"\s+", " ", str(text or "").strip().lower())
+
+
+def _lapsed_anchor(finding: dict) -> str:
+    """first-evidence anchor, normalized the same way findings_state.py's
+    v3 ID basis does (line numbers stripped, '#key' fragments kept)."""
+    evidence = finding.get("evidence") or []
+    if not isinstance(evidence, list) or not evidence:
+        return ""
+    first = evidence[0]
+    ref = first.get("reference", "") if isinstance(first, dict) else str(first)
+    ref = ref.strip().replace("\\", "/")
+    if "#" not in ref:
+        ref = _LAPSED_LINE_TAIL_RE.sub("", ref)
+    return ref
+
+
+def _lapsed_basis(finding: dict) -> str:
+    """defect_class|anchor — the same string findings_state.py hashes into
+    the SR- id (v3 basis, component excluded)."""
+    return "|".join((
+        _lapsed_norm(finding.get("defect_class", "")),
+        _lapsed_anchor(finding),
+    ))
+
+
+def _lapsed_findings(previous_findings: list, current_findings: list) -> list:
+    """Baseline findings whose defect_class|anchor basis is not reproduced
+    by any current-run finding -- the 'what did we lose since last time'
+    set. Matching on the ID basis rather than the ID itself keeps the check
+    honest when the current run still carries SR-PENDING-* placeholders.
+
+    Priors already terminally resolved (superseded / retired / accepted /
+    false-positive -- i.e. Resolved with a kind other than not-observed)
+    are excluded, mirroring findings_state.py's absent-prior rule.
+    """
+    current_bases = {
+        _lapsed_basis(f) for f in current_findings if isinstance(f, dict)
+    }
+    lapsed = []
+    for f in previous_findings:
+        if not isinstance(f, dict):
+            continue
+        if (
+            f.get("status") == "Resolved"
+            and f.get("resolution_kind") not in (None, "not-observed")
+        ):
+            continue
+        if _lapsed_basis(f) in current_bases:
+            continue
+        lapsed.append({
+            "prior_id": f.get("id"),
+            "title": f.get("title"),
+            "defect_class": f.get("defect_class"),
+            "risk_rating": f.get("risk_rating"),
+            "anchor": _lapsed_anchor(f),
+            "unobserved_runs": f.get("unobserved_runs"),
+        })
+    return lapsed
+
+
+def _manifest_rows(manifest: dict, list_key: str) -> list[dict]:
+    return [r for r in (manifest.get(list_key) or []) if isinstance(r, dict)]
+
+
+def _collect_handoffs(group_manifests: dict) -> list:
+    """Reconcile `handoff_to` delegations across per-group manifests.
+
+    A group's `signal_disposition` / `sweep_disposition` / `flow_checks` row
+    may carry `handoff_to: "<group>"` when the row's disposition defers
+    adjudication to the group that owns the surface. For each such row,
+    mechanically check that the named group produced a *covering* row of its
+    own — same signal_key / family / (flow_id, property) — with a
+    non-deferred disposition. A delegation that lands nowhere (or is
+    re-deferred past one hop) is returned as a `dropped_handoffs` entry for
+    QA to adjudicate; without this check the delegation is a silent drop.
+    """
+    # Index each group's rows by the key each contract uses.
+    indexed: dict[str, dict[str, set]] = {}
+    for name, manifest in group_manifests.items():
+        sigs = {
+            str(r.get("signal_key") or "")
+            for r in _manifest_rows(manifest, "signal_disposition")
+            if r.get("disposition") not in ("deferred",)
+        }
+        sweeps = {
+            str(r.get("family") or "")
+            for r in _manifest_rows(manifest, "sweep_disposition")
+            if r.get("disposition") not in ("not-swept", "not-applicable")
+        }
+        flows = {
+            (str(r.get("flow_id") or ""), str(r.get("property") or ""))
+            for r in _manifest_rows(manifest, "flow_checks")
+            if r.get("disposition") not in ("not-checked", "not-applicable")
+        }
+        indexed[name] = {"signal": sigs, "sweep": sweeps, "flow": flows}
+
+    dropped: list[dict] = []
+    for name, manifest in group_manifests.items():
+        for r in _manifest_rows(manifest, "signal_disposition"):
+            target = r.get("handoff_to")
+            if not target:
+                continue
+            key = str(r.get("signal_key") or "")
+            covered = key in indexed.get(str(target), {}).get("signal", set())
+            if not covered:
+                dropped.append({
+                    "from_group": name, "to_group": str(target),
+                    "kind": "signal_disposition", "key": key,
+                    "disposition": r.get("disposition"),
+                    "reason": (f"{name} deferred signal '{key}' to {target} "
+                               f"('handoff_to') but {target} produced no "
+                               "non-deferred signal_disposition row for it"),
+                })
+        for r in _manifest_rows(manifest, "sweep_disposition"):
+            target = r.get("handoff_to")
+            if not target:
+                continue
+            family = str(r.get("family") or "")
+            covered = family in indexed.get(str(target), {}).get("sweep", set())
+            if not covered:
+                dropped.append({
+                    "from_group": name, "to_group": str(target),
+                    "kind": "sweep_disposition", "key": family,
+                    "disposition": r.get("disposition"),
+                    "reason": (f"{name} deferred family '{family}' to {target} "
+                               "but that group produced no covering "
+                               "sweep_disposition row"),
+                })
+        for r in _manifest_rows(manifest, "flow_checks"):
+            target = r.get("handoff_to")
+            if not target:
+                continue
+            key = (str(r.get("flow_id") or ""), str(r.get("property") or ""))
+            covered = key in indexed.get(str(target), {}).get("flow", set())
+            if not covered:
+                dropped.append({
+                    "from_group": name, "to_group": str(target),
+                    "kind": "flow_checks",
+                    "key": f"{key[0]}:{key[1]}",
+                    "disposition": r.get("disposition"),
+                    "reason": (f"{name} deferred flow check "
+                               f"'{key[0]}:{key[1]}' to {target} but that "
+                               "group produced no covering flow_checks row"),
+                })
+    return dropped
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--work-dir", required=True, help="review work directory")
@@ -328,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     threat_groups_dir = work_dir / "threat-groups"
     aggregated_findings: list[dict] = []
     group_manifests: list[Path] = []
+    group_manifest_data: dict[str, dict] = {}
     group_findings_paths: list[Path] = []
     group_annotations_paths: list[Path] = []
     missing: list[str] = []
@@ -354,6 +507,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if manifest_path.is_file() and manifest_path.stat().st_size:
             group_manifests.append(manifest_path)
+            mdata = load_json(manifest_path, f"group {group_name} manifest",
+                              required=False)
+            if isinstance(mdata, dict):
+                group_manifest_data[group_name] = mdata
 
         graph_annotations_path = group_dir / "graph-annotations.json"
         if graph_annotations_path.is_file() and graph_annotations_path.stat().st_size:
@@ -388,11 +545,57 @@ def main(argv: list[str] | None = None) -> int:
     control_conflicts = _control_finding_overlaps(graph_data, plain_findings)
     peer_groups = _peer_groups(plain_findings)
 
+    # Cross-group hand-off reconciliation: a row that says "deferred to
+    # group X" must land in X's own ledger rows. Dropped hand-offs are
+    # surfaced to QA as mandatory adjudications, never silently dropped.
+    dropped_handoffs = _collect_handoffs(group_manifest_data)
+
+    # Spillover findings (defects outside the reporting group's scope — QA
+    # assigns ownership) and almost-filed near-misses QA adjudicates.
+    spillover_findings: list[dict] = []
+    almost_filed: list[dict] = []
+    for name, manifest in group_manifest_data.items():
+        for entry in _manifest_rows(manifest, "spillover_findings"):
+            spillover_findings.append({"source_group": name, **entry})
+        for entry in _manifest_rows(manifest, "almost_filed"):
+            almost_filed.append({"source_group": name, **entry})
+
+    # Lapsed-findings gate: with a previous register present, every baseline
+    # anchor this run did not reproduce is a mandatory QA adjudication
+    # (fixed / not-observed / still-present) -- a dropped finding can never
+    # again be silent. check_lapsed_adjudication.py enforces coverage after
+    # the QA step.
+    lapsed: list[dict] = []
+    lapsed_path = work_dir / "lapsed_findings.json"
+    if args.previous:
+        previous = load_json(Path(args.previous), "previous findings",
+                             required=False)
+        prev_list = (previous.get("findings")
+                     if isinstance(previous, dict)
+                     else previous if isinstance(previous, list) else None)
+        if isinstance(prev_list, list):
+            lapsed = _lapsed_findings(prev_list, plain_findings)
+    lapsed_doc = {
+        "schema_version": "1.0-lapsed",
+        "previous_findings_path": args.previous,
+        "adjudication": ("each entry needs one qa-decisions "
+                         "lapsed_adjudications[] row: 'fixed', "
+                         "'not-observed' (reason required), or "
+                         "'still-present' (finding object required)"),
+        "lapsed": lapsed,
+    }
+    lapsed_path.write_text(json.dumps(lapsed_doc, indent=2) + "\n",
+                         encoding="utf-8")
+
     merge_stats = {
         "groups_processed": len(groups),
         "findings_total": len(aggregated_findings),
         "deduplicated_findings": 0,
         "duplicate_clusters": len(dup_clusters),
+        "dropped_handoffs": len(dropped_handoffs),
+        "spillover_findings": len(spillover_findings),
+        "almost_filed": len(almost_filed),
+        "lapsed_findings": len(lapsed),
     }
 
     task = {
@@ -418,6 +621,11 @@ def main(argv: list[str] | None = None) -> int:
         "duplicate_clusters": dup_clusters,
         "control_conflicts": control_conflicts,
         "peer_groups": peer_groups,
+        "dropped_handoffs": dropped_handoffs,
+        "spillover_findings": spillover_findings,
+        "almost_filed": almost_filed,
+        "lapsed_findings": lapsed,
+        "lapsed_findings_path": str(lapsed_path),
         "merge_stats": merge_stats,
         "output": {
             "section_file": str(work_dir / "threat-model-summary.md"),
@@ -435,6 +643,9 @@ def main(argv: list[str] | None = None) -> int:
         "groups": list(groups.keys()),
         "merge_stats": merge_stats,
         "duplicate_clusters": dup_clusters,
+        "dropped_handoffs": dropped_handoffs,
+        "spillover_findings": spillover_findings,
+        "almost_filed": almost_filed,
         "findings": aggregated_findings,
     }, indent=2) + "\n", encoding="utf-8")
 

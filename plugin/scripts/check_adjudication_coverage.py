@@ -24,10 +24,10 @@ still takes the top-N by `rank_score`, never zero).
 This script closes that gap mechanically: for every component group, it
 compares `candidates_processed` in the group's `threat-model-manifest.json`
 against the real candidate count sitting in that group's own
-`repo-facts-scoped.json` (`len(secret_candidates) + len(high_risk_code_patterns)`
--- the two categories `scope_group_facts.py` actually partitions per group;
-every other category passes through to every group unscoped and is not a
-reliable per-group signal). A group with a nonzero scoped candidate count and
+`repo-facts-scoped.json` (`secret_candidates` + `high_risk_code_patterns`
++ `defect_patterns` -- the default partitioned categories; the driver also
+partitions the other signal-bearing categories via `--categories`, but the
+three defaults are the reliable per-group floor). A group with a nonzero scoped candidate count and
 zero `candidates_processed` means the group did no work -- exit code 1, one entry per such group
 group with everything needed to re-invoke it.
 
@@ -75,19 +75,25 @@ def _candidate_count(group_dir: Path, work_dir: Path) -> tuple[int, str]:
     """
     scoped = _load_json(group_dir / "repo-facts-scoped.json")
     if isinstance(scoped, dict):
-        secrets = scoped.get("secret_candidates")
-        patterns = scoped.get("high_risk_code_patterns")
-        count = (len(secrets) if isinstance(secrets, list) else 0) + (
-            len(patterns) if isinstance(patterns, list) else 0
+        count = sum(
+            len(items) if isinstance(items, list) else 0
+            for items in (
+                scoped.get("secret_candidates"),
+                scoped.get("high_risk_code_patterns"),
+                scoped.get("defect_patterns"),
+            )
         )
         return count, "repo-facts-scoped.json"
 
     full = _load_json(work_dir / "repo-facts.json")
     if isinstance(full, dict):
-        secrets = full.get("secret_candidates")
-        patterns = full.get("high_risk_code_patterns")
-        count = (len(secrets) if isinstance(secrets, list) else 0) + (
-            len(patterns) if isinstance(patterns, list) else 0
+        count = sum(
+            len(items) if isinstance(items, list) else 0
+            for items in (
+                full.get("secret_candidates"),
+                full.get("high_risk_code_patterns"),
+                full.get("defect_patterns"),
+            )
         )
         return count, "repo-facts.json (unscoped fallback -- not group-specific)"
 
